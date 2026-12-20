@@ -13,7 +13,6 @@ default: &default
   adapter: trilogy
   encoding: utf8mb4
   # 照合順序は utf8mb4_0900_bin（MySQL の初期の ai_ci は「は＝ば」「あ＝ア」になるので使わない。database-design.md 1章）
-  collation: utf8mb4_0900_bin
   max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
   # 開発・テストは root（テストの DB を作る権限が要る）。本番は下の production で hontomo にする
   username: root
