@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | EV-01〜EV-10（[機能一覧](../features.md) 1.8） |
-| 版 | 1.1（2026-12-20） |
+| 版 | 1.2（2026-12-21） |
 
 ## 1. 概要
 
@@ -217,7 +217,74 @@
 - 画面：S-03 タイムライン、S-04 投稿の詳細、S-12 グループのページ（イベントタブ）、S-15 自分のイベント、M-01 投稿・編集、M-03 確認ダイアログ、M-05 イベントの参加者（[機能一覧](../features.md) 2.5）
 - テーブル（案）：`posts`・`events`（投稿1つに1つ）・`event_participations`（参加者とキャンセル待ちの状態・順番。要件 7章）
 
-## 7. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 7. API
+
+すべてログインが要る（ないと 401）。POST・PUT・PATCH・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章、返事の形の名前は 3章（EventSummary・EventDetail は 3.4、EventParticipants・EventCopy は 3.7）。イベントは投稿と1対1なので、**投稿の id で指す**（画面の URL `/posts/{id}` と同じ）。
+
+### 7.1 開く・変える・消す（投稿の API を使う）
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| POST `/api/posts` | `{ type: "event", content, media?, bookId?, groupId?, event: { title, startsAt, endsAt, locationType, venue?, onlineUrl?, capacity, deadlineAt } }`（`content` が説明、`bookId` が課題本） | 201 Post／422 `VALIDATION_ERROR`（`event.title` など。下の表）／409 `NOT_GROUP_MEMBER`（[post.md](post.md) の API の章） |
+| PATCH `/api/posts/{id}` | `{ content?, media?, bookId?, event?: { … } }`（`event` の中も、送った項目だけ変える） | 200 Post／422／404 `POST_NOT_FOUND`／409 `EVENT_STARTED`・`EVENT_CANCELED`・`CAPACITY_BELOW_PARTICIPANTS` |
+| DELETE `/api/posts/{id}` | なし | 204／404（[post.md](post.md)。まだ終わっていない・中止していないイベントは、中止として通知する。4.8） |
+
+### 7.2 申し込み・参加者・中止・複製・自分のイベント
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PUT `/api/posts/{id}/participation` | なし | 200 EventDetail（`myRole` が `participating` か `waiting`。参加なら `onlineUrl` も入る）／404 `POST_NOT_FOUND`／409 `EVENT_CLOSED`・`EVENT_CANCELED`／422 `HOST_CANNOT_APPLY` |
+| DELETE `/api/posts/{id}/participation` | なし | 200 EventDetail（`myRole: null`）／404 `POST_NOT_FOUND`／409 `EVENT_STARTED`・`EVENT_CANCELED` |
+| GET `/api/posts/{id}/participants` | なし | 200 EventParticipants（キャンセル待ちの人の一覧 `waiting` は開催者にだけ入る）／404 `POST_NOT_FOUND` |
+| POST `/api/posts/{id}/event_cancellation` | なし | 200 EventDetail（`status: canceled`）／404 `POST_NOT_FOUND`／409 `EVENT_ENDED` |
+| GET `/api/posts/{id}/event_copy` | なし | 200 EventCopy／404 `POST_NOT_FOUND` |
+| GET `/api/events?tab={upcoming\|hosting\|past}&cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（20件ずつ）／400 `BAD_REQUEST` |
+
+**注意**
+- **見る・申し込む**：`Post.visible_to(current_user).find(id)` で探す。イベントでない投稿も 404 `POST_NOT_FOUND`（申し込み・参加者・中止・複製の URL）
+- **開催者だけの操作**（変更・中止・複製）：`Post.where(user: current_user).find(id)` で探す。他人のイベントは 404（N-24）。承認制のグループを抜けたあとも、自分のイベントは操作できる（[機能一覧](../features.md) 2.1）
+- **ロック**：申し込み・取り消し・定員と締め切りの変更・中止は、すべて `EventParticipationService` の中で**イベントの行を `FOR UPDATE` でロック**してから、人数・キャンセル待ちの先頭・自分の行をロック付きで読む（ロックの前にふつうの読み取りをしない。detailed-design 5.2）。同時の申し込みのテストを必ず書く
+- **申し込み**：もう参加・キャンセル待ちなら、何もせず 200 で今の状態（5章）。開催者は 422 `HOST_CANNOT_APPLY`（開催者は変わらないので、送り直しても通らない）。締め切りのあとは 409 `EVENT_CLOSED`、中止なら 409 `EVENT_CANCELED`。開催者に #7（参加 `event_applied`／キャンセル待ち `event_waitlisted`）
+- **取り消し**：申し込んでいなければ、何もせず 200。開始のあとは 409 `EVENT_STARTED`、中止なら 409 `EVENT_CANCELED`。参加者が取り消したら、締め切りの前なら繰り上げ（`promote!`）、開催者に #8。キャンセル待ちの取り消しは知らせない
+- **変更**：開始のあと・中止なら 409（4.6 の 2）。定員を今の参加者の数より減らすと 409 `CAPACITY_BELOW_PARTICIPANTS`（文言に今の人数を入れる）。開始日時・締め切りは**値を変えたときだけ**「今より後」を確かめる（4.6 の 3）。保存のあと、定員が増えた・締め切りが延びたら繰り上げる。日時が変われば #10、場所が変われば #11 を参加者とキャンセル待ちの人に
+- **中止**：もう中止なら、何もせず 200。終了のあとは 409 `EVENT_ENDED`。参加者とキャンセル待ちの人に #12
+- **オンラインの URL**：返事の EventSummary・EventDetail に `onlineUrl` を入れるのは、**開催者と参加者への返事だけ**（Alba のクラスの中で決める。一覧・本のページ・リポスト・通知の行き先の返事には、だれにも入れない。detailed-design 3.4）
+- **複製**：開催者本人のイベントだけ（他人のイベントの URL が写らないように。4.11 の 5）。`groupPostable` は、元のグループに今もメンバーとして投稿できるか
+- **自分のイベント**：`upcoming` は自分が参加・キャンセル待ちの、終わっていない・中止していないもの（開始が近い順）。`hosting` は自分が開いた、終わっていない・中止していないもの（開始が近い順）。`past` は自分が開いた・参加者だったもので、終わった・中止したもの（開始の新しい順）。目印は「開始日時＋id」
+- 一覧の1件ごとの人数・自分の立場は、まとめて読む（N+1 を起こさない）。`status` は返すときの時刻で決める（3.1 の順）
+
+**エラーと文言**（5章）
+
+| code（`field`） | 文言 |
+|---|---|
+| `VALIDATION_ERROR`（`event.title`） | 「題名を入力してください」「題名は50文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`event.startsAt`） | 「開始日時は今より後にしてください」「開始日時は1年以内にしてください」「開始日時は5分きざみにしてください」 |
+| `VALIDATION_ERROR`（`event.endsAt`） | 「終了日時は開始日時より後にしてください」「終了日時は開始から7日以内にしてください」 |
+| `VALIDATION_ERROR`（`event.venue`・`event.onlineUrl`） | 「会場を入力してください」「会場は100文字以内で入力してください」「https:// で始まる URL を入力してください」 |
+| `VALIDATION_ERROR`（`event.capacity`・`event.deadlineAt`） | 「定員は2〜100人で入力してください」「締め切りは今より後で、開始日時までにしてください」 |
+| `CAPACITY_BELOW_PARTICIPANTS` | 「定員は今の参加者の数（○人）より少なくできません」（○は今の人数） |
+| `EVENT_CLOSED` | 「申し込みは締め切りました」 |
+| `EVENT_CANCELED` | 「このイベントは中止されました」 |
+| `EVENT_STARTED` | 「開始したイベントは取り消し・変更できません」 |
+| `EVENT_ENDED` | 「終了したイベントは中止できません」 |
+| `HOST_CANNOT_APPLY` | 「開催者は申し込みできません」 |
+| `POST_NOT_FOUND` | 「この投稿は見つかりません」 |
+| 500 | 画面は「申し込みに失敗しました。時間をおいて再度お試しください」「取り消しに失敗しました。時間をおいて再度お試しください」（変更・中止は「保存に失敗しました。時間をおいて再度お試しください」） |
+
+- イベントの項目の `field` は、入れ子の名前を `.` でつなぐ（`event.startsAt`）。画面は、この名前でイベントの欄の下に出す
+
+### 7.3 詳細設計で決めたこと（Claude の案。2026-12-21 にユーザーが確認し、すべて確定）
+
+1. イベントは投稿の id で指す。開く・変える・消すは投稿の API（`type: "event"` と `event` の項目）
+2. 申し込み・取り消しは PUT／DELETE `/api/posts/{id}/participation`。返事は EventDetail（状態・人数・自分の立場・参加なら URL が、そのまま画面に使える）
+3. 参加者は GET `/api/posts/{id}/participants`、中止は POST `/api/posts/{id}/event_cancellation`、複製の元は GET `/api/posts/{id}/event_copy`、自分のイベントは GET `/api/events?tab=…`
+4. 409 の名前：`EVENT_CLOSED`（締め切りのあと）・`EVENT_CANCELED`（中止のあと）・`EVENT_STARTED`（開始のあとの取り消し・変更）・`EVENT_ENDED`（終了のあとの中止）・`CAPACITY_BELOW_PARTICIPANTS`（定員を減らしすぎ）
+5. 開催者の申し込みは 422 `HOST_CANNOT_APPLY`（送り直しても通らないので 422）
+6. もう申し込んでいる・申し込んでいない取り消し・もう中止したイベントの中止は、エラーにせず 200（何回呼んでも同じ）
+7. 新しい文言：「開始日時は5分きざみにしてください」「終了したイベントは中止できません」
+8. 入れ子の項目のエラーの `field` は `event.startsAt` のように `.` でつなぐ
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 **入力**
 - イベントの説明は、投稿の本文（280文字まで）を使う。別に長い説明の欄は作らない（3章。タイムラインの表示・ハッシュタグ・編集がふつうの投稿と同じで済むため）
@@ -254,10 +321,11 @@
 **作らないもの**
 - 開催者が参加者を外す機能・参加者に一斉に連絡する機能は作らない（連絡はコメントで行う）
 
-## 8. 改訂履歴
+## 9. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。要件 2章・6.1 #2〜#6・#19・#20・N-07・N-15〜N-17・N-33 をもとに書いた（#3） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。「この文書で新しく決めたこと」はすべて案のとおり（#3） |
 | 1.1 | 2026-12-20 | 詳細設計（[detailed-design.md](../detailed-design.md)）を作ったので、定員の守り方（4.3）を詳細設計書を指すように直した（#17） |
+| 1.2 | 2026-12-21 | 詳細設計の後半。API の章（7章）を足し、あとの章の番号を1つずつずらした（#19。2026-12-21 にユーザーの確認を受けて確定） |

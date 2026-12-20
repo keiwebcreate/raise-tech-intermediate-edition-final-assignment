@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | L-01〜L-04（[機能一覧](../features.md) 1.6） |
-| 版 | 1.0（2026-12-20） |
+| 版 | 1.1（2026-12-21） |
 
 ## 1. 概要
 
@@ -67,15 +67,51 @@ M-02 は、リポストした人の一覧（[repost.md](repost.md)）と同じ�
 - 画面：S-03 タイムライン、S-04 投稿の詳細、S-05 プロフィールなど、M-02 ユーザーの一覧（[機能一覧](../features.md) 2.5）
 - テーブル（案）：`post_likes`・`comment_likes`・`users`・`follows`
 
-## 7. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 7. API
+
+すべてログインが要る（ないと 401）。PUT・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章（付ける・外すは 2.4）、返事の形の名前は 3章。
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PUT `/api/posts/{id}/like` | なし | 200 `{ liked: true, likeCount }`／404 `POST_NOT_FOUND` |
+| DELETE `/api/posts/{id}/like` | なし | 200 `{ liked: false, likeCount }`／404 `POST_NOT_FOUND` |
+| GET `/api/posts/{id}/likes?cursor={目印}` | 問い合わせだけ | 200 `{ items: UserListItem[], nextCursor }`（新しくいいねした人から20件ずつ）／404 `POST_NOT_FOUND` |
+| PUT `/api/comments/{id}/like` | なし | 200 `{ liked: true, likeCount }`／404 `COMMENT_NOT_FOUND` |
+| DELETE `/api/comments/{id}/like` | なし | 200 `{ liked: false, likeCount }`／404 `COMMENT_NOT_FOUND` |
+| GET `/api/comments/{id}/likes?cursor={目印}` | 問い合わせだけ | 200 `{ items: UserListItem[], nextCursor }`／404 `COMMENT_NOT_FOUND` |
+
+**注意**
+- **見せる相手**：投稿は `Post.visible_to(current_user).find(id)`、コメントは「そのコメントの投稿が見てよいものか」で探す。見てはいけなければ 404（いいねの一覧も同じ）
+- **何回呼んでも同じ**：もういいねしていれば PUT は何もせず 200、していなければ DELETE は何もせず 200（2.4）。同時の PUT は DB の一意制約（`(post_id, user_id)`）の失敗を拾って、いいね済みとして 200 にする
+- **数**：返事の `likeCount` は、変えたあとに数え直した数（画面はこの数に合わせる）
+- **通知**：PUT で新しくいいねしたときだけ、投稿は #1、コメントは #2 を作る（自分には知らせない。同じ人の同じものへの2回目は `dedupe_key` で作らない。[notification.md](notification.md) 3.3）。DELETE では通知を消さない
+- 連打は画面がまとめる（4.1 の 5）。サーバーは届いた順に処理する
+- いいねの一覧の目印は「いいねした日時＋id」。1件ごとのフォローの状態はまとめて読む（N+1 を起こさない）
+
+**エラーと文言**（5章）
+
+| code | 文言 |
+|---|---|
+| `POST_NOT_FOUND` | 「この投稿は見つかりません」 |
+| `COMMENT_NOT_FOUND` | 「このコメントは見つかりません」 |
+| 500 | 画面は表示を元に戻し、「いいねに失敗しました」 |
+
+### 7.1 詳細設計で決めたこと（Claude の案。2026-12-21 にユーザーが確認し、すべて確定）
+
+1. いいねは PUT／DELETE `/api/posts/{id}/like`、コメントは PUT／DELETE `/api/comments/{id}/like`。返事は `{ liked, likeCount }`
+2. いいねした人の一覧は GET `/api/posts/{id}/likes`・`/api/comments/{id}/likes`（UserListItem を20件ずつ）
+3. 承認制のグループを抜けたなどで投稿が見られなくなったら、前に付けたいいねも外せない（404）。見られる人だけがいいねできる決まり（2章）に合わせる
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 - 決まり・動き・文言は SNS アプリと同じ（自分の投稿にもできる・押したらすぐ表示を変える・新しくいいねした順・連打の扱い）
 - いいねしたら書いた人に通知する。取り消しても、届いた通知は消さない（[notification.md](notification.md)）
 - いいねした人の一覧（M-02）は、リポストした人の一覧と同じ部品にする
 
-## 8. 改訂履歴
+## 9. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの like.md を型にし、見せる相手と通知の決まりを足した（#3） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。「この文書で新しく決めたこと」はすべて案のとおり（#3） |
+| 1.1 | 2026-12-21 | 詳細設計の後半。API の章（7章）を足し、あとの章の番号を1つずつずらした（#19。2026-12-21 にユーザーの確認を受けて確定） |

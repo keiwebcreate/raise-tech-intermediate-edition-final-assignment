@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | PF-01・PF-02、FL-01〜FL-04（[機能一覧](../features.md) 1.7） |
-| 版 | 1.1（2026-12-20） |
+| 版 | 1.2（2026-12-21） |
 
 ## 1. 概要
 
@@ -110,7 +110,61 @@ URL は `/users/{ユーザー名}`。
 - 画面：S-05 プロフィール、S-06 プロフィールの編集、S-07 フォロー・フォロワーの一覧、M-03 確認ダイアログ（[機能一覧](../features.md) 2.5）
 - テーブル（案）：`users`・`follows`・`posts`・`reposts`・`bookshelf_entries`。アイコンは S3
 
-## 7. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 7. API
+
+すべてログインが要る（ないと 401）。PUT・PATCH・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章、返事の形の名前は 3章。ユーザーは**ユーザー名**で指し、自分は `me`（2.1。ユーザー名は3文字以上なので `me` とは重ならない）。
+
+### 7.1 プロフィール
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| GET `/api/users/{username}` | なし | 200 UserProfile／404 `USER_NOT_FOUND` |
+| PATCH `/api/users/me` | `{ displayName?, bio?, iconKey? }`（`iconKey` はアイコンの一時置き場のキー。`null` で外す。送らなければそのまま） | 200 UserProfile／422 `VALIDATION_ERROR`（`displayName`・`bio`・`iconKey`） |
+| GET `/api/users/{username}/posts?cursor={目印}` | 問い合わせだけ | 200 `{ items: TimelineItem[], nextCursor }`（その人の投稿とリポストを新しい順に20件ずつ）／404 `USER_NOT_FOUND` |
+| GET `/api/users/{username}/articles?cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（その人が公開した記事だけ。リポストは出さない）／404 `USER_NOT_FOUND` |
+
+- 「本棚」タブは [book.md](book.md) の API の章（GET `/api/users/{username}/bookshelf`）。アイコンの画像を送るのは [post.md](post.md) 7.1 の POST `/api/media/icons`
+
+### 7.2 フォロー
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PUT `/api/users/{username}/follow` | なし | 200 `{ following: true, followerCount }`（`followerCount` は相手のフォロワー数）／404 `USER_NOT_FOUND`／422 `CANNOT_FOLLOW_SELF` |
+| DELETE `/api/users/{username}/follow` | なし | 200 `{ following: false, followerCount }`／404 `USER_NOT_FOUND` |
+| GET `/api/users/{username}/following?cursor={目印}` | 問い合わせだけ | 200 `{ items: UserListItem[], nextCursor }`（新しくフォローした順に20件ずつ）／404 `USER_NOT_FOUND` |
+| GET `/api/users/{username}/followers?cursor={目印}` | 問い合わせだけ | 200 `{ items: UserListItem[], nextCursor }`／404 `USER_NOT_FOUND` |
+
+**注意**
+- ユーザー名は小文字にそろえてから探す（大文字の URL でも同じ人）。ない・退会したユーザーは 404
+- **プロフィールの数**：`followingCount`・`followerCount` は毎回数える。`readCount` は**公開の**読了の記録だけ（本人が見ても同じ。3.1）。`draftCount` は本人にだけ入れる
+- **「投稿」タブ**：`TimelineQuery` を、その人の投稿とリポストに絞って使う（detailed-design 5.4 の目印と同じ）。グループの中の投稿は `Post.visible_to(current_user)` で見てよいものだけ（グループ名付き。[機能一覧](../features.md) 2.1）。リポストの元の投稿も同じ条件で絞る
+- **「記事」タブ**：`post_type = 'article'` を `Post.visible_to(current_user)` で絞る。下書きは `posts` にないので出ようがない
+- **編集**：自分の行だけ（`current_user` を変える。ほかの人の URL はない）。表示名は前後の空白を取り除いて1〜50文字、自己紹介は160文字まで。`iconKey` は自分の一時置き場のキーか確かめてから正式な場所へ移し、前のアイコンは確定のあとに S3 から消す
+- **フォロー**：自分には 422 `CANNOT_FOLLOW_SELF`（何度送っても通らないので 422。DB の CHECK 制約もある）。何回呼んでも同じ（2.4）。同時の PUT は一意制約の失敗を拾って 200
+- **通知**：PUT で新しくフォローしたときだけ #5（2回目は `dedupe_key` で作らない）
+- 一覧の1件ごとのフォローの状態（`following`・`followedBy`）は、まとめて読む（N+1 を起こさない）
+
+**エラーと文言**（5章）
+
+| code（`field`） | 文言 |
+|---|---|
+| `VALIDATION_ERROR`（`displayName`） | 「表示名を入力してください」「表示名は50文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`bio`） | 「自己紹介は160文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`iconKey`） | 「画像・動画が見つかりません。選び直してください」（[post.md](post.md) と同じ文言） |
+| `CANNOT_FOLLOW_SELF` | 「自分自身はフォローできません」 |
+| `USER_NOT_FOUND` | 「このアカウントは存在しません」 |
+| 500（フォロー） | 画面は表示を元に戻し、「フォローに失敗しました」 |
+| 500（編集） | 画面は「保存に失敗しました。時間をおいて再度お試しください」 |
+
+### 7.3 詳細設計で決めたこと（Claude の案。2026-12-21 にユーザーが確認し、すべて確定）
+
+1. プロフィールは GET `/api/users/{username}`、編集は PATCH `/api/users/me`、タブは `/posts`・`/articles`（本棚は book.md）
+2. フォローは PUT／DELETE `/api/users/{username}/follow`。返事は `{ following, followerCount }`（プロフィールのフォロワー数をそのまま直せるように）
+3. 自分をフォローしようとしたら 422 `CANNOT_FOLLOW_SELF`
+4. アイコンは `iconKey` で付ける・差し替える、`null` で外す。アイコンの一時置き場のキーが見つからないときは、投稿の画像と同じ文言にする（新しい文言を作らない）
+5. 編集の保存の失敗の文言は、ほかの機能と同じ「保存に失敗しました。時間をおいて再度お試しください」（5章になかったので足した）
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 - 決まり・表示・文言は SNS アプリと同じ（項目は表示名・自己紹介・アイコン、フォローバック、解除の前の確認、新しくフォローした順、フォローボタンをそろえる）
 - プロフィールのタブは「投稿」「本棚」の2つ（3.1）。投稿タブにはリポストも出す（[repost.md](repost.md)）
@@ -118,10 +172,11 @@ URL は `/users/{ユーザー名}`。
 - フォローしたら相手に通知する（4.1）
 - フォローボタンを、グループのメンバー・イベントの参加者の一覧にも出す（4.3）
 
-## 8. 改訂履歴
+## 9. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの profile.md を型にし、本棚のタブ・読了の冊数・通知を足した（#3） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。「この文書で新しく決めたこと」はすべて案のとおり（#3） |
 | 1.1 | 2026-12-20 | プロフィールに「記事」タブを足した（3.1）（#5） |
+| 1.2 | 2026-12-21 | 詳細設計の後半。API の章（7章）を足し、あとの章の番号を1つずつずらした（#19。2026-12-21 にユーザーの確認を受けて確定） |
