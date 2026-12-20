@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+# 開発用の Rails のイメージ（本番用は ./Dockerfile。tech-stack.md 2章）
+# 本番との違い：テスト・開発の部品（RSpec など）を入れる／コードはイメージに入れず compose で /rails に渡す／root で動かす
+# 使い方：ルートの compose.yaml の backend サービスが、このファイルでイメージを作る
+
+# 本番と同じ Ruby（.ruby-version と同じ版にする）
+ARG RUBY_VERSION=4.0.10
+FROM docker.io/library/ruby:$RUBY_VERSION-slim
+
+WORKDIR /rails
+
+# 入れるもの（本番用 Dockerfile の base・build ステージの一覧に、開発で使うものを合わせた）
+#   curl・default-mysql-client … 動作の確認、DB へ入って見る（mysql コマンド）
+#   build-essential・git・libyaml-dev・pkg-config … gem の C のコードを組み立てる（trilogy など）
+#   libssl-dev … trilogy を組み立てるのに OpenSSL のヘッダーが要る（slim にはない。足りないとエラー openssl/err.h で止まる）
+#   libvips … 画像の縮小・WebP への変換（image_processing・ruby-vips）
+#   ffmpeg … ffprobe で動画の長さ・形式を読む
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y \
+      curl default-mysql-client \
+      build-essential git libyaml-dev pkg-config libssl-dev \
+      libvips ffmpeg && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
+# gem は compose の名前付きボリューム bundle に入れる（gem を足しても、イメージを作り直さなくてよい）
+ENV BUNDLE_PATH=/usr/local/bundle
+
+# 起動のコマンドは compose.yaml の command で渡す

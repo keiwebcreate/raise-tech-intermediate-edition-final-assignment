@@ -6,6 +6,9 @@ Rails.application.configure do
   # Make code changes take effect immediately without server restart.
   config.enable_reloading = true
 
+  # ファイルの変更は、更新日時を見て調べる。Windows から Docker に渡したフォルダは、変更の知らせがコンテナに届かないため
+  config.file_watcher = ActiveSupport::FileUpdateChecker
+
   # Do not eager load code on boot.
   config.eager_load = false
 
