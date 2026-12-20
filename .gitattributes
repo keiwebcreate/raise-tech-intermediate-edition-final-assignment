@@ -1,0 +1,2 @@
+# 改行を LF にそろえる（この PC の Git は CRLF に変える設定のため。bin/rails などがコンテナで動かなくなるのを防ぐ）
+* text=auto eol=lf
