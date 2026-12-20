@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.0 |
+| 版 | 1.1 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -66,7 +66,7 @@ flowchart LR
   ECR[ECR<br>コンテナイメージ] -->|起動時にイメージを取得| RA[Rails コンテナ]
   PS[Parameter Store<br>秘密の情報] -->|起動時に環境変数へ入れる| RA
   RA -->|awslogs| CW[CloudWatch Logs<br>ログ]
-  RA -->|HTTPS| EXT[NDL サーチ・openBD<br>本の情報]
+  RA -->|HTTPS| EXT[NDL サーチ<br>本の情報]
 ```
 
 文字で書くと：
@@ -76,7 +76,7 @@ flowchart LR
                            └─ /api/* ──HTTP──▶ ALB ──HTTP :3000──▶ ECS Fargate（Rails：Puma＋Solid Queue）
                                                                     ├──TLS :3306──▶ RDS（MySQL）
                                                                     ├──▶ S3（画像・動画）
-                                                                    └──HTTPS──▶ NDL サーチ・openBD
+                                                                    └──HTTPS──▶ NDL サーチ
 利用者 ──動画の送信・画像と動画の表示：期限付き URL／HTTPS──▶ S3（画像・動画）
 ```
 
@@ -99,7 +99,7 @@ flowchart LR
 | ECR | コンテナイメージの保管 | Rails 用のリポジトリ1つ。タグはコミット ID など変えないものにし、タスク定義ではイメージの digest で版を固定する |
 | RDS | MySQL のデータベース | MySQL 8.4.13・`db.t4g.micro`・20 GB gp3・Single-AZ・自動バックアップ7日（N-41）。詳細は7章 |
 | S3（画面用） | Vue のビルド結果 | 非公開のバケット1つ。CloudFront の OAC（CloudFront だけに読ませる仕組み）で読ませる。静的ウェブサイトホスティングは使わない |
-| S3（画像・動画用） | 投稿・記事の画像、動画、アイコン | 非公開のバケット1つ。`tmp/` は1日で自動で消す（[database-design.md](database-design.md) の S3 のキー）。動画を画面から直接送るため、CloudFront の住所からの PUT を CORS で許す |
+| S3（画像・動画用） | 投稿・記事の画像、動画、アイコン、本の表紙 | 非公開のバケット1つ。`tmp/` は1日で自動で消す（[database-design.md](database-design.md) の S3 のキー）。動画を画面から直接送るため、CloudFront の住所からの PUT を CORS で許す |
 | IAM | 権限の管理 | タスク実行ロールとタスクロールを分ける（6.2） |
 | Systems Manager Parameter Store | 秘密の情報の保管 | `SecureString`（暗号化して保存）。ECS が起動時にコンテナの環境変数へ入れる |
 | CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、ECS のタスクの数、RDS の空き容量・CPU を見張る |
@@ -118,8 +118,8 @@ flowchart LR
 | タスク数 | 常時1タスク。ECS のサービスが、異常なタスクを入れ替える。更新のときは、少しのあいだ新旧のタスクが重なる |
 | 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB（部品を入れたときのファイルのキャッシュも含む、多めの目安。12章 #6）。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
 | 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を ffprobe で調べるときに、S3 から一時的に落として使う |
-| ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチ・openBD へは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
-| 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・S3 のバケットの名前・`AWS_REGION`・`SOLID_QUEUE_IN_PUMA=1`・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
+| ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチへは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
+| 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・S3 のバケットの名前・`AWS_REGION`・`SOLID_QUEUE_IN_PUMA=1`・`TRUST_CLOUDFRONT=1`（`CloudFront-Viewer-Address` を信じる。[detailed-design.md](detailed-design.md) 4.4）・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
 | DB の準備 | コンテナの起動時に、Rails の `bin/docker-entrypoint` が `bin/rails db:prepare` を流す（Rails の初期の形）。DB がなければ作り、表を作り、新しい migration があれば当てる（7.1）。SNS アプリの Flyway の役目 |
 | ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID 付き）。`awslogs` で CloudWatch Logs へ送る。パスワード・トークン・メールアドレスは出さない（N-42） |
 | ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8） |
@@ -143,8 +143,8 @@ flowchart LR
 - API へのリクエストには、AWS の管理ポリシー **`Managed-AllViewerAndCloudFrontHeaders-2022-06`** を使い、Cookie・ヘッダー（CSRF の `X-CSRF-Token` を含む）・クエリ文字列と、CloudFront が付ける `CloudFront-Viewer-Address` を ALB へ渡す。Rails が返す `Set-Cookie` もブラウザへ届く。API の返事は共有のキャッシュに入れない
 - 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
 - 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
-- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）にどれを付けるかなど、分け方は詳細設計で決める
-- **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails でどう読むか（自分の小さな部品にするか、信頼する中継の設定にするか）は、**詳細設計で試してから決める**（[authentication.md](features/authentication.md) 3.2）
+- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails が付ける（分け方の表と CSP の案は [detailed-design.md](detailed-design.md) 4.5。CSP の細かい値はデプロイのときに確かめる）
+- **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails では、**自分の小さな部品 `ClientIp` で読む**（信頼する中継の設定は、CloudFront の拠点の住所が多く変わるので使わない）。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする（詳細設計で試して決めた。[detailed-design.md](detailed-design.md) 4.4）
 - 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
 
 ---
@@ -260,8 +260,8 @@ flowchart LR
 |---|---|
 | ビルド・デプロイを流す場所 | **デプロイのときに決める**。今の案は SNS アプリと同じ「PC から PowerShell 7 のスクリプト」（組織の制限で GitHub の OIDC〈鍵を置かずに AWS へ入る仕組み〉が作れず、GitHub Actions から流すと AWS の鍵を GitHub に置くことになるため）。そのときに制限が今も同じかを確かめる |
 | ヘルスチェックの数字 | Terraform を書くときに決める。案は SNS アプリと同じ（ALB は15秒おき・時間切れ5秒・正常2回・異常3回、ECS の起動の猶予120秒） |
-| 接続元の IP の Rails での読み方 | 詳細設計で試して決める（5章） |
-| セキュリティのヘッダーの分け方 | 詳細設計で決める（5章） |
+| 接続元の IP の Rails での読み方 | ~~詳細設計で試して決める~~ → 自分の部品 `ClientIp`（[detailed-design.md](detailed-design.md) 4.4） |
+| セキュリティのヘッダーの分け方 | ~~詳細設計で決める~~ → 画面は CloudFront、API は Rails（[detailed-design.md](detailed-design.md) 4.5）。CSP の細かい値はデプロイのときに確かめる |
 | Rails → RDS の TLS の書き方 | 環境構築・デプロイで確かめる（7.3） |
 | 実際の使われ方 | デプロイのときに Fargate のメモリ・CPU・起動の時間、RDS の接続の数を測り、ここに書く |
 | 可用性・スケール | 初めは常時1タスク・RDS Single-AZ。増やすときの準備は4章 |
@@ -278,7 +278,7 @@ flowchart LR
 3. 独自ドメインは使わない。CloudFront に付いている証明書で HTTPS（SNS アプリと同じ）
 4. Fargate はパブリックサブネット＋パブリック IP、NAT Gateway なし。RDS はプライベートサブネット（SNS アプリと同じ。費用を抑えるため）
 5. ALB は CloudFront の住所の一覧＋秘密のヘッダー（`X-Origin-Verify`）で、自分の CloudFront からだけ受ける（SNS アプリと同じ）
-6. 接続元の IP は `CloudFront-Viewer-Address` を使い、`Managed-AllViewerAndCloudFrontHeaders-2022-06` で ALB へ渡す。Rails での読み方は詳細設計で試して決める
+6. 接続元の IP は `CloudFront-Viewer-Address` を使い、`Managed-AllViewerAndCloudFrontHeaders-2022-06` で ALB へ渡す。Rails での読み方は詳細設計で決めた（自分の部品 `ClientIp`。[detailed-design.md](detailed-design.md) 4.4）
 7. 本番のイメージは Rails が作る `Dockerfile` を土台に、`ffmpeg`（ffprobe）と RDS の CA 証明書を足し、Thruster の起動をやめて `./bin/rails server`（3000番）にする
 8. **ヘルスチェックは Rails の `/up`**（DB は見ない）。DB が止まったときにタスクを入れ替えても直らず、入れ替えが繰り返されるだけなので。DB は RDS のアラームで見張る。SNS アプリ（DB も見る readiness）とは違う
 9. **DB の準備は、コンテナの起動時の `db:prepare`**（Rails の初期の形）。3つの DB もこれで作る（7.1）
@@ -344,3 +344,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリ・`--name hontomo` で DB の名前がそろうこと・Cookie の Secure と HSTS を、使い捨てのコンテナで確かめた（#15） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。11章の20項目は案のとおり。destroy のときは DB のスナップショットを残さない（ユーザーの決定。7.4）。tech-stack.md 1.1・requirements.md 1.6 もこの文書に合わせた（#15） |
+| 1.1 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。接続元の IP の読み方（`ClientIp`・環境変数 `TRUST_CLOUDFRONT=1`）とセキュリティのヘッダーの分け方を詳細設計書を指すようにし、openBD をやめた（ユーザーの決定）ので外へ出る通信から外し、S3 に本の表紙を足した（#17） |

@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.1 |
+| 版 | 1.2 |
 | 作成日 | 2026-12-20 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映） |
 
 ---
 
@@ -36,6 +36,7 @@
 | Rails（Puma） | Docker のコンテナ `backend` | **3001**（コンテナの中は 3000） |
 | MySQL 8.4.13 | Docker のコンテナ `db` | **3310**（コンテナの中は 3306） |
 | S3 の代わり（S3Mock） | Docker のコンテナ `s3` | **9091**（コンテナの中は 9090） |
+| API の仕様書を見る（Swagger UI） | Docker のコンテナ `swagger`（`swaggerapi/swagger-ui:v5.36.0`） | **9092**（コンテナの中は 8080。詳細設計で足した。[detailed-design.md](detailed-design.md) 8.2） |
 | E2E テスト（Playwright） | PC の Node.js 26 | 画面の 5175 を開く |
 
 - コンテナのポートは `127.0.0.1` だけに開く（自分の PC からだけつなげる）
@@ -91,14 +92,14 @@
 | Marcel | Rails が決める（**1.2.1**） | ファイルの先頭のバイトから、本当の種類（JPEG・PNG・WebP・MP4）を見分ける（N-29。Rails が入れる。最新は 2.1.0 だが Rails 8.1 は 1 系を使う） |
 | ffprobe（Debian の `ffmpeg`） | Debian 13 の版 | MP4 の長さ（140秒まで）と映像の形式（H.264）を読む（N-29・[post.md](features/post.md)）。コンテナに入れる |
 | aws-sdk-s3 | **1.249.0** | S3 への保存・期限付きの URL（画面から S3 へ直接送る URL も） |
-| Faraday | **2.16.0** | 外部の API（NDL サーチ・openBD）を呼ぶ。待ち時間の上限を付ける |
+| Faraday | **2.16.0** | 外部の API（NDL サーチ）を呼ぶ。待ち時間の上限を付ける |
 | Nokogiri | **1.19.7** | NDL サーチの XML を読む（Rails が入れる） |
 | rspec-rails | **8.1.0** | サーバーのテスト（ユーザーの決定） |
 | factory_bot_rails | **6.5.1** | テストのデータを作る |
 | WebMock | **5.1.1** | テストで外部の API を本当には呼ばず、決まった答えを返す |
 | Prosopite | **2.6.0** | N+1 問題（一覧で1件ずつ SQL が走る）を見つけたらテストを失敗にする |
 | SimpleCov | **1.3.2** | サーバーのカバレッジ（目標の数字は決めない） |
-| rspec-openapi | **0.37.1** | API の仕様書（OpenAPI）を、API のテスト（request spec）から作る。SNS アプリの Swagger の代わり。見せ方は詳細設計で決める |
+| rspec-openapi | **0.37.1** | API の仕様書（OpenAPI）を、API のテスト（request spec）から作る。SNS アプリの Swagger の代わり。開発の Swagger UI のコンテナで見る（[detailed-design.md](detailed-design.md) 8.2） |
 | RuboCop（rubocop-rails-omakase） | **1.1.0** | コードのチェック（Rails が入れる設定のまま） |
 | Brakeman | **8.1.1** | Rails のセキュリティの検査（Rails が入れる） |
 | bundler-audit | **0.9.3** | 部品に知られた弱点がないかの検査（Rails が入れる） |
@@ -148,24 +149,24 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 
 ### 4.2 CSRF の対策（authentication.md 7.2。ユーザーの決定）
 
-- **Rails の仕組み `protect_from_forgery` を、トークンを Cookie に置く形（`store: :cookie`）で使う**。Rails 8.1.4.1 のコード（`request_forgery_protection.rb`）で、セッションの代わりに暗号化した Cookie にトークンを置けることを確かめた（6章 #8）。API だけの形には入っていないので、`ActionController::RequestForgeryProtection` を足す
+- **Rails の仕組み `protect_from_forgery` を、トークンを Cookie に置く形（`store: :cookie`）で使う**。Rails 8.1.4.1 のコード（`request_forgery_protection.rb`）で、セッションの代わりに暗号化した Cookie にトークンを置けることを確かめた（6章 #8）。API だけの形には入っていないので、`ActionController::RequestForgeryProtection` を足す。**ただし、足すだけでは動かない**：Rails は「セッションが無効なら確かめを省く」うえ、Cookie にトークンを保存する処理はセッションの仕組みからしか呼ばれない。詳細設計で、足りない2か所を `ApplicationController` で補う形を試して決めた（[detailed-design.md](detailed-design.md) 4.1・9章 #2）
 - 流れ
   - サーバーは、画面の JavaScript から読める Cookie で、CSRF トークンを画面に渡す（SameSite=Lax。本番は Secure も）
   - axios は、POST・PUT・PATCH・DELETE のとき、その値をヘッダー `X-CSRF-Token`（Rails が見るヘッダー）に付ける
   - Rails はトークンを確かめ、合わなければ断る（403 の JSON にする）
-- 自分で作らないので、トークンの見た目を毎回変える仕組み（盗み見への対策）や送り元の確認は Rails のものを使う。読める Cookie の名前・渡す時期・断るときの形・テストは詳細設計で決める
+- 自分で作らないので、トークンの見た目を毎回変える仕組み（盗み見への対策）や送り元の確認は Rails のものを使う。読める Cookie の名前（`XSRF-TOKEN`）・渡す時期・断るときの形・テストは [detailed-design.md](detailed-design.md) 4.2
 
 ### 4.3 ログインの失敗の回数（N-23）
 
 - Rails 8 の `rate_limit` は、成功したログインも数えてしまう。N-23 は「失敗だけを数え、11回目からは正しいパスワードでも断る」なので、**Rails のキャッシュで失敗の回数を自分で数える**（`Rails.cache.increment`。15分で消える）
 - キャッシュの置き場所：本番は Solid Cache（MySQL）なので、Fargate のタスクが2つ以上でも同じ数を見る。開発は Rails の初期の `:memory_store`（Rails のプロセスのメモリ。開発と E2E でも数える）。テストは Rails の初期の `:null_store`（何も覚えない）なので、回数のテストの例だけメモリのキャッシュに差し替えて確かめる
-- **接続元の IP アドレスに注意**：CloudFront → ALB を通ると、Rails に届く接続元は CloudFront・ALB になる。何もしないと、全員が同じ IP として数えられる。インフラ構成で、CloudFront が付ける `CloudFront-Viewer-Address` を使い、ALB へ渡すと決めた（[infrastructure.md](infrastructure.md) 5章）。Rails でどう読むかは詳細設計で試して決める
+- **接続元の IP アドレスに注意**：CloudFront → ALB を通ると、Rails に届く接続元は CloudFront・ALB になる。何もしないと、全員が同じ IP として数えられる。インフラ構成で、CloudFront が付ける `CloudFront-Viewer-Address` を使い、ALB へ渡すと決めた（[infrastructure.md](infrastructure.md) 5章）。Rails では自分の部品 `ClientIp` で読む（[detailed-design.md](detailed-design.md) 4.4）
 
 ---
 
 ## 5. 決まった時刻の仕事
 
-- **Solid Queue の「決まった時刻の仕事」**（`config/recurring.yml`）で行う：古い通知を消す・期限の切れたリフレッシュトークンを消す（何日で消すかは各機能定義書のとおり）
+- **Solid Queue の「決まった時刻の仕事」**（`config/recurring.yml`）で行う：古い通知を消す・期限の切れたリフレッシュトークンを消す（何日で消すかは各機能定義書のとおり。時刻は毎日 3:00 と 3:10〈日本時間〉。[detailed-design.md](detailed-design.md) 6章）
 - 動かす場所は、**Rails のコンテナの Puma の中**（環境変数 `SOLID_QUEUE_IN_PUMA`。インフラ構成でユーザーが決定。[infrastructure.md](infrastructure.md) 4章）。ECS のサービスは1つだけ。タスクが2つ以上でも、同じ時刻の仕事は Solid Queue が1回にまとめる
 - 開発・テストでは Solid Queue を動かさず、仕事の中身（消す処理）を RSpec で直接確かめる
 
@@ -184,7 +185,7 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 | 5 | シドニーの RDS で、MySQL 8.4.13・9.7.4 を作れる大きさ（`aws rds describe-orderable-db-instance-options`） | **どちらも** db.t3・db.t4g の micro・small を作れる |
 | 6 | #3 のひな形に 3.2 の部品（Alba・jwt・image_processing 2.3・ruby-vips・aws-sdk-s3・Faraday・rspec-rails・FactoryBot・WebMock・Prosopite・SimpleCov・rspec-openapi）を足して `bundle install`、`rails g rspec:install`、使い捨ての `mysql:8.4.13`（照合順序 `utf8mb4_0900_bin`）で RSpec | **6つのテストがすべて通った**（`/up` が 200・JWT を作って確かめる・Alba が指定した項目だけを返す・vips で WebP にして Marcel が `image/webp` と見分ける・`"本📚".length` が 2・DB の照合順序が `utf8mb4_0900_bin`）。Marcel は Rails が 1.2.1 に固定していた。ruby-jwt が短い鍵の警告を出した。確かめたあと、コンテナは止めた |
 | 7 | #2 のひな形で、Vuetify のボタンと数の印を描いて押す Vitest のテスト | 初めは Vuetify の CSS を読めずに失敗。`server.deps.inline: ['vuetify']` を足すと**通った** |
-| 8 | Rails 8.1.4.1 の `request_forgery_protection.rb`（GitHub の `v8.1.4.1` のタグ） | CSRF のトークンの置き場所に `:session`（初期）と `:cookie`（暗号化した Cookie）を選べる |
+| 8 | Rails 8.1.4.1 の `request_forgery_protection.rb`（GitHub の `v8.1.4.1` のタグ） | CSRF のトークンの置き場所に `:session`（初期）と `:cookie`（暗号化した Cookie）を選べる（→ 詳細設計で、API だけの形ではこれだけでは確かめが動かないと分かった。[detailed-design.md](detailed-design.md) 9章 #2） |
 
 ffprobe（動画の確認）は、まだ試していない。環境構築で、コンテナに入れたときに確かめる。
 
@@ -201,7 +202,7 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
    - 本番用の `Dockerfile` を直す：Thruster をやめて最後の行を引数なしの `./bin/rails server` に、`EXPOSE 3000`、`ffmpeg`（ffprobe）と RDS の CA 証明書を足す（infrastructure.md 4章）
 5. `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
 6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）
-7. `e2e/` に Playwright を入れる（E2E は作ったあとに書くので、CI に入れる時期は詳細設計で決める）
+7. `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
 
 ---
 
@@ -227,7 +228,7 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 18. 画像は **image_processing＋ruby-vips（libvips）**、種類の見分けは **Marcel**、動画の長さ・形式は **ffprobe**
 19. 外部の API は **Faraday**、XML は **Nokogiri**、テストのにせものの答えは **WebMock**
 20. サーバーのテストの道具：**RSpec＋FactoryBot**、N+1 を見つける **Prosopite**、カバレッジは **SimpleCov**（目標の数字は決めない）
-21. API の仕様書は **rspec-openapi**（テストから作る）。見せ方は詳細設計で決める
+21. API の仕様書は **rspec-openapi**（テストから作る）。見せ方は詳細設計で決める（→ 開発の Swagger UI のコンテナ。[detailed-design.md](detailed-design.md) 8.2）
 22. サーバーのコードとセキュリティのチェックは Rails が入れるもののまま（RuboCop omakase・Brakeman・bundler-audit）
 23. 開発の S3 の代わりは **S3Mock 5.2.3**（SNS アプリと同じ）
 24. CI のサーバーのテストは、`ruby/setup-ruby` ＋ MySQL のサービスのコンテナで流す（Docker の compose は使わない）
@@ -261,3 +262,4 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 | 0.2 | 2026-12-20 | サーバーの部品もコンテナで入れて RSpec を流し、Vitest で Vuetify を描いて確かめた（6章 #6〜#8）。CSRF は Rails の仕組み（`store: :cookie`。ユーザーの決定）にした。MySQL 8.4.13 を Claude の案として 8章に移した。Marcel は Rails が決める 1.2.1、JWT の鍵は32バイト以上、開発・テストのキャッシュ（4.3）、`.gitattributes` を最初に置く手順・`rails new` の指定（7章）を足した（#13） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。8章の26項目はすべて案のとおり（MySQL は 8.4.13）。要件定義書・authentication.md・screen-design.md・database-design.md もこの文書に合わせた（#13） |
 | 1.1 | 2026-12-20 | インフラ構成（infrastructure.md）で決まったことを反映：Thruster は本番でも使わない・Solid Queue は Puma の中（どちらもユーザーの決定）・Terraform 1.17.3／aws プロバイダー 6.75.0・接続元の IP は `CloudFront-Viewer-Address`・DB 3つは `db:prepare` で作る。7章の手順 4 に `--name hontomo`・`--skip-bundle` を付けないこと・本番の Dockerfile の直しを足した（#15） |
+| 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。4.2 に「`store: :cookie` だけでは API だけの形で確かめが動かない」ことと補う形を、4.3・5章・7章・8章 #21 の持ち越しに決まった所を書いた。openBD をやめた（#17） |
