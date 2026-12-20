@@ -92,7 +92,7 @@ SNS アプリと同じ仕組み（ユーザーの要望・講義の方針で作�
 
 ## 6. 関係する画面・テーブル
 
-- 画面：S-03 タイムライン（[機能一覧](../features.md) 2.4）
+- 画面：S-03 タイムライン（[機能一覧](../features.md) 2.5）
 - テーブル（案）：`posts`・`reposts`・`follows`・`group_memberships`・`users`・`books`・`events`
 
 ## 7. この文書で新しく決めたこと（確認をお願いします）
