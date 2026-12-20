@@ -2,10 +2,10 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.0 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| 版 | 1.1 |
+| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）は確認待ち |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
-| イシュー | #17 |
+| イシュー | #17（版1.0）・#19（版1.1） |
 
 ## 1. はじめに
 
@@ -16,7 +16,7 @@
 | 書く場所 | 中身 |
 |---|---|
 | この文書 | どの機能にも共通する決まり（URL・エラー・一覧の続き・認証と CSRF・共通の JSON の形）、難しい所のサーバーのクラス、決まった時刻の仕事、本の API、テストと CI、基本設計から持ち越した点の答え、コンテナで試して確かめたこと |
-| 各機能定義書の「API」の章（次のイシュー #19 で足す） | その機能の URL・送るもの・返事・エラーの一覧。形はこの文書の 3章を指す |
+| 各機能定義書の「API」の章（#19 で足した） | その機能の URL・送るもの・返事・エラーの一覧。形はこの文書の 3章を指す。全部の一覧と、機能・画面との対応は 11章 |
 
 ### 1.2 どれを正とするか
 
@@ -136,7 +136,7 @@
 
 | URL | 返事 |
 |---|---|
-| GET `/api/timeline/new_count?tab={all\|following\|groups}&since={一覧の一番上の目印（2.6 の形。日時はマイクロ秒まで）}` | `{ count }`（自分の投稿は数えない。100 まで数えて止める。画面は 100 なら「100件以上」） |
+| GET `/api/timeline/new_count?tab={all\|following\|groups}&since={一覧の一番上の目印（2.6 の形。日時はマイクロ秒まで）}` | `{ count }`（自分の投稿は数えない。100 まで数えて止める。画面は 100 なら「100件以上」）。`since` には、タイムラインの一覧の返事に付く `headCursor`（一番上の1件の目印）を使う（版1.1。[timeline.md](features/timeline.md) の API の章） |
 | GET `/api/notifications/unread_count` | `{ count }`（画面は 100 以上なら「99+」） |
 
 ### 2.8 画像・動画を送る
@@ -807,9 +807,176 @@ production:
 27. 仕様書は開発の Swagger UI のコンテナ（v5.36.0・`127.0.0.1:9092`）で見る。本番には出さない
 28. E2E を CI に入れるのは、認証の画面（A-01〜A-04）ができたとき
 
-## 11. 改訂履歴
+---
+
+## 11. API の一覧と対応表（版1.1。#19）
+
+各 API の送るもの・返事・エラーは、「文書」欄の機能定義書の API の章に書いた。ここは抜けがないかを見るための一覧。
+
+### 11.1 API の一覧（83）
+
+| 分け | メソッド・URL | 文書 |
+|---|---|---|
+| 認証（8） | GET `/api/auth/csrf`・POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/withdrawal_preview`・POST `/api/auth/withdraw` | [authentication.md](features/authentication.md) 8章 |
+| 画像・動画（4） | POST `/api/media/images`・POST `/api/media/videos`・POST `/api/media/icons`・POST `/api/media/covers` | [post.md](features/post.md) 7.1 |
+| 投稿（4） | POST `/api/posts`・GET `/api/posts/{id}`・PATCH `/api/posts/{id}`・DELETE `/api/posts/{id}` | [post.md](features/post.md) 7.2・[event.md](features/event.md) 7.1 |
+| タイムライン（2） | GET `/api/timeline`・GET `/api/timeline/new_count` | [timeline.md](features/timeline.md) 7章 |
+| コメント（4） | GET `/api/posts/{id}/comments`・POST `/api/posts/{id}/comments`・GET `/api/comments/{id}/replies`・DELETE `/api/comments/{id}` | [comment.md](features/comment.md) 7章 |
+| いいね（6） | PUT・DELETE `/api/posts/{id}/like`・GET `/api/posts/{id}/likes`・PUT・DELETE `/api/comments/{id}/like`・GET `/api/comments/{id}/likes` | [like.md](features/like.md) 7章 |
+| リポスト（3） | PUT・DELETE `/api/posts/{id}/repost`・GET `/api/posts/{id}/reposts` | [repost.md](features/repost.md) 7章 |
+| ハッシュタグ（2） | GET `/api/hashtags/{言葉}/posts`・GET `/api/hashtags` | [hashtag.md](features/hashtag.md) 7章 |
+| プロフィール・フォロー（8） | GET `/api/users/{username}`・PATCH `/api/users/me`・GET `/api/users/{username}/posts`・GET `/api/users/{username}/articles`・PUT・DELETE `/api/users/{username}/follow`・GET `/api/users/{username}/following`・GET `/api/users/{username}/followers` | [profile.md](features/profile.md) 7章 |
+| ユーザー検索（1） | GET `/api/users` | [user-search.md](features/user-search.md) 7章 |
+| 本・本棚（10） | GET `/api/books/search`・POST `/api/books/import`・POST `/api/books`・GET `/api/books/{id}`・GET `/api/books/{id}/reviews`・GET `/api/books/{id}/posts`・GET `/api/books/{id}/events`・PUT・DELETE `/api/bookshelf/{本ID}`・GET `/api/users/{username}/bookshelf` | [book.md](features/book.md) 8章 |
+| イベント（6） | PUT・DELETE `/api/posts/{id}/participation`・GET `/api/posts/{id}/participants`・POST `/api/posts/{id}/event_cancellation`・GET `/api/posts/{id}/event_copy`・GET `/api/events` | [event.md](features/event.md) 7.2 |
+| グループ（15） | POST `/api/groups`・GET `/api/groups`・GET `/api/groups/postable`・GET・PATCH・DELETE `/api/groups/{id}`・GET `/api/groups/{id}/posts`・GET `/api/groups/{id}/events`・GET `/api/groups/{id}/members`・PUT・DELETE `/api/groups/{id}/membership`・GET `/api/groups/{id}/requests`・PUT `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}/requests/{username}`・DELETE `/api/groups/{id}/members/{username}` | [group.md](features/group.md) 7章 |
+| 通知（3） | GET `/api/notifications`・GET `/api/notifications/unread_count`・POST `/api/notifications/read` | [notification.md](features/notification.md) 7章 |
+| 記事（7） | GET・POST `/api/articles/drafts`・GET・PATCH・DELETE `/api/articles/drafts/{id}`・POST `/api/articles`・PATCH `/api/articles/{投稿ID}` | [article.md](features/article.md) 7章 |
+
+- Rails の `config/routes.rb` は、この表の順に `namespace :api` の中へ書く。`/api/groups/postable`・`/api/books/search`・`/api/books/import` は、`/{id}` の行より前に書く（`postable` を id と読まないように）
+
+### 11.2 機能 ID と API
+
+API がないものは、理由を書いた（**画面だけ**＝画面の中で済む／**サーバーの中**＝ほかの API の中で起きる）。
+
+| ID | API | ID | API |
+|---|---|---|---|
+| A-01 | POST `/api/auth/signup` | EV-01 | POST `/api/posts`（`type: event`） |
+| A-02 | POST `/api/auth/login`（起動時に GET `/api/auth/csrf`） | EV-02 | 形の中（Post の `event`＝EventSummary・EventDetail） |
+| A-03 | POST `/api/auth/logout` | EV-03 | PUT `/api/posts/{id}/participation` |
+| A-04 | どの API も 401。POST `/api/auth/refresh`・GET `/api/auth/me` | EV-04 | DELETE `/api/posts/{id}/participation` |
+| A-05 | GET `/api/auth/withdrawal_preview`・POST `/api/auth/withdraw` | EV-05 | サーバーの中（`EventParticipationService.promote!`） |
+| BK-01 | GET `/api/books/search` | EV-06 | PATCH `/api/posts/{id}`（`event`） |
+| BK-02 | POST `/api/books/import` | EV-07 | POST `/api/posts/{id}/event_cancellation` |
+| BK-03 | PUT `/api/bookshelf/{本ID}` | EV-08 | GET `/api/posts/{id}/participants` |
+| BK-04 | DELETE `/api/bookshelf/{本ID}` | EV-09 | GET `/api/events` |
+| BK-05 | 画面だけ（保存の前後の状態で出す） | EV-10 | GET `/api/posts/{id}/event_copy` → POST `/api/posts` |
+| BK-06 | GET `/api/users/{username}/bookshelf` | GR-01 | POST `/api/groups` |
+| BK-07 | GET `/api/books/{id}`・`/reviews`・`/posts`・`/events` | GR-02 | GET `/api/groups` |
+| BK-08 | POST `/api/books` | GR-03 | GET `/api/groups/{id}`・`/posts`・`/events`・`/members` |
+| BK-09 | POST `/api/media/covers` → PUT `/api/bookshelf/{本ID}`（`coverKey`） | GR-04 | PUT `/api/groups/{id}/membership` |
+| P-01 | POST `/api/posts`・POST `/api/media/images` | GR-05 | PUT・DELETE `/api/groups/{id}/membership`・GET `/api/groups/{id}/requests`・PUT `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}/requests/{username}` |
+| P-02 | GET `/api/posts/{id}` | GR-06 | DELETE `/api/groups/{id}/membership` |
+| P-03 | PATCH `/api/posts/{id}` | GR-07 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` |
+| P-04 | DELETE `/api/posts/{id}` | GR-08 | PATCH `/api/groups/{id}`・DELETE `/api/groups/{id}/members/{username}`・DELETE `/api/posts/{id}` |
+| P-05 | POST・PATCH `/api/posts`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
+| P-06 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` | US-01 | GET `/api/users` |
+| P-07 | POST `/api/media/videos` → POST `/api/posts`（`media`） | US-02 | 画面だけ（リンク） |
+| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups` | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
+| TL-04 | GET `/api/timeline`（`cursor`） | HT-02 | GET `/api/hashtags/{言葉}/posts` |
+| TL-05 | 形の中（Post・TimelineItem） | HT-03 | GET `/api/hashtags` |
+| TL-06 | GET `/api/timeline/new_count` | NT-01 | サーバーの中（`NotificationCreator`） |
+| C-01 | POST `/api/posts/{id}/comments` | NT-02 | GET `/api/notifications/unread_count` |
+| C-02 | GET `/api/posts/{id}/comments`・GET `/api/comments/{id}/replies` | NT-03 | GET `/api/notifications` |
+| C-03 | 形の中（Post の `commentCount`・Comment の `replyCount`・`threadReplyCount`） | NT-04 | POST `/api/notifications/read` |
+| C-04 | DELETE `/api/comments/{id}` | NT-05 | 決まった時刻の仕事（`DeleteOldNotificationsJob`。6章） |
+| C-05 | POST `/api/posts/{id}/comments`（`parentCommentId`） | RP-01 | PUT・DELETE `/api/posts/{id}/repost` |
+| L-01 | PUT・DELETE `/api/posts/{id}/like` | RP-02 | GET `/api/timeline`・GET `/api/users/{username}/posts`（`kind: repost`） |
+| L-02 | 形の中（Post の `likeCount`） | RP-03 | GET `/api/posts/{id}/reposts`（数は Post の `repostCount`） |
+| L-03 | GET `/api/posts/{id}/likes` | RP-04 | サーバーの中（409 `REPOST_NOT_ALLOWED`・削除のサービス・`GroupMembershipService`） |
+| L-04 | PUT・DELETE `/api/comments/{id}/like`・GET `/api/comments/{id}/likes` | AR-01 | POST `/api/media/images`・POST `/api/articles/drafts`・POST `/api/articles` |
+| PF-01 | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | AR-02 | POST・PATCH `/api/articles/drafts…` |
+| PF-02 | PATCH `/api/users/me`・POST `/api/media/icons` | AR-03 | GET `/api/articles/drafts`・DELETE `/api/articles/drafts/{id}` |
+| FL-01 | PUT・DELETE `/api/users/{username}/follow` | AR-04 | POST `/api/articles` |
+| FL-02 | 形の中（UserListItem の `followedBy`） | AR-05 | 形の中（Post の `article`＝ArticleCard）・GET `/api/posts/{id}`（ArticleDetail） |
+| FL-03 | 形の中（UserProfile の `followingCount`・`followerCount`） | AR-06 | PATCH `/api/articles/{投稿ID}`・DELETE `/api/posts/{id}` |
+| FL-04 | GET `/api/users/{username}/following`・`/followers` | AR-07 | GET `/api/users/{username}/articles`（下書きの数は UserProfile の `draftCount`） |
+
+### 11.3 画面と API
+
+| 画面 | 出すデータ | 操作 |
+|---|---|---|
+| 全画面のメニュー | GET `/api/auth/me`（名前・アイコン）・GET `/api/notifications/unread_count`（60秒ごと） | POST `/api/auth/logout` |
+| 起動したとき | GET `/api/auth/csrf`・GET `/api/auth/me` | |
+| S-01 ログイン | | POST `/api/auth/login` |
+| S-02 新規登録 | | POST `/api/auth/signup` |
+| S-03 タイムライン | GET `/api/timeline`・GET `/api/timeline/new_count`（60秒ごと） | POST `/api/posts`（上の入力欄）・いいね・リポスト・DELETE `/api/posts/{id}` |
+| S-04 投稿の詳細 | GET `/api/posts/{id}`・GET `/api/posts/{id}/comments`・GET `/api/comments/{id}/replies` | POST `/api/posts/{id}/comments`・DELETE `/api/comments/{id}`・いいね（投稿・コメント）・リポスト・PUT・DELETE `/api/posts/{id}/participation`・POST `/api/posts/{id}/event_cancellation`・DELETE `/api/posts/{id}`・フォロー |
+| S-05 プロフィール | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | フォロー・いいね・リポスト |
+| S-06 プロフィールの編集 | GET `/api/users/me` | POST `/api/media/icons`・PATCH `/api/users/me` |
+| S-07 フォロー・フォロワー | GET `/api/users/{username}/following`・`/followers` | フォロー |
+| S-08 検索 | GET `/api/users`・GET `/api/books/search`・GET `/api/hashtags` | POST `/api/books/import`（結果から本棚へ・本のページへ）・POST `/api/books`（手で入れる）・フォロー |
+| S-09 本のページ | GET `/api/books/{id}`・`/reviews`・`/posts`・`/events` | （M-04 を開く） |
+| S-10 ハッシュタグの投稿一覧 | GET `/api/hashtags/{言葉}/posts` | いいね・リポスト |
+| S-11 グループの一覧 | GET `/api/groups?tab=joined\|explore` | （M-06 を開く） |
+| S-12 グループのページ | GET `/api/groups/{id}`・`/posts`・`/events`・`/members` | PUT・DELETE `/api/groups/{id}/membership`・POST `/api/posts`（`groupId`）・DELETE `/api/posts/{id}`・フォロー |
+| S-13 グループの設定 | GET `/api/groups/{id}`・`/requests`・`/members` | PATCH `/api/groups/{id}`・PUT `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}/requests/{username}`・DELETE `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}` |
+| S-14 通知 | GET `/api/notifications` | POST `/api/notifications/read` |
+| S-15 自分のイベント | GET `/api/events?tab=…` | DELETE `/api/posts/{id}/participation`・GET `/api/posts/{id}/event_copy`（複製） |
+| S-16 退会 | GET `/api/auth/withdrawal_preview` | POST `/api/auth/withdraw` |
+| S-17 記事を書く・編集 | GET `/api/articles/drafts/{id}`（下書きの続き）・GET `/api/posts/{id}`（公開した記事の編集）・GET `/api/groups/postable` | POST `/api/media/images`・POST・PATCH `/api/articles/drafts…`・POST `/api/articles`・PATCH `/api/articles/{投稿ID}` |
+| S-18 下書きの一覧 | GET `/api/articles/drafts` | DELETE `/api/articles/drafts/{id}` |
+| S-19 見つからない | 画面だけ | |
+| M-01 投稿・編集 | GET `/api/groups/postable`・GET `/api/posts/{id}/event_copy`（複製から開いたとき） | POST `/api/media/images`・POST `/api/media/videos`・POST `/api/posts`・PATCH `/api/posts/{id}` |
+| M-02 ユーザーの一覧 | GET `/api/posts/{id}/likes`・GET `/api/comments/{id}/likes`・GET `/api/posts/{id}/reposts` | フォロー |
+| M-03 確認ダイアログ | 画面だけ | （確かめたあと、それぞれの操作の API） |
+| M-04 本棚の記録 | GET `/api/books/{id}` の `myEntry`（本棚の一覧から開くときは、その BookshelfEntry） | POST `/api/media/covers`・PUT・DELETE `/api/bookshelf/{本ID}` |
+| M-05 イベントの参加者 | GET `/api/posts/{id}/participants` | フォロー |
+| M-06 グループを作る | | POST `/api/groups` |
+| M-07 本を選ぶ | GET `/api/books/search` | POST `/api/books/import`・POST `/api/books`（手で入れる） |
+| M-08 メニューの引き出し | GET `/api/users/me`（名前・アイコン・フォロー数） | POST `/api/auth/logout` |
+
+- 「いいね」は PUT・DELETE `/api/posts/{id}/like`（コメントは `/api/comments/{id}/like`）、「リポスト」は PUT・DELETE `/api/posts/{id}/repost`、「フォロー」は PUT・DELETE `/api/users/{username}/follow`
+
+### 11.4 エラーの code の一覧
+
+| 状態 | code | 文言 | 文書 |
+|---|---|---|---|
+| 400 | `BAD_REQUEST` | （画面はその操作の文言） | 2.5 |
+| 401 | `UNAUTHENTICATED` | （画面は refresh。だめなら「ログインの有効期限が切れました。もう一度ログインしてください」） | 4.3・authentication |
+| 401 | `INVALID_CREDENTIALS` | 「メールアドレスまたはパスワードが正しくありません」 | authentication |
+| 403 | `CSRF_TOKEN_INVALID` | 「画面を再読み込みしてから、もう一度お試しください」 | 4.1 |
+| 404 | `NOT_FOUND` | 「ページが見つかりません」（URL がない） | 2.5 |
+| 404 | `POST_NOT_FOUND` | 「この投稿は見つかりません」 | post・comment・like・repost・event・article |
+| 404 | `USER_NOT_FOUND` | 「このアカウントは存在しません」 | profile・book・group |
+| 404 | `BOOK_NOT_FOUND` | 「この本は見つかりません」 | book・post・article |
+| 404 | `BOOKSHELF_ENTRY_NOT_FOUND` | 「この記録は見つかりません」 | book |
+| 404 | `COMMENT_NOT_FOUND` | 「このコメントは見つかりません」 | comment・like |
+| 404 | `PARENT_COMMENT_NOT_FOUND` | 「返信先のコメントは削除されました」 | comment |
+| 404 | `GROUP_NOT_FOUND` | 「このグループは見つかりません」 | group |
+| 404 | `JOIN_REQUEST_NOT_FOUND` | 「この申請は取り下げられました」 | group |
+| 404 | `DRAFT_NOT_FOUND` | 「この下書きは見つかりません」 | article |
+| 409 | `NOT_GROUP_MEMBER` | 「このグループには投稿できません」 | post・event・article |
+| 409 | `REPOST_NOT_ALLOWED` | 「メンバー限定の投稿はリポストできません」 | repost |
+| 409 | `GROUP_MEMBERS_ONLY` | 「このグループの投稿はメンバーだけが見られます」 | group |
+| 409 | `EVENT_CLOSED` | 「申し込みは締め切りました」 | event |
+| 409 | `EVENT_CANCELED` | 「このイベントは中止されました」 | event |
+| 409 | `EVENT_STARTED` | 「開始したイベントは取り消し・変更できません」 | event |
+| 409 | `EVENT_ENDED` | 「終了したイベントは中止できません」 | event |
+| 409 | `CAPACITY_BELOW_PARTICIPANTS` | 「定員は今の参加者の数（○人）より少なくできません」 | event |
+| 409 | `DRAFT_LIMIT_REACHED` | 「下書きは20件までです。いらない下書きを削除してください」 | article |
+| 409 | `BOOK_CANDIDATE_EXPIRED` | 「本の情報の期限が切れました。もう一度検索してください」 | book・7.2 |
+| 422 | `VALIDATION_ERROR` | 項目ごと（各機能定義書の API の章） | すべて |
+| 422 | `CANNOT_FOLLOW_SELF` | 「自分自身はフォローできません」 | profile |
+| 422 | `HOST_CANNOT_APPLY` | 「開催者は申し込みできません」 | event |
+| 422 | `OWNER_CANNOT_LEAVE` | 「管理者は退会できません」 | group |
+| 422 | `CANNOT_REMOVE_OWNER` | 「管理者は外せません」 | group |
+| 429 | `TOO_MANY_LOGIN_ATTEMPTS` | 「しばらくしてから再度お試しください」 | authentication |
+| 503 | `BOOK_SEARCH_UNAVAILABLE` | 「今は本を探せません。時間をおいて再度お試しください」 | book・7.2 |
+| 500 | `INTERNAL_ERROR` | （画面はその操作の文言。2.5） | 2.5 |
+
+- Rails では、409・422 の名前ごとに例外のクラスを作らず、`ApiError.new(status:, code:, message:)` のような1つのクラスに名前と文言を渡して `rescue_from` で返す形を、実装の計画で決める
+
+---
+
+## 12. 版1.1 で新しく決めたこと（Claude の案。確認待ち）
+
+#19 で各機能の API を決めたときに、この文書の決まりに足りない所が見つかったので直した。各機能の API の決めたことは、それぞれの機能定義書の API の章の「詳細設計で決めたこと」にある。
+
+1. ログインの失敗は 401 `INVALID_CREDENTIALS`。画面は login・signup・refresh・logout の 401 では refresh しない（2.5・4.3）
+2. 項目に結び付かない入力の誤り（自分をフォロー・開催者の申し込み・管理者の退会など）は、422 でそれぞれの名前の code にする（2.5）
+3. 一覧の決まりに足した：2つの区切りがある一覧は目印に区切りを持つ。例外として、コメント・返信は50件ずつ、参加中のグループ（出す場所）・記事の下書き・イベントの参加者はページ分けなし、ハッシュタグを探すのは20件まで（2.6）
+4. タイムラインの一覧の返事に `headCursor` を足し、新しい投稿の数の `since` に使う（2.7）
+5. 形を直した：UserListItem に `bio`・BookCandidate に `myStatus`・Comment に `replyTo` と `threadReplyCount`（`replyCount` は直接の返信の数）・Notification の `read` を `readAt` に・ArticleDetail に `headerImageKey`（3章）
+6. 形を足した：GroupOption・GroupJoinRequest・EventParticipants・EventCopy・AccountDeletionPreview（3.7）・ArticleDraftSummary（3.5）
+7. NDL の本の取り込みは POST `/api/books/import { ndlId }` で、検索のときに `ndlId` ごとにとっておいた答えから保存する。期限切れは 409 `BOOK_CANDIDATE_EXPIRED`（7.2）
+8. 本棚の URL は PUT `/api/bookshelf/{本ID}`（入れる・変えるを1つに。7.4 の仮の PATCH を替えた）
+9. API の一覧・機能 ID と画面との対応・エラーの code の一覧を 11章にまとめた
+
+## 13. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。コンテナで6つを試して確かめた（9章）。調べた結果、openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めた（7章）（#17） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。10章の28項目はすべて案のとおり。見直しで、一覧の目印の日時をマイクロ秒まで持つ決まり（2.6）・繰り上げの中止の確かめ（5.2）を足した（#17） |
+| 1.1 | 2026-12-21 | 詳細設計の後半。機能定義書14本に API の章を足し、それに合わせて 2.5・2.6・2.7・3章・4.3・7章を直した。API の一覧と対応表（11章）・版1.1 で決めたこと（12章）を足した（#19。確認待ち） |
