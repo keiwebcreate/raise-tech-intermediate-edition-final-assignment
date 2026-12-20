@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-03 タイムライン｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html" aria-current="page"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <span class="avatar sm a1 bar-avatar" aria-label="メニューを開く">山</span>
+      <h1>ホーム</h1>
+    </header>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true">すべて</button>
+      <button class="tab" role="tab" aria-selected="false">フォロー中</button>
+      <button class="tab" role="tab" aria-selected="false">グループ</button>
+    </div>
+    <button class="new-posts" type="button">↑ 新しい投稿 3件</button>
+
+    <div class="composer">
+      <span class="avatar a1">山</span>
+      <div class="composer-body">
+        <input class="composer-input" value="いまどうしてる？" aria-label="本文">
+        <div class="composer-tools">
+          <button class="tool" type="button">🖼 画像</button>
+          <button class="tool" type="button">🎬 動画</button>
+          <button class="tool" type="button">📖 本を付ける</button>
+          <span class="select">自分のタイムライン ▾</span>
+          <span class="count">残り280</span>
+          <button class="btn" type="button">投稿する</button>
+        </div>
+      </div>
+    </div>
+
+    <article class="post">
+      <p class="post-context">🔁 <a href="#">佐藤 花子</a>さんがリポスト</p>
+      <div class="post-row">
+        <span class="avatar a1">山</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="profile.html">山田 太郎</a><span class="sub">@taro · 3分前</span><button class="more" type="button" aria-label="メニュー">…</button></div>
+          <p class="post-text">『星を継ぐもの』読了。後半の展開に驚いた。もう一度最初から読みたい <a href="#">#読書会</a></p>
+          <a class="book-chip" href="book.html"><span class="cover">星を継ぐもの</span><span><span class="t">星を継ぐもの</span><small>J・P・ホーガン</small></span></a>
+          <div class="post-actions"><span>💬 2</span><span>🔁 1</span><span class="liked">♥ 5</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="post">
+      <p class="post-context">👥 <a href="group.html">SF 読書会</a></p>
+      <div class="post-row">
+        <span class="avatar a3">鈴</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">鈴木 一郎</a><span class="sub">@suzu · 1時間前</span></div>
+          <p class="post-text">今月は『星を継ぐもの』を読みます。初めての方も歓迎です！</p>
+          <a class="event" href="post-event.html" style="display:block;color:inherit;text-decoration:none">
+            <p class="title">1月の読書会</p>
+            <dl>
+              <dt>日時</dt><dd>2027年1月10日（日）14:00〜16:00</dd>
+              <dt>場所</dt><dd>オンライン</dd>
+            </dl>
+            <span class="status">残り3席（参加 3/6人）</span>
+          </a>
+          <div class="post-actions"><span>💬 0</span><span>🔁 2</span><span>♡ 8</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar a2">田</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">田中 みどり</a><span class="sub">@midori · 2時間前</span></div>
+          <a class="article-card" href="#">
+            <div class="hero" role="img" aria-label="見出し画像"></div>
+            <div class="inner">
+              <span class="kind">記事</span>
+              <h3>『夜のピクニック』を読んで考えた、歩くことと話すことの3つの関係</h3>
+              <p>高校生のときに一度読んだ本を、十年ぶりに読み返した。前は気づかなかった、歩きながらだからこそ話せることが…</p>
+              <div class="foot"><span>約5分で読めます</span><span>続きを読む</span></div>
+            </div>
+          </a>
+          <div class="post-actions"><span>💬 4</span><span>🔁 3</span><span>♡ 21</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar a4">高</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">高橋 健</a><span class="sub">@ken · 5時間前 · 編集済み</span></div>
+          <p class="post-text">本屋さんで見つけた新しい棚。秋は長い小説を読みたくなる。</p>
+          <div class="media" role="img" aria-label="画像2枚"><div></div><div></div></div>
+          <div class="post-actions"><span>💬 1</span><span>🔁 0</span><span>♡ 3</span></div>
+        </div>
+      </div>
+    </article>
+
+    <p class="note">見本です。下までスクロールすると、続きの20件を読み込みます（TL-04）。</p>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="メニュー">
+  <a href="timeline.html" aria-current="page">⌂</a>
+  <a href="#">🔍</a>
+  <a href="group.html">👥</a>
+  <a href="#">🔔<span class="badge">3</span></a>
+</nav>
+<a class="fab" href="#" aria-label="投稿する">＋</a>
+</body>
+</html>

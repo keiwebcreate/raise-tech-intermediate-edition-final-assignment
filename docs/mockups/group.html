@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-12 グループのページ｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html" aria-current="page"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <a class="back" href="#" aria-label="戻る">←</a>
+      <h1>SF 読書会</h1>
+    </header>
+
+    <section class="section">
+      <div class="row-between">
+        <div class="row">
+          <span class="group-mark">S</span>
+          <div>
+            <h2 style="margin:0;font-size:20px">SF 読書会</h2>
+            <span class="lock">🔒 承認制</span>
+          </div>
+        </div>
+        <button class="btn danger-ghost" type="button">退会する</button>
+      </div>
+      <p style="margin:10px 0 6px">SF 好きが月に1回集まって、課題本について語る会です。古典から新刊まで。読み終わっていなくても参加できます。</p>
+      <div class="stats"><span>メンバー <b>24</b>人</span><span class="row" style="gap:6px;align-items:center">管理者 <span class="avatar xs a3">鈴</span><a href="#">鈴木 一郎</a></span></div>
+    </section>
+
+    <div class="composer">
+      <span class="avatar a1">山</span>
+      <div class="composer-body">
+        <input class="composer-input" value="SF 読書会に投稿" aria-label="本文">
+        <div class="composer-tools">
+          <button class="tool" type="button">🖼 画像</button>
+          <button class="tool" type="button">📖 本を付ける</button>
+          <button class="tool" type="button">📅 イベントを開く</button>
+          <a class="tool" href="article-editor.html">📝 記事を書く</a>
+          <span class="count">残り280</span>
+          <button class="btn" type="button">投稿する</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="false">投稿</button>
+      <button class="tab" role="tab" aria-selected="true">イベント</button>
+      <button class="tab" role="tab" aria-selected="false">メンバー</button>
+    </div>
+
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar a3">鈴</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">鈴木 一郎</a><span class="sub">@suzu · 1時間前</span></div>
+          <a class="event" href="post-event.html" style="display:block;color:inherit;text-decoration:none">
+            <p class="title">1月の読書会<span class="role">参加予定</span></p>
+            <dl>
+              <dt>日時</dt><dd>2027年1月10日（日）14:00〜16:00</dd>
+              <dt>場所</dt><dd>オンライン</dd>
+            </dl>
+            <span class="status">残り3席（参加 3/6人）</span>
+          </a>
+        </div>
+      </div>
+    </article>
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar a5">伊</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">伊藤 さくら</a><span class="sub">@sakura · 3日前</span></div>
+          <a class="event is-full" href="post-event.html" style="display:block;color:inherit;text-decoration:none">
+            <p class="title">新刊を語る夜（会場）</p>
+            <dl>
+              <dt>日時</dt><dd>2027年1月24日（日）18:00〜20:00</dd>
+              <dt>場所</dt><dd>渋谷の〇〇カフェ 2階</dd>
+            </dl>
+            <span class="status full">満席（キャンセル待ち 2人）</span>
+          </a>
+        </div>
+      </div>
+    </article>
+
+    <p class="note">この見本は「メンバー」が見たときの形です。管理者には「退会する」の代わりに「設定」、メンバーでない人には「参加する」（承認制は「参加を申請する」）を出します。承認制でメンバーでない人には、入力欄とタブの代わりに「このグループの投稿はメンバーだけが見られます」と出します。</p>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="メニュー">
+  <a href="timeline.html">⌂</a>
+  <a href="#">🔍</a>
+  <a href="group.html" aria-current="page">👥</a>
+  <a href="#">🔔<span class="badge">3</span></a>
+</nav>
+<a class="fab" href="#" aria-label="投稿する">＋</a>
+</body>
+</html>

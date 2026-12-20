@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-09 本のページ｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#" aria-current="page"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <a class="back" href="timeline.html" aria-label="戻る">←</a>
+      <h1>本</h1>
+    </header>
+
+    <section class="book-head">
+      <span class="cover lg">星を継ぐもの</span>
+      <div style="min-width:0">
+        <h2>星を継ぐもの</h2>
+        <div class="meta">J・P・ホーガン（著）、池 央耿（訳）</div>
+        <div class="meta">東京創元社 · 1980年</div>
+        <div class="meta">ISBN 978-4-488-66301-4</div>
+        <div class="rating"><span class="stars" aria-label="平均4.2">★★★★☆</span> 4.2 <span class="muted small">（12人）</span></div>
+        <div class="muted small">読了 12人 · 読書中 3人 · 読みたい 8人</div>
+        <div class="actions">
+          <button class="btn" type="button">本棚に入れる</button>
+          <button class="btn ghost" type="button">この本について投稿する</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true">感想</button>
+      <button class="tab" role="tab" aria-selected="false">投稿</button>
+      <button class="tab" role="tab" aria-selected="false">イベント</button>
+    </div>
+
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar sm a2">佐</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">佐藤 花子</a><span class="sub">@hanako</span><span class="stars" style="margin-left:auto">★★★★★</span></div>
+          <p class="post-text">何度読んでも新しい発見がある。科学の考え方そのものが物語になっている。</p>
+        </div>
+      </div>
+    </article>
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar sm a4">高</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">高橋 健</a><span class="sub">@ken</span><span class="stars" style="margin-left:auto">★★★☆☆</span></div>
+          <p class="post-text">前半は専門用語が多くて読むのに時間がかかったけれど、最後の章は一気に読んだ。</p>
+        </div>
+      </div>
+    </article>
+
+    <p class="credit">出典：国立国会図書館書誌データ（国立国会図書館サーチの API を利用）<br>書影：openBD</p>
+    <p class="note">本棚に入っている本なら、「本棚に入れる」の代わりに今の状態（例：「読書中 ▾」）を出し、押すと本棚の記録（M-04）を開きます。</p>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="メニュー">
+  <a href="timeline.html">⌂</a>
+  <a href="#" aria-current="page">🔍</a>
+  <a href="group.html">👥</a>
+  <a href="#">🔔<span class="badge">3</span></a>
+</nav>
+</body>
+</html>
