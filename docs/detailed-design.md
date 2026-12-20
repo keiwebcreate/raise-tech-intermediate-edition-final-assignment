@@ -2,8 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 0.1（2026-12-20。確認待ち） |
-| もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0 |
+| 版 | 1.0 |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17 |
 
 ## 1. はじめに
@@ -705,7 +706,7 @@ production:
 
 ---
 
-## 10. この文書で新しく決めたこと（Claude の案。確認をお願いします）
+## 10. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 **API の共通の決まり（2章）**
 1. URL は `/api/` ＋英語の複数形。ユーザーはユーザー名で、ほかは id で指す。問い合わせの名前は1語の小文字
@@ -754,3 +755,4 @@ production:
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。コンテナで6つを試して確かめた（9章）。調べた結果、openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めた（7章）（#17） |
+| 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。10章の28項目はすべて案のとおり。見直しで、一覧の目印の日時をマイクロ秒まで持つ決まり（2.6）・繰り上げの中止の確かめ（5.2）を足した（#17） |
