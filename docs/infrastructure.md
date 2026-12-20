@@ -112,11 +112,11 @@ flowchart LR
 
 | 項目 | 内容 |
 |---|---|
-| コンテナ | Rails の1コンテナ。`backend/Dockerfile`（Rails が作るもの）を土台にする：`ruby:4.0.10-slim`（Debian 13）・libvips・jemalloc・UID 1000 のユーザー `rails` で動かす。足すもの：`ffmpeg`（ffprobe。動画の長さ・形式を読む）、RDS の CA 証明書（7.3）。**Thruster は使わない**ので、最後の行を `./bin/thrust ./bin/rails server` から `./bin/rails server` にし、`EXPOSE 3000` にする。CPU は x86_64 |
-| ポート | **3000**（Puma の初期の番号。1024 以上なので、root 以外のユーザーでそのまま開ける） |
+| コンテナ | Rails の1コンテナ。`backend/Dockerfile`（Rails が作るもの）を土台にする：`ruby:4.0.10-slim`（Debian 13）・libvips・jemalloc・UID 1000 のユーザー `rails` で動かす。足すもの：`ffmpeg`（ffprobe。動画の長さ・形式を読む）、RDS の CA 証明書（7.3）。**Thruster は使わない**ので、最後の行を `./bin/thrust ./bin/rails server` から `./bin/rails server` にし、`EXPOSE 3000` にする。**`./bin/rails server` には引数を足さない**（`bin/docker-entrypoint` は、最後の2つが `./bin/rails` と `server` のときだけ `db:prepare` を流すので、`-p` などを足すと何も言わずに飛ばされる）。CPU は x86_64 |
+| ポート | **3000**（Puma の初期の番号。1024 以上なので、root 以外のユーザーでそのまま開ける）。引数なしの `./bin/rails server` は、本番では `0.0.0.0:3000`（コンテナの外から受け付ける形）で待つことを確かめた（12章 #10） |
 | 中で動くもの | Puma（スレッド3本。`RAILS_MAX_THREADS` の初期値）と、Puma の中から起動する Solid Queue（見張り役・時刻の仕事・仕事の受け渡し・仕事をする係の4つのプロセス）。手元の測定は12章 |
 | タスク数 | 常時1タスク。ECS のサービスが、異常なタスクを入れ替える。更新のときは、少しのあいだ新旧のタスクが重なる |
-| 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
+| 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB（部品を入れたときのファイルのキャッシュも含む、多めの目安。12章 #6）。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
 | 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を ffprobe で調べるときに、S3 から一時的に落として使う |
 | ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチ・openBD へは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
 | 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・S3 のバケットの名前・`AWS_REGION`・`SOLID_QUEUE_IN_PUMA=1`・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
@@ -125,7 +125,8 @@ flowchart LR
 | ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8） |
 | 更新 | 新しいイメージのタスク定義を登録し、ECS のサービスを更新する。デプロイサーキットブレーカーと自動のロールバック（新しいタスクが起動しないとき、前の版に戻す）を有効にする |
 
-- Rails の本番の設定は初期のまま `config.assume_ssl = true`（前に HTTPS を受け持つ中継がいる、と Rails に教える）・`config.force_ssl = true`。ALB からは HTTP で届くが、Rails は HTTPS で来たものとして扱うので、HTTP へ戻す転送はせず、Cookie には自動で Secure が付く。手元で、この設定のまま HTTP の `/up` が 200 を返すことを確かめた（12章 #5）。SNS アプリでは Cookie の Secure を自分の設定で付けたが、Rails は初期の設定で済む
+- Rails の本番の設定は初期のまま `config.assume_ssl = true`（前に HTTPS を受け持つ中継がいる、と Rails に教える）・`config.force_ssl = true`。ALB からは HTTP で届くが、Rails は HTTPS で来たものとして扱うので、HTTP へ戻す転送はせず、Cookie には自動で Secure が付く。手元で、この設定のまま HTTP の `/up` が 200 を返すこと（12章 #5）と、HTTP で返した Cookie に `secure` が付くこと（12章 #11）を確かめた。SNS アプリでは Cookie の Secure を自分の設定で付けたが、Rails は初期の設定で済む
+- `force_ssl` は、HSTS（このサイトは HTTPS だけで開く、とブラウザに覚えさせるヘッダー。`max-age=63072000; includeSubDomains`）も自分で付ける（12章 #11）。CloudFront の側で HSTS を重ねて付けない（5章）
 - 常時1タスクなので、障害のときに止まらないことは約束しない。タスクを2つ以上にしても、ログインの失敗の回数は Solid Cache（MySQL）で同じ数を見て、時刻の仕事は Solid Queue が1回にまとめる（[tech-stack.md](tech-stack.md) 4.3・5章）
 
 ---
@@ -142,7 +143,7 @@ flowchart LR
 - API へのリクエストには、AWS の管理ポリシー **`Managed-AllViewerAndCloudFrontHeaders-2022-06`** を使い、Cookie・ヘッダー（CSRF の `X-CSRF-Token` を含む）・クエリ文字列と、CloudFront が付ける `CloudFront-Viewer-Address` を ALB へ渡す。Rails が返す `Set-Cookie` もブラウザへ届く。API の返事は共有のキャッシュに入れない
 - 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
 - 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
-- セキュリティのヘッダー（HSTS など）は、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。分け方は詳細設計で決める
+- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）にどれを付けるかなど、分け方は詳細設計で決める
 - **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails でどう読むか（自分の小さな部品にするか、信頼する中継の設定にするか）は、**詳細設計で試してから決める**（[authentication.md](features/authentication.md) 3.2）
 - 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
 
@@ -170,7 +171,7 @@ flowchart LR
 | 画像・動画用の S3 の CORS | 動画を画面から直接送るため、CloudFront の住所（`https://xxxx.cloudfront.net`）からの PUT を許す。CORS はブラウザに通信を許す決まりで、誰に許すかの確認ではないので、非公開の設定と期限付きの URL と組み合わせる |
 | タスク実行ロール | ECS が使う権限：ECR からイメージを取る・CloudWatch Logs に送る・Parameter Store の値を読む（`ssm:GetParameters`） |
 | タスクロール | Rails が使う権限：画像・動画用の S3 で、必要なものの読み取り・保存・コピー・削除。画面用の S3 には書けない |
-| 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。Rails が作る `database.yml` が読む名前）・JWT の鍵（32バイト以上）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
+| 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。`rails new` に `--name hontomo` を付けたときに、Rails が作る `database.yml` が読む名前。7.1）・JWT の鍵（32バイト以上）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
 | 暗号化 | RDS・S3 は保存するデータを暗号化する。利用者 → CloudFront、CloudFront → S3、利用者 → 画像・動画用の S3、Rails → RDS は暗号化した通信。CloudFront → ALB → Fargate は2章のとおり暗号化しない |
 | Terraform の state | 何を作ったかの記録（`terraform.tfstate`）。`terraform/` に置き、Git に入れない。CloudFront → ALB の秘密のヘッダーの値は state に残るので、PC の外に出さない |
 
@@ -190,7 +191,8 @@ flowchart LR
 | `hontomo_production_queue` | Solid Queue の表 | 同じく `db/queue_schema.rb` を読み込む |
 
 - `db:prepare` は「なければ作る、あれば新しい migration だけ当てる」ので、毎回の起動で流してよい。手元で、本番の設定のまま3つの DB と表ができ、2回目は何もしないことを確かめた（12章 #1）
-- DB を作るので、Rails がつなぐユーザーには DB を作る権限が要る。RDS のマスターユーザー（名前は `hontomo`。Rails が作る `database.yml` の本番のユーザー名と同じ）を使う。アプリ専用の弱い権限のユーザーに分けるのは、上級編で考える
+- DB の名前・ユーザー名・パスワードの環境変数は、Rails のアプリの名前から決まる。`backend/` に `rails new` するとアプリの名前が `backend` になってしまうので、**`rails new backend --name hontomo ...`** で作る。こうすると `hontomo_production`（と `_cache`・`_queue`）・ユーザー名 `hontomo`・`HONTOMO_DATABASE_PASSWORD` になることを確かめた（12章 #9）
+- DB を作るので、Rails がつなぐユーザーには DB を作る権限が要る。RDS のマスターユーザー（名前は `hontomo`。上の `database.yml` の本番のユーザー名と同じ）を使う。アプリ専用の弱い権限のユーザーに分けるのは、上級編で考える
 - DB の形を変える更新（migration）の前に、RDS のスナップショット（その時点の写し）を手で取る。ECS のロールバックでは DB は戻らない
 
 ### 7.2 文字コードと照合順序
@@ -280,7 +282,7 @@ flowchart LR
 7. 本番のイメージは Rails が作る `Dockerfile` を土台に、`ffmpeg`（ffprobe）と RDS の CA 証明書を足し、Thruster の起動をやめて `./bin/rails server`（3000番）にする
 8. **ヘルスチェックは Rails の `/up`**（DB は見ない）。DB が止まったときにタスクを入れ替えても直らず、入れ替えが繰り返されるだけなので。DB は RDS のアラームで見張る。SNS アプリ（DB も見る readiness）とは違う
 9. **DB の準備は、コンテナの起動時の `db:prepare`**（Rails の初期の形）。3つの DB もこれで作る（7.1）
-10. Rails がつなぐユーザーは RDS のマスターユーザー `hontomo`（DB を作る権限が要るため）
+10. Rails のアプリは `rails new backend --name hontomo` で作り、DB の名前・ユーザー名をアプリの名前 `hontomo` にそろえる。Rails がつなぐユーザーは RDS のマスターユーザー `hontomo`（DB を作る権限が要るため）。tech-stack.md 7章の手順にも書き足す
 11. 照合順序は `database.yml` で指定し、パラメータグループ `mysql8.4` でも `character_set_server`・`collation_server` を設定する（7.2）
 12. **Rails → RDS は TLS を必須にする**：パラメータグループで `require_secure_transport = 1`、trilogy で TLS と相手の確認（7.3）
 13. 秘密の値は3つ（DB のパスワード・JWT の鍵・`SECRET_KEY_BASE`）を Parameter Store に入れ、Terraform がその場で作って書き込むだけにする（state に残さない）。Rails の credentials（`master.key`）は使わない
@@ -305,9 +307,12 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 | 3 | trilogy でつないだあとの `SHOW SESSION STATUS` の `Ssl_version`・`Ssl_cipher` | **どちらも空＝暗号化していない**（MySQL の側は TLS を使える状態だった）。本番では TLS を設定する（7.3） |
 | 4 | RDS の MySQL 8.4 の初期のパラメータ（`aws rds describe-engine-default-parameters --db-parameter-group-family mysql8.4`、シドニー） | `require_secure_transport`・`character_set_server`・`collation_server` はどれも未設定（変更できる） |
 | 5 | 本番の設定（`assume_ssl`・`force_ssl` が有効）で Puma を起動し、HTTP で `/up` | **200**（HTTPS への転送は起きない）。ALB の HTTP のヘルスチェックに使える |
-| 6 | 何もしていないときのメモリ（30秒ほど待って測った） | Puma だけ：コンテナ全体で約 340 MB。`SOLID_QUEUE_IN_PUMA=1`：約 440 MB（Puma と Solid Queue の4つのプロセスが、それぞれ約 100 MB）。アプリのコード・部品が増えると大きくなる |
-| 7 | `rails new` が作る本番の `database.yml` | 本番のユーザー名はアプリの名前、パスワードは環境変数 `<アプリ名>_DATABASE_PASSWORD`、住所は `DB_HOST`。cache・queue の DB は primary の設定を引き継ぐ |
+| 6 | 何もしていないときのメモリ（30秒ほど待って、コンテナ全体の使用量〈cgroup の `memory.current`〉を測った） | Puma だけ：約 340 MB。`SOLID_QUEUE_IN_PUMA=1`：約 440 MB（Solid Queue のプロセスが4つ増え、全体で約 100 MB 増えた）。同じコンテナで部品を入れたときのファイルのキャッシュも含むので、多めの目安。アプリのコード・部品が増えると大きくなる |
+| 7 | `rails new` が作る本番の `database.yml` | DB の名前・ユーザー名はアプリの名前、パスワードは環境変数 `<アプリ名>_DATABASE_PASSWORD`、住所は `DB_HOST`。cache・queue の DB は primary の設定を引き継ぐ |
 | 8 | `rails new` に `--skip-bundle` を付けたとき | Solid Cache・Solid Queue の準備（`cache_schema.rb`・`queue_schema.rb`・本番の設定）が作られなかった。環境構築では `--skip-bundle` を付けないか、`bin/rails solid_cache:install solid_queue:install` を流す |
+| 9 | `rails new backend --name hontomo --api -d trilogy ...`（`--skip-bundle` なし） | フォルダは `backend`、アプリの名前は `Hontomo`。`database.yml` は `hontomo_production`・`_cache`・`_queue`、ユーザー名 `hontomo`、`HONTOMO_DATABASE_PASSWORD`。Solid の準備（`cache_schema.rb`・`queue_schema.rb`・`recurring.yml` など）もできた |
+| 10 | #9 で、引数なしの `./bin/rails server`（本番。Dockerfile の最後の行と同じ形） | `Listening on http://0.0.0.0:3000` |
+| 11 | #9 に Cookie を返すだけの小さな動作を足し、HTTP で `curl -i` | `set-cookie: ...; httponly; samesite=lax; secure`（`secure` が自動で付いた）。`strict-transport-security: max-age=63072000; includeSubDomains` も返った |
 
 ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試していない。環境構築・デプロイで確かめる。
 
@@ -337,4 +342,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 
 | 版 | 日付 | 内容 |
 |---|---|---|
-| 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリを、使い捨てのコンテナで確かめた（#15） |
+| 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリ・`--name hontomo` で DB の名前がそろうこと・Cookie の Secure と HSTS を、使い捨てのコンテナで確かめた（#15） |
