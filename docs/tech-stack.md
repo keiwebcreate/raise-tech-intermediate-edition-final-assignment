@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.0 |
+| 版 | 1.1 |
 | 作成日 | 2026-12-20 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映） |
 
 ---
 
@@ -102,7 +102,7 @@
 | RuboCop（rubocop-rails-omakase） | **1.1.0** | コードのチェック（Rails が入れる設定のまま） |
 | Brakeman | **8.1.1** | Rails のセキュリティの検査（Rails が入れる） |
 | bundler-audit | **0.9.3** | 部品に知られた弱点がないかの検査（Rails が入れる） |
-| Thruster | Rails が入れる | Puma の前に置く小さなサーバー。本番で使うかはインフラ構成で決める |
+| Thruster | Rails が入れる | Puma の前に置く小さなサーバー。**本番でも使わない**（インフラ構成でユーザーが決定。圧縮・HTTPS は CloudFront が受け持つので、Puma が 3000 番で直接受ける。[infrastructure.md](infrastructure.md) 4章）。環境構築で Gemfile から外す |
 
 Rails が最初に入れる Solid Cable（リアルタイムの通信）は使わないので外す。
 
@@ -120,6 +120,8 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 | `hontomo_production_cache` | Solid Cache の表（`solid_cache_entries`） |
 | `hontomo_production_queue` | Solid Queue の表（`solid_queue_jobs`・`solid_queue_recurring_tasks` など十数個。版で変わるので、正は `backend/db/queue_schema.rb`） |
 
+3つの DB は、本番のコンテナの起動時に Rails の `db:prepare` が作る（[infrastructure.md](infrastructure.md) 7.1。使い捨てのコンテナで確かめた）。
+
 開発・テストの DB は `hontomo_development`・`hontomo_test`（Rails の初期の形で、Solid Cache・Solid Queue は使わない。4.3・5章）。これで database-design.md 10章 #26 の「Rails が作る表」をここに書いた。
 
 ### 3.4 インフラ・開発の道具
@@ -127,7 +129,7 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 | もの | 説明 |
 |---|---|
 | AWS | シドニーリージョン（ap-southeast-2）。画面は S3＋CloudFront、API は CloudFront → ALB → ECS Fargate（Rails のコンテナ）→ RDS MySQL。画像・動画は S3（講義と同じ構成。細かくは infrastructure.md） |
-| Terraform | AWS をコードで作る（講義と同じ）。版はインフラ構成のときに調べる |
+| Terraform | **1.17.3**（aws プロバイダー **6.75.0**）。AWS をコードで作る（講義と同じ）。構成は [infrastructure.md](infrastructure.md) |
 | ECS Fargate・ECR | 本番の Rails のコンテナ（`ruby:4.0.10-slim` が土台。CPU は x86_64）。イメージは ECR に置く |
 | Docker | **29**（29.9.2）。開発中の Rails・MySQL・S3Mock と、本番のイメージ作り |
 | Adobe S3Mock | **5.2.3**（`adobe/s3mock:5.2.3`）。開発・テストで S3 の代わり（SNS アプリと同じ。MinIO は公式のイメージをやめ、LocalStack は起動にアカウントのトークンが要る） |
@@ -157,14 +159,14 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 
 - Rails 8 の `rate_limit` は、成功したログインも数えてしまう。N-23 は「失敗だけを数え、11回目からは正しいパスワードでも断る」なので、**Rails のキャッシュで失敗の回数を自分で数える**（`Rails.cache.increment`。15分で消える）
 - キャッシュの置き場所：本番は Solid Cache（MySQL）なので、Fargate のタスクが2つ以上でも同じ数を見る。開発は Rails の初期の `:memory_store`（Rails のプロセスのメモリ。開発と E2E でも数える）。テストは Rails の初期の `:null_store`（何も覚えない）なので、回数のテストの例だけメモリのキャッシュに差し替えて確かめる
-- **接続元の IP アドレスに注意**：CloudFront → ALB を通ると、Rails に届く接続元は CloudFront・ALB になる。信頼する中継（CloudFront・VPC の範囲）を Rails に教えて `request.remote_ip` が利用者の IP になるようにしないと、全員が同じ IP として数えられる。設定はインフラ構成・詳細設計で決める
+- **接続元の IP アドレスに注意**：CloudFront → ALB を通ると、Rails に届く接続元は CloudFront・ALB になる。何もしないと、全員が同じ IP として数えられる。インフラ構成で、CloudFront が付ける `CloudFront-Viewer-Address` を使い、ALB へ渡すと決めた（[infrastructure.md](infrastructure.md) 5章）。Rails でどう読むかは詳細設計で試して決める
 
 ---
 
 ## 5. 決まった時刻の仕事
 
 - **Solid Queue の「決まった時刻の仕事」**（`config/recurring.yml`）で行う：古い通知を消す・期限の切れたリフレッシュトークンを消す（何日で消すかは各機能定義書のとおり）
-- 動かす場所は、Rails のコンテナの Puma の中（`SOLID_QUEUE_IN_PUMA`）か、別の ECS のサービスか。Fargate の大きさにかかわるので、**インフラ構成で決める**（Claude の案は Puma の中。タスクが2つ以上でも、同じ時刻の仕事は Solid Queue が1回にまとめる）
+- 動かす場所は、**Rails のコンテナの Puma の中**（環境変数 `SOLID_QUEUE_IN_PUMA`。インフラ構成でユーザーが決定。[infrastructure.md](infrastructure.md) 4章）。ECS のサービスは1つだけ。タスクが2つ以上でも、同じ時刻の仕事は Solid Queue が1回にまとめる
 - 開発・テストでは Solid Queue を動かさず、仕事の中身（消す処理）を RSpec で直接確かめる
 
 ---
@@ -193,7 +195,10 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 1. **いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
 2. fnm に Node.js 26 を入れる
 3. ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る
-4. `backend/` をコンテナの中で `rails new --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
+4. `backend/` をコンテナの中で `rails new backend --name hontomo --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
+   - **`--name hontomo`** を付ける。付けないとアプリの名前がフォルダの名前 `backend` になり、DB の名前が `backend_production`・パスワードの環境変数が `BACKEND_DATABASE_PASSWORD` になる（[infrastructure.md](infrastructure.md) 7.1・12章 #9）
+   - **`--skip-bundle` は付けない**。付けると Solid Cache・Solid Queue の準備が作られない（infrastructure.md 12章 #8）
+   - 本番用の `Dockerfile` を直す：Thruster をやめて最後の行を引数なしの `./bin/rails server` に、`EXPOSE 3000`、`ffmpeg`（ffprobe）と RDS の CA 証明書を足す（infrastructure.md 4章）
 5. `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
 6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）
 7. `e2e/` に Playwright を入れる（E2E は作ったあとに書くので、CI に入れる時期は詳細設計で決める）
@@ -217,7 +222,7 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 13. JSON を作るのは **Alba**（返す項目をクラスに書く）
 14. JWT は **ruby-jwt**（HS256。鍵は32バイト以上）
 15. ログインの失敗の回数は **Rails のキャッシュで自分で数える**（`rate_limit` は成功も数えるので使わない。本番は Solid Cache。4.3）
-16. 決まった時刻の仕事は **Solid Queue**。動かす場所はインフラ構成で決める（5章）
+16. 決まった時刻の仕事は **Solid Queue**。動かす場所はインフラ構成で決める（5章）→ Puma の中に決定（版1.1）
 17. 本番の RDS の中に DB を3つ（アプリ・キャッシュ・仕事の列）。Solid Cable は使わない（3.3）
 18. 画像は **image_processing＋ruby-vips（libvips）**、種類の見分けは **Marcel**、動画の長さ・形式は **ffprobe**
 19. 外部の API は **Faraday**、XML は **Nokogiri**、テストのにせものの答えは **WebMock**
@@ -255,3 +260,4 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 | 0.1 | 2026-12-20 | たたき台を作成。ユーザーの決定：Ruby・Rails はコンテナ・画面は PC の Node・MySQL は AWS で使える版・Vuetify 4・RSpec。組み合わせを使い捨てのひな形で確かめ、TypeScript 7 では vue-tsc が動かないので 6.0.3 にした（#13） |
 | 0.2 | 2026-12-20 | サーバーの部品もコンテナで入れて RSpec を流し、Vitest で Vuetify を描いて確かめた（6章 #6〜#8）。CSRF は Rails の仕組み（`store: :cookie`。ユーザーの決定）にした。MySQL 8.4.13 を Claude の案として 8章に移した。Marcel は Rails が決める 1.2.1、JWT の鍵は32バイト以上、開発・テストのキャッシュ（4.3）、`.gitattributes` を最初に置く手順・`rails new` の指定（7章）を足した（#13） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。8章の26項目はすべて案のとおり（MySQL は 8.4.13）。要件定義書・authentication.md・screen-design.md・database-design.md もこの文書に合わせた（#13） |
+| 1.1 | 2026-12-20 | インフラ構成（infrastructure.md）で決まったことを反映：Thruster は本番でも使わない・Solid Queue は Puma の中（どちらもユーザーの決定）・Terraform 1.17.3／aws プロバイダー 6.75.0・接続元の IP は `CloudFront-Viewer-Address`・DB 3つは `db:prepare` で作る。7章の手順 4 に `--name hontomo`・`--skip-bundle` を付けないこと・本番の Dockerfile の直しを足した（#15） |

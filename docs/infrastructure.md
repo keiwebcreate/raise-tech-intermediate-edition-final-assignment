@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 0.1 |
+| 版 | 1.0 |
 | 作成日 | 2026-12-20 |
-| 状態 | **たたき台**（11章の「この文書で新しく決めたこと」の確認待ち） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
 
 ---
@@ -25,7 +25,7 @@
 | 画像・動画は S3 | 画像・動画用のバケットは公開しない。画面には期限付きの URL を渡す。画像は Rails を通して保存し、動画は画面から S3 へ直接送る（[post.md](features/post.md)） |
 | 秘密の情報 | DB のパスワード・JWT の鍵・Rails の `SECRET_KEY_BASE` は Parameter Store に入れる。コードや Git には書かない（N-30） |
 | 作り方 | **Terraform**（AWS の部品をコードで書いて作る道具。講義と同じ）。ファイルは `terraform/`。作り直しや片付け（`terraform destroy`）がコマンドでできる |
-| 費用 | Fargate は常時1タスク、RDS は Single-AZ（1台だけ）。NAT Gateway は使わず、Fargate の外向きの通信はパブリック IP で行う。**使うときだけ作り、終わったら `terraform destroy` で片付ける**（N-44。8章） |
+| 費用 | Fargate は常時1タスク、RDS は Single-AZ（1台だけ）。NAT Gateway は使わず、Fargate の外向きの通信はパブリック IP で行う。**使うときだけ作り、終わったら `terraform destroy` で片付ける**（N-44。8章）。destroy のときは DB のスナップショットを残さない（7.4） |
 
 ---
 
@@ -215,7 +215,7 @@ flowchart LR
 | 大きさ | `db.t4g.micro`（2 vCPU・1 GB。CPU は Arm）・20 GB gp3・Single-AZ（ユーザーの決定） |
 | バックアップ | 自動バックアップ7日（N-41） |
 | 接続の数 | Puma のスレッド3本と Solid Queue の4つのプロセスが、3つの DB につなぐ。RDS のつなげる上限はメモリから決まる。デプロイのときに、上限（`max_connections`）と使っている数を確かめる |
-| 片付け | `terraform destroy` の前に、データを残すかを確かめる。残すときは手でスナップショットを取る |
+| 片付け | **`terraform destroy` のときは、スナップショットを残さない**（ユーザーの決定。最後の写しを取らない `skip_final_snapshot = true`、自動バックアップも一緒に消す）。destroy すると DB のデータはすべて消え、次に作るときは空の DB から始まる。残しておくとその分の保管料がかかり続けるので、残さない |
 
 ---
 
@@ -269,9 +269,9 @@ flowchart LR
 
 ---
 
-## 11. この文書で新しく決めたこと（Claude の案。確認待ち）
+## 11. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
-ユーザーが決めたこと（2026-12-20）：**Thruster は使わず Puma が 3000 番で受ける**・**Solid Queue は Puma の中**・**Fargate は 1 vCPU・2 GB、RDS は db.t4g.micro**。それ以外の次の項目は Claude の案。
+ユーザーが決めたこと（2026-12-20）：**Thruster は使わず Puma が 3000 番で受ける**・**Solid Queue は Puma の中**・**Fargate は 1 vCPU・2 GB、RDS は db.t4g.micro**・**`terraform destroy` のときは DB のスナップショットを残さない**（11章の確認のときに）。それ以外の次の項目は Claude の案。
 
 1. **Terraform は 1.17.3**（2026-12-02 の最新。PC に入っているものと同じ）、**aws プロバイダーは 6.75.0**（2026-12-03 の最新）。`versions.tf` で `required_version = ">= 1.17"`・プロバイダーは `~> 6.75`
 2. Terraform の state は `terraform/` のファイルに置き、Git に入れない（SNS アプリと同じ。1人で作るので、S3 に置く仕組みは使わない）
@@ -288,7 +288,7 @@ flowchart LR
 13. 秘密の値は3つ（DB のパスワード・JWT の鍵・`SECRET_KEY_BASE`）を Parameter Store に入れ、Terraform がその場で作って書き込むだけにする（state に残さない）。Rails の credentials（`master.key`）は使わない
 14. Rails の `assume_ssl`・`force_ssl` は初期のまま有効（Cookie に Secure が自動で付く）
 15. ログは Rails の初期のまま標準出力。CloudWatch Logs に14日保存
-16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。migration の前に手でスナップショット
+16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。動かしている間に migration で DB の形を変えるときは、その前に手でスナップショットを取る（destroy のときは残さない。7.4）
 17. 画像・動画用の S3 は `tmp/` を1日で消す・CloudFront の住所からの PUT を CORS で許す（SNS アプリと同じ）
 18. CloudFront のビヘイビアは5章のとおり（`/api/*` はキャッシュしない・`/assets/*` は長く・`index.html` は短く・Vue Router の URL は CloudFront Functions で書き換え）
 19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ。細かい数字は運用設計で決める）
@@ -343,3 +343,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリ・`--name hontomo` で DB の名前がそろうこと・Cookie の Secure と HSTS を、使い捨てのコンテナで確かめた（#15） |
+| 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。11章の20項目は案のとおり。destroy のときは DB のスナップショットを残さない（ユーザーの決定。7.4）。tech-stack.md 1.1・requirements.md 1.6 もこの文書に合わせた（#15） |
