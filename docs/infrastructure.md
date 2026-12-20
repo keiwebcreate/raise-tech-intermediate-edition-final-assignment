@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.1 |
+| 版 | 1.2 |
 | 作成日 | 2026-12-20 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
 
 ---
@@ -112,7 +112,7 @@ flowchart LR
 
 | 項目 | 内容 |
 |---|---|
-| コンテナ | Rails の1コンテナ。`backend/Dockerfile`（Rails が作るもの）を土台にする：`ruby:4.0.10-slim`（Debian 13）・libvips・jemalloc・UID 1000 のユーザー `rails` で動かす。足すもの：`ffmpeg`（ffprobe。動画の長さ・形式を読む）、RDS の CA 証明書（7.3）。**Thruster は使わない**ので、最後の行を `./bin/thrust ./bin/rails server` から `./bin/rails server` にし、`EXPOSE 3000` にする。**`./bin/rails server` には引数を足さない**（`bin/docker-entrypoint` は、最後の2つが `./bin/rails` と `server` のときだけ `db:prepare` を流すので、`-p` などを足すと何も言わずに飛ばされる）。CPU は x86_64 |
+| コンテナ | Rails の1コンテナ。`backend/Dockerfile`（Rails が作るもの）を土台にする：`ruby:4.0.10-slim`（Debian 13）・jemalloc・UID 1000 のユーザー `rails` で動かす。足すもの：`ffmpeg`（ffprobe。動画の長さ・形式を読む）、**`libvips`（画像の縮小。`--skip-active-storage` だと Rails は入れない）**、**`libssl-dev`（build ステージ。trilogy の組み立てに要る）**、RDS の CA 証明書（7.3。`ADD --chmod=0644` は自動で作るフォルダにも 0644 を付け、`rails` ユーザーが中へ入れなくなるので、フォルダは先に `RUN mkdir` で作る）。テスト用の gem は入れない（`BUNDLE_WITHOUT="development:test"`）。実際に作って確かめた：[tech-stack.md](tech-stack.md) 6章 #9〜#16。**Thruster は使わない**ので、最後の行を `./bin/thrust ./bin/rails server` から `./bin/rails server` にし、`EXPOSE 3000` にする。**`./bin/rails server` には引数を足さない**（`bin/docker-entrypoint` は、最後の2つが `./bin/rails` と `server` のときだけ `db:prepare` を流すので、`-p` などを足すと何も言わずに飛ばされる）。CPU は x86_64 |
 | ポート | **3000**（Puma の初期の番号。1024 以上なので、root 以外のユーザーでそのまま開ける）。引数なしの `./bin/rails server` は、本番では `0.0.0.0:3000`（コンテナの外から受け付ける形）で待つことを確かめた（12章 #10） |
 | 中で動くもの | Puma（スレッド3本。`RAILS_MAX_THREADS` の初期値）と、Puma の中から起動する Solid Queue（見張り役・時刻の仕事・仕事の受け渡し・仕事をする係の4つのプロセス）。手元の測定は12章 |
 | タスク数 | 常時1タスク。ECS のサービスが、異常なタスクを入れ替える。更新のときは、少しのあいだ新旧のタスクが重なる |
@@ -345,3 +345,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリ・`--name hontomo` で DB の名前がそろうこと・Cookie の Secure と HSTS を、使い捨てのコンテナで確かめた（#15） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。11章の20項目は案のとおり。destroy のときは DB のスナップショットを残さない（ユーザーの決定。7.4）。tech-stack.md 1.1・requirements.md 1.6 もこの文書に合わせた（#15） |
 | 1.1 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。接続元の IP の読み方（`ClientIp`・環境変数 `TRUST_CLOUDFRONT=1`）とセキュリティのヘッダーの分け方を詳細設計書を指すようにし、openBD をやめた（ユーザーの決定）ので外へ出る通信から外し、S3 に本の表紙を足した（#17） |
+| 1.2 | 2026-12-21 | サーバーの環境構築（#21）の反映。4章の本番の Dockerfile に、`libvips`・`libssl-dev`・証明書のフォルダを先に作ること・`BUNDLE_WITHOUT="development:test"` を足した（実際に `docker build` して、ffprobe・libvips・`rails` ユーザーで証明書が読めることを確かめた） |
