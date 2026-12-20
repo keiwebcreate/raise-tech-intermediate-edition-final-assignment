@@ -1,0 +1,114 @@
+# サーバー（backend/）の CI：RuboCop・Brakeman・bundler-audit・RSpec（detailed-design.md 8.3・tech-stack.md 3.4）
+# main への PR と、main への push（マージ）で毎回動く。backend/ が変わっていなければ、手順を飛ばして合格で終わる
+# （飛ばしても合格になるので、マージに必須のチェックにできる。ジョブの名前 backend がチェックの名前になる）
+# テストの DB は、サービスのコンテナの MySQL 8.4.13（開発と同じ版）。Docker の compose は使わない
+name: CI サーバー
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# 変わったファイルを読むだけ
+permissions:
+  contents: read
+  pull-requests: read
+
+# 同じ PR に新しい push が来たら、古い実行は止める。main の実行は止めない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+
+    # テスト用の MySQL。開発の compose.yaml と同じ 8.4.13。CI の使い捨ての DB なのでパスワードは付けない
+    # サービスのコンテナには起動の引数を渡せないので、照合順序は MySQL の初期のまま（utf8mb4_0900_ai_ci）。
+    # 本物の設定は database.yml の collation で、DB を作るときに utf8mb4_0900_bin になる（spec/db/collation_spec.rb が見張る）
+    services:
+      mysql:
+        image: mysql:8.4.13
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 変わったファイルを見る（push のときは git で比べるので、先に checkout する）。
+      # GitHub 公式ではない部品なので、版の印（コミット）で固定する（v4.0.3）
+      - name: 変わったファイルを見る
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/ci-backend.yml'
+
+      # ruby-vips が libvips を、動画の確認が ffprobe（ffmpeg）を使う
+      - name: libvips と ffmpeg を入れる
+        if: steps.filter.outputs.backend == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install --no-install-recommends -y libvips ffmpeg
+
+      # Ruby の版は backend/.ruby-version（working-directory を見る）。gem は次の実行に残す（bundler-cache）
+      # GitHub 公式ではない部品なので、版の印（コミット）で固定する（v1.349.0）
+      - name: Ruby を用意する
+        if: steps.filter.outputs.backend == 'true'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          bundler-cache: true
+          working-directory: backend
+
+      - name: 書き方のチェック（RuboCop）
+        if: steps.filter.outputs.backend == 'true'
+        run: bin/rubocop -f github
+
+      - name: セキュリティの検査（Brakeman）
+        if: steps.filter.outputs.backend == 'true'
+        run: bin/brakeman --no-pager --exit-on-warn --exit-on-error
+
+      - name: 部品の弱点の検査（bundler-audit）
+        if: steps.filter.outputs.backend == 'true'
+        run: bin/bundler-audit
+
+      - name: テスト用の DB を作る
+        if: steps.filter.outputs.backend == 'true'
+        env:
+          RAILS_ENV: test
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          HONTOMO_DATABASE_PASSWORD: ""
+        run: bin/rails db:prepare
+
+      - name: テスト（RSpec）
+        if: steps.filter.outputs.backend == 'true'
+        env:
+          RAILS_ENV: test
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          HONTOMO_DATABASE_PASSWORD: ""
+        run: bundle exec rspec
+
+      # 失敗したときだけ、カバレッジとテストのログを残す（Actions の画面からダウンロードできる。7日で消える）
+      - name: 報告を残す
+        if: failure() && steps.filter.outputs.backend == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-reports
+          path: |
+            backend/coverage/
+            backend/log/test.log
+          retention-days: 7
