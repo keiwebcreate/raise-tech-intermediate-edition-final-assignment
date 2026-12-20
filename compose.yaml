@@ -1,0 +1,75 @@
+# 開発用の MySQL・S3 の代わり（S3Mock）・Rails（tech-stack.md 2章）
+# 起動：docker compose up -d ／ 停止：docker compose stop ／ Rails のコマンド：docker compose exec backend <コマンド>
+# DB のパスワードはファイルに書かず、Windows のユーザー環境変数 HONTOMO_DATABASE_PASSWORD から読む（なければエラーで止まる）
+# ポートはすべて 127.0.0.1 だけに開く（自分の PC からだけつなげる）。ほかのプロジェクトのポートと重ならない番号にしてある
+name: hontomo
+
+services:
+  db:
+    image: mysql:8.4.13
+    # 文字コードと照合順序の初期値（RDS のパラメータグループと同じ。database-design.md 1章）
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${HONTOMO_DATABASE_PASSWORD:?環境変数 HONTOMO_DATABASE_PASSWORD を設定してください}
+    ports:
+      # 3306・3307・3308 はほかのプロジェクトが使うので 3310 にする
+      - "127.0.0.1:3310:3306"
+    volumes:
+      # データを Docker のボリュームに保存する（コンテナを作り直しても消えない）
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # 初期化中は 127.0.0.1 では受け付けないので、初期化が終わってから healthy になる
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 画像・動画の保存先。開発中は本物の S3 の代わりに Adobe S3Mock を使う（S3 と同じ API で話せる）
+  # 期限付き URL の署名や期限は確かめない作りなので、期限切れの扱いは AWS で確かめる
+  s3:
+    image: adobe/s3mock:5.2.3
+    environment:
+      # 起動したときにバケットを作る
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: hontomo-dev
+      # 本番と同じシドニー（東京は使わない）
+      COM_ADOBE_TESTING_S3MOCK_STORE_REGION: ap-southeast-2
+      # ファイルを Docker のボリュームに残す（止めても消えない）。ボリュームのときは /s3mockroot にする決まり
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3mockroot
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+    ports:
+      # 画面（ブラウザ）からも動画を直接送るので、PC の 9091 で受ける（コンテナの中は 9090）
+      - "127.0.0.1:9091:9090"
+    volumes:
+      - s3-data:/s3mockroot
+
+  # Rails（API だけ）。コードは PC の backend/ をそのまま渡すので、書き換えるとすぐ反映される
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    # gem がなければ入れてから、Puma を起動する。pid ファイルを /tmp に置き、止め方が悪くても次に起動できる
+    command: bash -c "bundle check || bundle install && bin/rails server -b 0.0.0.0 -p 3000 --pid /tmp/server.pid"
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      HONTOMO_DATABASE_PASSWORD: ${HONTOMO_DATABASE_PASSWORD:?環境変数 HONTOMO_DATABASE_PASSWORD を設定してください}
+    ports:
+      # 画面（Vite の proxy）はここへ /api を渡す。3000 は前のアプリが使うので 3001 にする
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./backend:/rails
+      # gem の置き場（PC のフォルダに出さない）
+      - bundle:/usr/local/bundle
+    depends_on:
+      db:
+        condition: service_healthy
+    # debug の gem（binding.break）を使えるようにする
+    tty: true
+    stdin_open: true
+
+volumes:
+  db-data:
+  s3-data:
+  bundle:

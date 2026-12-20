@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.2 |
+| 版 | 1.3 |
 | 作成日 | 2026-12-20 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築で分かったことの反映） |
 
 ---
 
@@ -88,22 +88,22 @@
 | Alba | **4.0.3** | JSON を作るクラス（シリアライザー）。返す項目をクラスに書き、DB の行をそのまま返さない（CLAUDE.md）。Rails の標準の Jbuilder（テンプレートで書く）より速く、テストもしやすい |
 | Solid Cache | **1.0.10** | Rails のキャッシュを MySQL に置く。ログインの失敗の回数（N-23）を、Fargate のタスクが2つ以上でも同じ数で数える（4.3） |
 | Solid Queue | **1.7.2** | 後回しの仕事と、決まった時刻の仕事（5章） |
-| image_processing・ruby-vips | **2.3.1**・**2.3.0** | 画像の縮小・WebP への変換・写真の向きを直す・Exif（撮った場所など）を消す。中身は C の libvips（コンテナに入れる。Rails の Dockerfile が最初から入れる）。Rails の Active Storage は使わない（DB 設計の決定） |
+| image_processing・ruby-vips | **2.3.1**・**2.3.0** | 画像の縮小・WebP への変換・写真の向きを直す・Exif（撮った場所など）を消す。中身は C の libvips（コンテナに入れる。**`--skip-active-storage` だと Rails の Dockerfile は libvips を入れないので、自分で足す**）。**image_processing 2.x は ruby-vips を連れてこないので、Gemfile に両方書く**。Rails の Active Storage は使わない（DB 設計の決定） |
 | Marcel | Rails が決める（**1.2.1**） | ファイルの先頭のバイトから、本当の種類（JPEG・PNG・WebP・MP4）を見分ける（N-29。Rails が入れる。最新は 2.1.0 だが Rails 8.1 は 1 系を使う） |
 | ffprobe（Debian の `ffmpeg`） | Debian 13 の版 | MP4 の長さ（140秒まで）と映像の形式（H.264）を読む（N-29・[post.md](features/post.md)）。コンテナに入れる |
 | aws-sdk-s3 | **1.249.0** | S3 への保存・期限付きの URL（画面から S3 へ直接送る URL も） |
 | Faraday | **2.16.0** | 外部の API（NDL サーチ）を呼ぶ。待ち時間の上限を付ける |
-| Nokogiri | **1.19.7** | NDL サーチの XML を読む（Rails が入れる） |
+| Nokogiri | **1.19.7** | NDL サーチの XML を読む（Rails が入れる）。**Gemfile に ruby-vips より前に書く**（libvips が先に読まれると、システムの古い libxml2 2.9.14 を拾って警告が出る。6章 #12） |
 | rspec-rails | **8.1.0** | サーバーのテスト（ユーザーの決定） |
 | factory_bot_rails | **6.5.1** | テストのデータを作る |
 | WebMock | **5.1.1** | テストで外部の API を本当には呼ばず、決まった答えを返す |
-| Prosopite | **2.6.0** | N+1 問題（一覧で1件ずつ SQL が走る）を見つけたらテストを失敗にする |
+| Prosopite | **2.6.1** | N+1 問題（一覧で1件ずつ SQL が走る）を見つけたらテストを失敗にする |
 | SimpleCov | **1.3.2** | サーバーのカバレッジ（目標の数字は決めない） |
 | rspec-openapi | **0.37.1** | API の仕様書（OpenAPI）を、API のテスト（request spec）から作る。SNS アプリの Swagger の代わり。開発の Swagger UI のコンテナで見る（[detailed-design.md](detailed-design.md) 8.2） |
 | RuboCop（rubocop-rails-omakase） | **1.1.0** | コードのチェック（Rails が入れる設定のまま） |
 | Brakeman | **8.1.1** | Rails のセキュリティの検査（Rails が入れる） |
 | bundler-audit | **0.9.3** | 部品に知られた弱点がないかの検査（Rails が入れる） |
-| Thruster | Rails が入れる | Puma の前に置く小さなサーバー。**本番でも使わない**（インフラ構成でユーザーが決定。圧縮・HTTPS は CloudFront が受け持つので、Puma が 3000 番で直接受ける。[infrastructure.md](infrastructure.md) 4章）。環境構築で Gemfile から外す |
+| Thruster | Rails が入れる | Puma の前に置く小さなサーバー。**本番でも使わない**（インフラ構成でユーザーが決定。圧縮・HTTPS は CloudFront が受け持つので、Puma が 3000 番で直接受ける。[infrastructure.md](infrastructure.md) 4章）。Gemfile から外した（#21） |
 
 Rails が最初に入れる Solid Cable（リアルタイムの通信）は使わないので外す。
 
@@ -187,21 +187,43 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 | 7 | #2 のひな形で、Vuetify のボタンと数の印を描いて押す Vitest のテスト | 初めは Vuetify の CSS を読めずに失敗。`server.deps.inline: ['vuetify']` を足すと**通った** |
 | 8 | Rails 8.1.4.1 の `request_forgery_protection.rb`（GitHub の `v8.1.4.1` のタグ） | CSRF のトークンの置き場所に `:session`（初期）と `:cookie`（暗号化した Cookie）を選べる（→ 詳細設計で、API だけの形ではこれだけでは確かめが動かないと分かった。[detailed-design.md](detailed-design.md) 9章 #2） |
 
-ffprobe（動画の確認）は、まだ試していない。環境構築で、コンテナに入れたときに確かめる。
+### サーバーの環境構築で確かめたこと（2026-12-21・#21）
+
+`backend/` を実際に作り、開発用のコンテナ・本番用のイメージ・CI で確かめた。
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 9 | `ruby:4.0.10-slim` に `bundle install`（Rails が作る Dockerfile の apt の一覧のまま） | **trilogy の組み立てが失敗**（`openssl/err.h: No such file`）。**`libssl-dev` を足す**と通る。開発用・本番用の両方に必要（#6 は slim でない `ruby:4.0.10` で試したので気づかなかった） |
+| 10 | `--skip-active-storage` で作った Dockerfile | **libvips が入っていない**（Active Storage の分だった）。本番・開発のイメージに `libvips` を足し、libvips 8.16.1・ruby-vips 2.3.0 が動くことを確かめた |
+| 11 | Gemfile に `image_processing ~> 2.3` だけ書いて `require "vips"` | **読めない**（`cannot load such file -- vips`）。image_processing 2.x は ruby-vips を連れてこない。Gemfile に `ruby-vips` を足すと動く |
+| 12 | `require "vips"` のあとに `require "nokogiri"` | **警告**（`Nokogiri was built against libxml version 2.13.9, but has dynamically loaded 2.9.14`）。libvips がシステムの libxml2（Debian 13 の 2.9.14）を先に読むため。Nokogiri を先に読めば警告は出ず、XML も読めた。Gemfile の順に読み込まれるので、**nokogiri を ruby-vips より前に書く**（`rails runner` で警告が消えたことを確かめた） |
+| 13 | 本番の Dockerfile に `ADD --chmod=0644 <URL> /rails/config/certs/…pem`（RDS の証明書） | **`rails` ユーザーが読めない**（`Permission denied`）。`--chmod` が、自動で作られた**フォルダ `certs` にも 0644** を付け、x の権限がなくて中へ入れなかった。`RUN mkdir -p /rails/config/certs` で先にフォルダを作ると読める（`head` で `-----BEGIN CERTIFICATE-----`）。`ls` だけでは分からない |
+| 14 | 本番の `BUNDLE_WITHOUT` | Rails の初期の `development` だけだと、`development, test` の両方に属する gem（rspec-rails・FactoryBot）が本番のイメージに入る。**`development:test`** にして、RSpec などが入っていないことを確かめた |
+| 15 | 開発の DB・テストの DB の照合順序 | `database.yml` の `collation` で、サーバーの設定（`--collation-server`）に関わらず `utf8mb4_0900_bin` で作られた。**CI の MySQL は初期の `utf8mb4_0900_ai_ci`** なので、`collation` の行を消すと CI が赤になる（`spec/db/collation_spec.rb`。「は」と「ば」が同じと判定された）。行を戻すと緑に戻った |
+| 16 | ffprobe・Rails の本番の設定 | 本番のイメージで ffprobe 7.1.6 が動く。`RAILS_ENV=production` で Rails が読み込め、Alba はあり RSpec はない |
+
+- `db/schema.rb` は、migration がまだないのでできていない（`db:test:prepare` は「schema.rb がない」と断るが、`db:prepare` は通る。CI は `db:prepare`）。最初のテーブルを作るときにできる
+- `git push` が「workflow の権限がない」と断られることがある（Git の認証〈Git Credential Manager〉の権限に `workflow` がない）。`gh` の認証には `workflow` の権限があるので、`.github/workflows/` を変えるときは `git -c credential.helper= -c "credential.helper=!gh auth git-credential" push` で送る
+
+RDS に TLS でつなぐことは、まだ試していない。デプロイで確かめる。
 
 ---
 
 ## 7. 環境構築でやること（この文書から出る作業）
 
-1. **いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
+環境構築は3つのイシュー・PR に分けて進める（ユーザーの決定。CI はそれぞれに付ける）：**① サーバー（手順 1・3・4・6 のサーバーの分。#21・済み）** → ② 画面（手順 5・6 の画面の分）→ ③ E2E・仕様書の差分の CI・Swagger UI・main の保護に必須のチェック・スキル（手順 6・7 の残り）。
+
+1. **（済み・#21）いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
 2. fnm に Node.js 26 を入れる
-3. ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る
-4. `backend/` をコンテナの中で `rails new backend --name hontomo --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
+3. **（済み・#21）** ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る。DB のパスワードは Windows のユーザー環境変数 `HONTOMO_DATABASE_PASSWORD`（本番の `database.yml` が読む名前と同じ）から読む。Swagger UI（9092）は、最初の API の仕様書ができる ③ で足す
+4. **（済み・#21）** `backend/` をコンテナの中で `rails new backend --name hontomo --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
    - **`--name hontomo`** を付ける。付けないとアプリの名前がフォルダの名前 `backend` になり、DB の名前が `backend_production`・パスワードの環境変数が `BACKEND_DATABASE_PASSWORD` になる（[infrastructure.md](infrastructure.md) 7.1・12章 #9）
    - **`--skip-bundle` は付けない**。付けると Solid Cache・Solid Queue の準備が作られない（infrastructure.md 12章 #8）
-   - 本番用の `Dockerfile` を直す：Thruster をやめて最後の行を引数なしの `./bin/rails server` に、`EXPOSE 3000`、`ffmpeg`（ffprobe）と RDS の CA 証明書を足す（infrastructure.md 4章）
+   - 本番用の `Dockerfile` を直す：Thruster をやめて最後の行を引数なしの `./bin/rails server` に、`EXPOSE 3000`、`ffmpeg`（ffprobe）と RDS の CA 証明書を足す（infrastructure.md 4章）。**実際には、`libssl-dev`・`libvips` も要り、証明書のフォルダは先に `RUN mkdir` で作る**（6章 #9・#10・#13）
+   - **作り方の工夫（#21）**：`rails new` は中で `git init` をするので、スクラッチパッドで作ってから `backend/` に写した（`.git`・`.github`・`test/`・`bin/thrust`・`config/master.key`・`config/credentials.yml.enc` は写さない。秘密は環境変数で渡し、credentials は使わない）。この PC の Git は実行の権限（x）を覚えないので、`git update-index --chmod=+x backend/bin/*` で 100755 にした
+   - `bin/ci`（RuboCop・bundler-audit・Brakeman・テスト）のテストは、minitest の `bin/rails test` から `bundle exec rspec` に替えた。開発では `docker compose exec backend bin/ci` でまとめて流せる
 5. `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
-6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）
+6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。画面の CI は ②、必須のチェックを足すのは ③
 7. `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
 
 ---
@@ -263,3 +285,4 @@ ffprobe（動画の確認）は、まだ試していない。環境構築で、�
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。8章の26項目はすべて案のとおり（MySQL は 8.4.13）。要件定義書・authentication.md・screen-design.md・database-design.md もこの文書に合わせた（#13） |
 | 1.1 | 2026-12-20 | インフラ構成（infrastructure.md）で決まったことを反映：Thruster は本番でも使わない・Solid Queue は Puma の中（どちらもユーザーの決定）・Terraform 1.17.3／aws プロバイダー 6.75.0・接続元の IP は `CloudFront-Viewer-Address`・DB 3つは `db:prepare` で作る。7章の手順 4 に `--name hontomo`・`--skip-bundle` を付けないこと・本番の Dockerfile の直しを足した（#15） |
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。4.2 に「`store: :cookie` だけでは API だけの形で確かめが動かない」ことと補う形を、4.3・5章・7章・8章 #21 の持ち越しに決まった所を書いた。openBD をやめた（#17） |
+| 1.3 | 2026-12-21 | サーバーの環境構築（#21）で分かったことを反映：6章に #9〜#16（`libssl-dev`・libvips・ruby-vips は自分で足す・Nokogiri を先に読む・RDS の証明書の権限・`BUNDLE_WITHOUT`・CI の赤と緑）、3.2 の注意（image_processing・Nokogiri）、Prosopite 2.6.1、7章に環境構築を3つに分けることと済んだ手順 |
