@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | BK-01〜BK-09（[機能一覧](../features.md) 1.2） |
-| 版 | 1.3（2026-12-20） |
+| 版 | 1.4（2026-12-21。API の章は確認待ち） |
 
 ## 1. 概要
 
@@ -219,9 +219,79 @@ URL は `/books/{本ID}`。
 - 画面：S-05 プロフィール（本棚タブ）、S-08 検索（本タブ）、S-09 本のページ、M-01 投稿・編集、M-03 確認ダイアログ、M-04 本棚の記録、M-07 本を選ぶ（[機能一覧](../features.md) 2.5）
 - テーブル：`books`・`bookshelf_entries`（[database-design.md](../database-design.md) 3.4・3.5）
 - 外部：NDL サーチ（[infrastructure.md](../infrastructure.md) で、サーバーから外へ出る通信として扱う）
-- API・クラス：[detailed-design.md](../detailed-design.md) 7章（API の一覧は #19 でこの文書に足す）
+- API・クラス：[detailed-design.md](../detailed-design.md) 7章。API の一覧は 8章
 
-## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 8. API
+
+すべてログインが要る（ないと 401）。POST・PUT・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章、返事の形の名前は 3章、NDL サーチの呼び方は 7.2。
+
+### 8.1 本を探す・取り込む・手で入れる
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| GET `/api/books/search?q={言葉}&cursor={目印}` | 問い合わせだけ | 200 `{ items: BookCandidate[], nextCursor }`（20件ずつ）／422 `VALIDATION_ERROR`（`q`）／503 `BOOK_SEARCH_UNAVAILABLE`／400 `BAD_REQUEST`（読めない `cursor`） |
+| POST `/api/books/import` | `{ ndlId }`（検索の結果の `ndlId`） | 201 Book（新しく取り込んだ）／200 Book（取り込み済みだった）／409 `BOOK_CANDIDATE_EXPIRED`／422 `VALIDATION_ERROR`（`ndlId`） |
+| POST `/api/books` | `{ title, authors?, publisher?, publishedYear?, isbn? }`（手で入れる。BK-08） | 201 Book／200 Book（ISBN が同じ本がもうあった）／422 `VALIDATION_ERROR`（`title`・`authors`・`publisher`・`publishedYear`・`isbn`） |
+
+### 8.2 本のページ
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| GET `/api/books/{id}` | なし | 200 BookDetail／404 `BOOK_NOT_FOUND` |
+| GET `/api/books/{id}/reviews?cursor={目印}` | 問い合わせだけ | 200 `{ items: Review[], nextCursor }`（公開で感想のある記録を新しい順に20件ずつ）／404 `BOOK_NOT_FOUND` |
+| GET `/api/books/{id}/posts?cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（この本が付いた見てよい投稿を新しい順に20件ずつ）／404 `BOOK_NOT_FOUND` |
+| GET `/api/books/{id}/events?cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（この本が課題本の見てよいイベント投稿。これからのもの〈開始が近い順〉→ 終わった・中止〈開始の新しい順〉）／404 `BOOK_NOT_FOUND` |
+
+### 8.3 本棚
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PUT `/api/bookshelf/{本ID}` | `{ status, rating?, review?, isPublic, coverKey? }`（M-04 の項目を全部送る。`coverKey` は表紙の一時置き場のキーで付ける・差し替える、`null` で外す、送らなければそのまま） | 200 BookshelfEntry（入れる・変えるのどちらも）／422 `VALIDATION_ERROR`（`status`・`rating`・`review`・`coverKey`）／404 `BOOK_NOT_FOUND` |
+| DELETE `/api/bookshelf/{本ID}` | なし | 204／404 `BOOKSHELF_ENTRY_NOT_FOUND` |
+| GET `/api/users/{username}/bookshelf?status={all\|want_to_read\|reading\|read}&cursor={目印}` | 問い合わせだけ（`status` がなければ `all`） | 200 `{ items: BookshelfEntry[], nextCursor }`（20件ずつ）／404 `USER_NOT_FOUND`／400 `BAD_REQUEST`（知らない `status`） |
+
+- 表紙の画像を送るのは [post.md](post.md) 7.1 の POST `/api/media/covers`
+
+**注意**
+- **探す**：`NdlSearchClient`（detailed-design 7.2）。言葉は前後の空白を取り除いて1〜100文字。ISBN の形なら ISBN で、そうでなければ題名・著者で探す。目印には NDL の「何件目から」（`idx`）を入れる。結果の本が取り込み済みなら `bookId` を、自分の本棚にあれば `myStatus` を入れる（`ndl_id`・`isbn13` でまとめて1回で引く）。見つからないときは 200 の空の一覧
+- **取り込み**：画面から本の情報は受け取らず、検索のときに `ndlId` ごとに1時間とっておいた答えから保存する（detailed-design 7.2）。ISBN が同じ本・NDL の ID が同じ本がもうあれば、それを 200 で返す。同時の取り込みは一意制約の失敗を拾って、できた方を返す（5.2）。画面は、まだ取り込んでいない本を開く・本棚に入れる・投稿に付けるときに、先にこれを呼んで本の id をもらう
+- **手で入れる**：ISBN はハイフンを取り除き、チェックディジットで確かめて13けたにそろえる。同じ ISBN の本があれば 200 でその本（新しく作らない）。ISBN がなければ、同じ題名でも新しく作る（4.3）
+- **本のページ**：星の平均・状態ごとの人数は**公開の記録だけ**で数える。`myEntry` は自分の記録（自分だけの記録も本人には入る）。「投稿」「イベント」タブは `Post.visible_to(current_user)` で絞る。「イベント」の2つの区切りは、目印に区切り（`section`）を持つ（detailed-design 2.6）
+- **本棚に入れる・変える**：`current_user` の記録を本 ID で探し、なければ作る（ユーザー＋本の一意制約。同時に2回押しても1件）。本がなければ 404。星は状態が `read` のときだけ（ほかの状態で星を送ったら 422）。読了でない状態にしたら、星と読了にした日を消す。読了にしたら、読了にした日を入れる（もう読了なら変えない）。感想は1000文字まで
+- **表紙**：`coverKey` が自分の一時置き場のキー（または今の表紙のキー）かを確かめる。差し替え・外すときは、前の表紙を確定のあとに S3 から消す
+- **外す**：自分の記録だけ。ない・他人の記録は 404。表紙の画像も消す。本そのものは消さない（5.4）
+- **本棚の一覧**：本人以外には公開の記録だけ（`BookshelfEntry.visible_to`）。並びは、`read` は読了にした日の新しい順、`want_to_read`・`reading` は本棚に入れた日の新しい順、`all` は「読了にした日（なければ本棚に入れた日）」の新しい順。目印はその日時＋id
+- 読了のときの投稿のおすすめ（BK-05）は**画面だけ**（保存の前の状態と比べて、読了に変えたときに出す）
+
+**エラーと文言**（6章）
+
+| code（`field`） | 文言 |
+|---|---|
+| `VALIDATION_ERROR`（`q`） | 「検索する言葉は100文字以内で入力してください」 |
+| `BOOK_SEARCH_UNAVAILABLE` | 「今は本を探せません。時間をおいて再度お試しください」 |
+| `BOOK_CANDIDATE_EXPIRED` | 「本の情報の期限が切れました。もう一度検索してください」 |
+| `VALIDATION_ERROR`（`title`・`isbn`・`publishedYear`） | 「題名を入力してください」「題名は500文字以内で入力してください」「ISBN を正しく入力してください」「出版年を正しく入力してください」 |
+| `VALIDATION_ERROR`（`authors`・`publisher`） | 「著者は500文字以内で入力してください」「出版社は255文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`rating`・`review`） | 「星は読了の本だけに付けられます」「感想は1000文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`coverKey`） | 「画像・動画が見つかりません。選び直してください」（[post.md](post.md) と同じ文言） |
+| `BOOK_NOT_FOUND` | 「この本は見つかりません」 |
+| `BOOKSHELF_ENTRY_NOT_FOUND` | 「この記録は見つかりません」 |
+| `USER_NOT_FOUND` | 「このアカウントは存在しません」 |
+| 500 | 画面は「保存に失敗しました。時間をおいて再度お試しください」 |
+
+### 8.4 詳細設計で決めたこと（Claude の案。確認待ち）
+
+1. 本を探すのは GET `/api/books/search?q=…`
+2. **NDL の本の取り込みは POST `/api/books/import { ndlId }`**。本の情報は画面から受け取らず、検索のときにとっておいた答え（1時間）から保存する。期限が切れていたら 409 `BOOK_CANDIDATE_EXPIRED`「本の情報の期限が切れました。もう一度検索してください」（detailed-design 7.2）
+3. 手入力の本・取り込みは、同じ本がもうあれば 200、新しく作ったら 201
+4. **本棚は PUT `/api/bookshelf/{本ID}` で「入れる」と「変える」を1つにする**（M-04 はいつも全部の項目を送る。もう本棚にある本を入れてもエラーにしない決まりに合う。同時に2回押しても1件）。返事はどちらも 200。詳細設計書 7.4 の仮の PATCH はこれに替えた
+5. 本棚の一覧は GET `/api/users/{username}/bookshelf?status=…`。「すべて」は「読了にした日（なければ本棚に入れた日）」の新しい順
+6. 本のページのタブは `/reviews`・`/posts`・`/events`。「イベント」は、これから → 終わった・中止の2つの区切り
+7. 検索の結果の BookCandidate に `myStatus`（自分の本棚の状態）を足した（detailed-design 3.2）
+8. 新しい文言：「著者は500文字以内で入力してください」「出版社は255文字以内で入力してください」（4.3 の上限に合わせて）
+9. 読了のときの投稿のおすすめ（BK-05）は画面だけで出す（API はない）
+
+## 9. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 - **本の API は NDL サーチ、表紙は openBD の画像の URL**（2026-12-20、ユーザーの決定。3.1）。表紙は S3 に写さない（→ 版 1.3 で、表紙は色カード＋利用者のアップロードに変え、手入力を足した）
 - 本の検索は打つたびではなく、ボタンか Enter で探す（3.2。NDL サーチに負担をかけない）
@@ -237,7 +307,7 @@ URL は `/books/{本ID}`。
 - 本のページに、読んだ人の数（状態ごと・公開の記録だけ）を出す（5.7）
 - プロフィールに「読了 ○冊」を出す（公開の記録だけ数える。[profile.md](profile.md)）
 
-## 9. 改訂履歴
+## 10. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
@@ -246,3 +316,4 @@ URL は `/books/{本ID}`。
 | 1.1 | 2026-12-20 | 本のページの「投稿」タブに、公開した記事も出ることを書いた（5.7）（#5） |
 | 1.2 | 2026-12-20 | DB 設計に合わせて 7章のテーブルを確定した（#11） |
 | 1.3 | 2026-12-20 | 詳細設計の反映。openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード（BK-09）」「本は NDL サーチ＋手入力（BK-08）」に決めた。NDL サーチは OpenSearch に決めた（3.1〜3.3・4.3・4.4・5.8・6章）（#17） |
+| 1.4 | 2026-12-21 | 詳細設計の後半。API の章（8章）を足し、あとの章の番号を1つずつずらした（#19。確認待ち） |

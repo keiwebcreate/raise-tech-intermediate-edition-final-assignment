@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | AR-01〜AR-07（[機能一覧](../features.md) 1.14） |
-| 版 | 1.2（2026-12-20） |
+| 版 | 1.3（2026-12-21。API の章は確認待ち） |
 
 ## 1. 概要
 
@@ -195,7 +195,66 @@ X の記事のように、**題名・見出し画像・見出しや画像の入�
 - 画面：S-03 タイムライン、S-04 投稿の詳細、S-05 プロフィール（記事タブ）、S-12 グループのページ、S-17 記事を書く・編集、S-18 記事の下書き一覧、M-01 投稿・編集（「記事」を選ぶと S-17 へ）、M-03 確認ダイアログ、M-07 本を選ぶ（[機能一覧](../features.md) 2.5）
 - テーブル：`posts`（`post_type = 'article'`。公開したときに行ができる）・`articles`（題名・見出し画像・ブロック〈JSON〉・書き出し・文字の合計）・`article_drafts`（下書き。**`posts` と別の表**。2026-12-20、ユーザーの決定）。記事の画像は `post_media` に入れず、S3 のキーを列と JSON に持つ（[database-design.md](../database-design.md) 3.10・3.11）
 
-## 7. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 7. API
+
+すべてログインが要る（ないと 401）。POST・PATCH・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章、返事の形の名前は 3章（ArticleCard・ArticleDetail・ArticleDraft・ArticleDraftSummary は 3.5）。画像を送るのは [post.md](post.md) 7.1 の POST `/api/media/images`。公開した記事を読む・消すのは投稿の API（GET・DELETE `/api/posts/{id}`）、プロフィールの「記事」タブは [profile.md](profile.md) の GET `/api/users/{username}/articles`。
+
+`blocks` は [database-design.md](../database-design.md) 3.10 の形の並び（画像のブロックは `imageKey`）。
+
+### 7.1 下書き
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| GET `/api/articles/drafts` | なし | 200 `{ items: ArticleDraftSummary[] }`（自分の下書きを最後に保存した新しい順に全部。20件まで） |
+| POST `/api/articles/drafts` | `{ title, headerImageKey?, blocks, groupId?, bookId? }` | 201 ArticleDraft／422 `VALIDATION_ERROR`（下の表）／409 `DRAFT_LIMIT_REACHED`・`NOT_GROUP_MEMBER`／404 `BOOK_NOT_FOUND` |
+| GET `/api/articles/drafts/{id}` | なし | 200 ArticleDraft／404 `DRAFT_NOT_FOUND` |
+| PATCH `/api/articles/drafts/{id}` | `{ title?, headerImageKey?, blocks?, groupId?, bookId? }`（画面は全部の項目を送る。`null` で見出し画像・グループ・本を外す） | 200 ArticleDraft／422／404 `DRAFT_NOT_FOUND`・`BOOK_NOT_FOUND`／409 `NOT_GROUP_MEMBER` |
+| DELETE `/api/articles/drafts/{id}` | なし | 204／404 `DRAFT_NOT_FOUND` |
+
+### 7.2 公開・編集
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| POST `/api/articles` | `{ title, headerImageKey?, blocks, groupId?, bookId?, draftId? }`（公開する。下書きからなら `draftId`。画面は今の画面の内容を全部送る） | 201 Post／422 `VALIDATION_ERROR`／409 `NOT_GROUP_MEMBER`／404 `DRAFT_NOT_FOUND`・`BOOK_NOT_FOUND` |
+| PATCH `/api/articles/{投稿ID}` | `{ title?, headerImageKey?, blocks?, bookId? }`（公開したまま直す。出す場所は変えられない） | 200 Post（`editedAt` が入る）／422／404 `POST_NOT_FOUND`・`BOOK_NOT_FOUND` |
+
+- 編集の画面（S-17）を開くときは GET `/api/posts/{id}`（PostDetail。`article` が ArticleDetail で、`blocks` の `imageKey` と `headerImageKey` が入る）
+
+**注意**
+- **下書きは本人だけ**：すべて `ArticleDraft.where(user: current_user).find(id)` で探す。他人の下書きは 404 `DRAFT_NOT_FOUND`（グループの管理者も見られない。N-24・N-25）
+- **下書きの数**：作るときは、自分の `users` の行をロックしてから数え、20件あれば 409 `DRAFT_LIMIT_REACHED`（同時に2つ保存しても21件にならない。[database-design.md](../database-design.md) 3.11）
+- **下書きの保存**：題名・本文が空でも保存できる（空のブロックは取り除く）。上限（題名100文字・見出し100文字・本文10,000文字・ブロック100個・箇条書き30項目・画像の説明100文字・文中の画像10枚）は守る。画像は一時置き場から下書きの置き場へ移す（4.2）。`groupId` は、**変えたときだけ**今のメンバーかを確かめる（抜けたグループのままの下書きも保存できる。公開のときに断る。4.9）
+- **公開**：3章の決まり（題名と本文は必須）をすべて確かめ、`groupId` があれば今のメンバーかを確かめる（ないグループ・メンバーでない → 409 `NOT_GROUP_MEMBER`）。`posts`（`post_type = 'article'`）と `articles` を作り、画像を正式な場所へ移し、ハッシュタグを記録し、`draftId` の下書きを消す。ここまでを1つのトランザクションで行う。公開した日時が並び順（`posts.created_at`）
+- **編集**：`Post.where(user: current_user, post_type: "article").find(id)`（本人だけ。他人の記事は 404）。ハッシュタグを取り出し直す。外した画像は確定のあとに S3 から消す。並び順は変わらない
+- **ブロックの確かめ**（3.3）：知っている種類だけ・決まった項目だけ（知らない項目があれば 422）。画像のキーは、自分の一時置き場のもの、またはこの下書き・この記事にすでにあるものだけ（他人の画像は 422）
+- **エラーの `field`**：ブロックの誤りは `blocks.{番号}`（0 から数える。例：`blocks.3`）にし、画面はそのブロックの下に出す。数の誤り（ブロック・画像・本文の合計）は `blocks`
+- 公開・編集の返事の Post は `type: "article"`・`content: null`・`article` が ArticleCard
+
+**エラーと文言**（5章）
+
+| code（`field`） | 文言 |
+|---|---|
+| `VALIDATION_ERROR`（`title`） | 「題名を入力してください」（公開のとき）「題名は100文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`blocks`） | 「本文を入力してください」（公開のとき）「本文は10,000文字以内で入力してください」「ブロックは100個までです」「記事の中の画像は10枚までです」 |
+| `VALIDATION_ERROR`（`blocks.{番号}`） | 「見出しは100文字以内で入力してください」「箇条書きの項目は30個までです」「画像の説明は100文字以内で入力してください」「画像・動画が見つかりません。選び直してください」 |
+| `VALIDATION_ERROR`（`headerImageKey`） | 「画像・動画が見つかりません。選び直してください」 |
+| `DRAFT_LIMIT_REACHED` | 「下書きは20件までです。いらない下書きを削除してください」 |
+| `NOT_GROUP_MEMBER` | 「このグループには投稿できません」 |
+| `DRAFT_NOT_FOUND` | 「この下書きは見つかりません」 |
+| `POST_NOT_FOUND` | 「この投稿は見つかりません」 |
+| `BOOK_NOT_FOUND` | 「この本は見つかりません」 |
+| 500 | 画面は「保存に失敗しました。時間をおいて再度お試しください」（書いた内容は消さない） |
+
+### 7.3 詳細設計で決めたこと（Claude の案。確認待ち）
+
+1. 下書きは `/api/articles/drafts`（一覧・作る・読む・保存・消す）。一覧は ArticleDraftSummary（題名・書き出し・保存した日時だけ。全文は送らない）を全部返す
+2. **公開は POST `/api/articles` の1つ**：下書きからでも、下書きなしでも同じ。下書きからなら `draftId` を付け、公開と同時にその下書きを消す。画面は今の画面の内容を全部送る（保存していない変更があっても、そのまま公開できる）
+3. 公開した記事の編集は PATCH `/api/articles/{投稿ID}`。編集の画面は GET `/api/posts/{id}` で開く（ArticleDetail に `headerImageKey` を足した）
+4. 下書きの保存では、出す場所のグループを**変えたときだけ**メンバーかを確かめる（抜けたグループのままの下書きも保存でき、公開のときに断る）
+5. ブロックのエラーの `field` は `blocks.{番号}`（0 から）。数の誤りは `blocks`
+6. 下書きが20件あるときは 409 `DRAFT_LIMIT_REACHED`（1つ消せば通るので 409）
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 ユーザーが決めたこと（2026-12-20）：投稿の種類の1つにする・ブロックを並べる書式・上限（題名100文字・本文10,000文字・ブロック100個・見出し画像1枚＋文中10枚・本1冊）・サーバーに下書き保存・作る順はいちばん最後（9番目）。
 
@@ -214,7 +273,7 @@ X の記事のように、**題名・見出し画像・見出しや画像の入�
 - 通知は種類を増やさず、文言の「投稿」を「記事」にする（4.9）
 - グループが消えたら、そこに出す予定の下書きは「自分のタイムライン」に戻す（4.9）
 
-## 8. 改訂履歴
+## 9. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
@@ -222,3 +281,4 @@ X の記事のように、**題名・見出し画像・見出しや画像の入�
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。「この文書で新しく決めたこと」はすべて案のとおり（#5） |
 | 1.1 | 2026-12-20 | 「本を付ける」「出す場所」の置き場所を、画面設計で決めたとおり「題名の上」にした（4.1）（#9） |
 | 1.2 | 2026-12-20 | DB 設計に合わせた：下書きは `posts` と別の表（ユーザーの決定）なので、下書きの URL を `/articles/drafts/{下書きID}/edit` にした（4.2）。ブロックの画像は S3 のキー（`imageKey`）で指す（3.3）。6章のテーブルを確定した（#11） |
+| 1.3 | 2026-12-21 | 詳細設計の後半。API の章（7章）を足し、あとの章の番号を1つずつずらした（#19。確認待ち） |

@@ -288,9 +288,11 @@
 
 **ArticleCard**：`title`・`headerImageUrl?`・`excerpt`（書き出し100文字）・`readingMinutes`（読む時間の目安）
 
-**ArticleDetail** ＝ ArticleCard に `blocks` を足す。形は [database-design.md](database-design.md) 3.10 と同じで、画像のブロックだけ `imageKey` に加えて `imageUrl`（期限付き URL）を入れる
+**ArticleDetail** ＝ ArticleCard に `blocks` と `headerImageKey?`（編集の画面で見出し画像を残すため。版1.1）を足す。`blocks` の形は [database-design.md](database-design.md) 3.10 と同じで、画像のブロックだけ `imageKey` に加えて `imageUrl`（期限付き URL）を入れる
 
 **ArticleDraft**：`id`・`title`・`headerImage?`（`{ key, url }`）・`blocks`・`group?`（`{ id, name }`）・`book?`（Book）・`createdAt`・`updatedAt`
+
+**ArticleDraftSummary**（下書きの一覧 S-18。版1.1）：`id`・`title`・`excerpt`（書き出し100文字。サーバーが `blocks` から作る）・`updatedAt`
 
 ### 3.6 コメント・グループ・通知・ハッシュタグ
 

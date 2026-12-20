@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | GR-01〜GR-09（[機能一覧](../features.md) 1.9） |
-| 版 | 1.1（2026-12-20） |
+| 版 | 1.2（2026-12-21。API の章は確認待ち） |
 
 ## 1. 概要
 
@@ -157,7 +157,81 @@ URL は `/groups/{グループID}`。
 - 画面：S-11 グループの一覧、S-12 グループのページ、S-13 グループの設定、M-01 投稿・編集、M-03 確認ダイアログ、M-06 グループを作る（[機能一覧](../features.md) 2.5）
 - テーブル（案）：`groups`・`group_memberships`（承認待ち・メンバー。要件 7章）・`posts`
 
-## 7. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+## 7. API
+
+すべてログインが要る（ないと 401）。POST・PUT・PATCH・DELETE は CSRF トークン（`X-CSRF-Token`）が要る。共通の決まりは [detailed-design.md](../detailed-design.md) 2章、返事の形の名前は 3章（Group・GroupMember は 3.6、GroupOption・GroupJoinRequest は 3.7）。グループの中に投稿するのは [post.md](post.md) の POST `/api/posts`（`groupId`）。
+
+### 7.1 作る・一覧・ページ
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| POST `/api/groups` | `{ name, description?, joinPolicy }` | 201 Group／422 `VALIDATION_ERROR`（`name`・`description`・`joinPolicy`） |
+| GET `/api/groups?tab={joined\|explore}&q={言葉}&cursor={目印}` | 問い合わせだけ（`q` は `explore` だけ。なければ新しく作られた順） | 200 `{ items: Group[], nextCursor }`（20件ずつ）／422 `VALIDATION_ERROR`（`q`）／400 `BAD_REQUEST` |
+| GET `/api/groups/postable` | なし | 200 `{ items: GroupOption[] }`（自分がメンバーのグループを全部。投稿の「出す場所」用） |
+| GET `/api/groups/{id}` | なし | 200 Group／404 `GROUP_NOT_FOUND` |
+| GET `/api/groups/{id}/posts?cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（中の投稿を新しい順に20件ずつ）／404 `GROUP_NOT_FOUND`／409 `GROUP_MEMBERS_ONLY` |
+| GET `/api/groups/{id}/events?cursor={目印}` | 問い合わせだけ | 200 `{ items: Post[], nextCursor }`（これから〈開始が近い順〉→ 終わった・中止〈開始の新しい順〉）／404／409 `GROUP_MEMBERS_ONLY` |
+| GET `/api/groups/{id}/members?cursor={目印}` | 問い合わせだけ | 200 `{ items: GroupMember[], nextCursor }`（管理者を一番上に、あとは参加した順に20件ずつ）／404／409 `GROUP_MEMBERS_ONLY` |
+
+### 7.2 参加・退会
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PUT `/api/groups/{id}/membership` | なし | 200 Group（誰でも入れる：`myStatus: member`。承認制：`myStatus: pending`）／404 `GROUP_NOT_FOUND` |
+| DELETE `/api/groups/{id}/membership` | なし | 200 Group（`myStatus: null`。メンバーなら退会、承認待ちなら申請の取り下げ）／404／422 `OWNER_CANNOT_LEAVE` |
+
+### 7.3 管理者の操作（S-13）
+
+| メソッド・URL | 送るもの | 返事 |
+|---|---|---|
+| PATCH `/api/groups/{id}` | `{ name?, description?, joinPolicy? }` | 200 Group／422 `VALIDATION_ERROR`／404 `GROUP_NOT_FOUND` |
+| DELETE `/api/groups/{id}` | なし | 204／404 |
+| GET `/api/groups/{id}/requests?cursor={目印}` | 問い合わせだけ | 200 `{ items: GroupJoinRequest[], nextCursor }`（申請した順に20件ずつ）／404 |
+| PUT `/api/groups/{id}/members/{username}` | なし（承認する） | 200 GroupMember／404 `GROUP_NOT_FOUND`・`JOIN_REQUEST_NOT_FOUND` |
+| DELETE `/api/groups/{id}/requests/{username}` | なし（お断りする） | 204／404 `GROUP_NOT_FOUND`・`JOIN_REQUEST_NOT_FOUND` |
+| DELETE `/api/groups/{id}/members/{username}` | なし（メンバーを外す） | 204／404 `GROUP_NOT_FOUND`・`USER_NOT_FOUND`／422 `CANNOT_REMOVE_OWNER` |
+
+**注意**
+- **管理者だけの操作**（7.3）：`Group.where(owner: current_user).find(id)` で探す。管理者でなければ 404 `GROUP_NOT_FOUND`（N-24）
+- **承認制のグループの中身**：メンバーでない人が投稿・イベント・メンバーの一覧を呼んだら 409 `GROUP_MEMBERS_ONLY`（参加すれば通るので 409。画面は Group の `joinPolicy`・`myStatus` を見て、ふつうは呼ばない）。投稿・イベントは、さらに `Post.visible_to(current_user)` でも絞る
+- **グループ自体**（名前・説明・参加方法・メンバー数・管理者）は、承認制でも誰にでも返す（[機能一覧](../features.md) 2.1）
+- **一覧**：`joined` はメンバーのグループ（参加した新しい順）→ 承認待ちのグループ、の2つの区切り（目印に区切りを持つ。detailed-design 2.6）。`explore` は `q` を `TextNormalizer` でそろえ、`name_normalized` の部分一致（`sanitize_sql_like`）。`q` は50文字まで
+- **出す場所の一覧**：`postable` はページ分けなしで全部（detailed-design 2.6 の例外）。名前の順
+- **参加**：誰でも入れる → すぐ `member`。承認制 → `pending` にして、管理者に #14。もうメンバー・承認待ちなら何もせず 200（5章）
+- **退会・取り下げ**：管理者は 422 `OWNER_CANNOT_LEAVE`（管理者のままでは通らない）。メンバーでも承認待ちでもなければ、何もせず 200。退会は `GroupMembershipService`：承認制なら、中のまだ終わっていないイベントへの申し込みを取り消して繰り上げる（イベントの行のロック。detailed-design 5.2）
+- **承認**：承認待ちの行がなければ（取り下げられた）404 `JOIN_REQUEST_NOT_FOUND`。もうメンバーなら 200。承認したら #15
+- **お断り**：承認待ちの行を消す。通知しない
+- **外す**：管理者自身は 422 `CANNOT_REMOVE_OWNER`。メンバーでない人は 404 `USER_NOT_FOUND`。`GroupMembershipService` で、承認制なら申し込みの取り消しと繰り上げ。本人には知らせない
+- **参加方法の変更**（PATCH の `joinPolicy`）：承認制 → 誰でも入れる：承認待ちの人を全員メンバーにして #15。誰でも入れる → 承認制：`GroupMembershipService` で、中の投稿のリポストを消し、メンバーでない人の申し込みを取り消して #13、メンバーのキャンセル待ちで繰り上げる（4.8）
+- **削除**：`GroupDeletionService`（中の投稿・イベント・メンバー。中のイベントの申し込み者に #12、メンバーに #16。そのグループに出す予定の記事の下書きは、自分のタイムラインに戻す。detailed-design 5.1）
+- 一覧の1件ごとのメンバー数・自分の立場・フォローの状態は、まとめて読む（N+1 を起こさない）
+
+**エラーと文言**（5章）
+
+| code（`field`） | 文言 |
+|---|---|
+| `VALIDATION_ERROR`（`name`・`description`） | 「グループ名を入力してください」「グループ名は50文字以内で入力してください」「説明は500文字以内で入力してください」 |
+| `VALIDATION_ERROR`（`q`） | 「検索する言葉は50文字以内で入力してください」 |
+| `GROUP_NOT_FOUND` | 「このグループは見つかりません」 |
+| `GROUP_MEMBERS_ONLY` | 「このグループの投稿はメンバーだけが見られます」 |
+| `JOIN_REQUEST_NOT_FOUND` | 「この申請は取り下げられました」 |
+| `OWNER_CANNOT_LEAVE` | 「管理者は退会できません」 |
+| `CANNOT_REMOVE_OWNER` | 「管理者は外せません」 |
+| `USER_NOT_FOUND` | 「このアカウントは存在しません」 |
+| 500 | 画面は「保存に失敗しました。時間をおいて再度お試しください」 |
+
+### 7.4 詳細設計で決めたこと（Claude の案。確認待ち）
+
+1. グループの URL は上の15。参加・申請・退会・取り下げは PUT／DELETE `/api/groups/{id}/membership` の2つにまとめる（グループの参加方法と自分の立場で、サーバーが何をするか決める）
+2. 管理者の操作は、相手をユーザー名で指す：承認 PUT `/members/{username}`・お断り DELETE `/requests/{username}`・外す DELETE `/members/{username}`
+3. 投稿の「出す場所」の一覧は GET `/api/groups/postable`（ページ分けなしで全部。detailed-design 2.6 の例外）
+4. 承認制のグループの中身を、メンバーでない人が呼んだら 409 `GROUP_MEMBERS_ONLY`（文言は 4.3 の「このグループの投稿はメンバーだけが見られます」）
+5. 「参加中」タブは、メンバーのグループ → 承認待ちのグループの2つの区切りの目印にする
+6. 取り下げられた申請の承認・お断りは 404 `JOIN_REQUEST_NOT_FOUND`（「この申請は取り下げられました」）
+7. 管理者の退会は 422 `OWNER_CANNOT_LEAVE`、管理者を外すのは 422 `CANNOT_REMOVE_OWNER`（どちらも送り直しても通らないので 422）。新しい文言：「管理者は外せません」
+8. グループの探す欄の言葉は50文字まで（ユーザー検索と同じ。文言も同じ「検索する言葉は50文字以内で入力してください」）
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
 
 - 名前は50文字まで（同じ名前も可）、説明は500文字まで。はじめの参加方法は「誰でも入れる」（3章）
 - グループのアイコン・見出しの画像は作らない（3章）
@@ -172,10 +246,11 @@ URL は `/groups/{グループID}`。
 - 誰でも入れる → 承認制 に変えたら、それまでの投稿もメンバーだけにし、リポストを消し、メンバーでない人のイベントの申し込みを取り消す（4.8。要件 N-25 で漏らさないため）
 - グループを消したとき、管理者には通知しない（自分で消したため）
 
-## 8. 改訂履歴
+## 9. 改訂履歴
 
 | 版 | 日付 | 内容 |
 |---|---|---|
 | 0.1 | 2026-12-20 | たたき台を作成。要件 2章・6.1 #2・#12・#13・#24 をもとに書いた（#3） |
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。「この文書で新しく決めたこと」はすべて案のとおり（#3） |
 | 1.1 | 2026-12-20 | グループのページの「投稿」タブに、公開した記事も出ることを書いた（4.3）（#5） |
+| 1.2 | 2026-12-21 | 詳細設計の後半。API の章（7章）を足し、あとの章の番号を1つずつずらした（#19。確認待ち） |
