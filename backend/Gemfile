@@ -18,6 +18,11 @@ gem "alba", "~> 4.0"
 # JWT を作る・確かめる（HS256。鍵は32バイト以上）
 gem "jwt", "~> 3.5"
 
+# NDL サーチの XML を読む
+# ★ruby-vips より前に書くこと：Gemfile の順に読み込まれ、libvips が先に読まれると、システムの古い libxml2（2.9.14）を
+#   Nokogiri が拾って警告が出る（試して確かめた。Nokogiri を先に読めば、内蔵の 2.13.9 を使う）
+gem "nokogiri", "~> 1.19"
+
 # 画像の縮小・WebP への変換・向きの修正・Exif の削除（中身は ruby-vips と libvips）。Active Storage は使わない
 gem "image_processing", "~> 2.3"
 # image_processing 2.x は ruby-vips を連れてこないので、自分で足す（libvips を呼ぶ部品）

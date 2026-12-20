@@ -402,6 +402,7 @@ DEPENDENCIES
   faraday (~> 2.16)
   image_processing (~> 2.3)
   jwt (~> 3.5)
+  nokogiri (~> 1.19)
   prosopite (~> 2.6)
   puma (>= 5.0)
   rails (~> 8.1.4, >= 8.1.4.1)
