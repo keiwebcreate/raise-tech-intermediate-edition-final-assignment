@@ -44,6 +44,7 @@
 - Rails の中は **snake_case**（`display_name`）。変える場所は2か所だけにする
   - **返すとき**：Alba のクラスに `transform_keys :lower_camel`
   - **受けるとき**：`ApplicationController` の `before_action` で、`params` のキーだけを snake_case にする（4.1 のコード）。受け取り口（パーサー）で変えると、rspec-openapi が作る仕様書の「送るもの」まで snake_case になってしまう（9章 #3 で確かめた）
+  - **注意（版1.1）**：この変換は**配列の中のハッシュのキーまで**変える（9章 #7）。記事の `blocks`（DB に JSON のまま持ち、中のキーは `imageKey`）は、記事のサービスが受けたあとで lowerCamel に戻す（[article.md](features/article.md) の API の章）。JSON のまま DB に持つ入れ子のものは、今は `blocks` だけ
 - JSON は Rails の書き方で作る（`Alba.backend = :active_support`）。こうしないと日時が `"2026-12-20 05:00:00 UTC"` という形になる（9章 #3）
 
 ### 2.3 日時
@@ -94,9 +95,10 @@
 | 409 | 機能ごとの名前（例：`EVENT_CLOSED`・`CAPACITY_BELOW_PARTICIPANTS`・`DRAFT_LIMIT_REACHED`） | 入力の形は正しいが、**今の状態のせいで**できない（締め切りのあと・定員を参加者の数より減らす・下書きが20件ある など）。名前と文言は各機能定義書の API の章に書き、11.4 にまとめた |
 | 422 | `VALIDATION_ERROR` など | 入力の形が決まりに合わない（文字数・必須・形式）。`errors` に項目を入れる。項目に結び付かない入力の誤り（自分をフォローする など）は、それぞれの名前（`CANNOT_FOLLOW_SELF` など。11.4）にし、`errors` は `[]` |
 | 429 | `TOO_MANY_LOGIN_ATTEMPTS` | ログインの失敗が15分に10回を超えた（N-23）。文言は「しばらくしてから再度お試しください」 |
-| 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 8章） |
+| 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 6章） |
 | 500 | `INTERNAL_ERROR` | 思っていなかった失敗。画面は `message` を使わず、その操作の文言（「保存に失敗しました。時間をおいて再度お試しください」など。各機能定義書の「エラーのとき」）を出す。返事が届かないとき（通信の失敗）は「通信に失敗しました。時間をおいて再度お試しください」（[screen-design.md](screen-design.md)） |
 
+- **確かめる順番（版1.1）**：いくつも当てはまるときは、この順に見て、最初に当てはまったものを返す：① 401（ログイン）・403（CSRF）→ ② 400（URL・問い合わせの形）→ ③ 404（ない・見てはいけない・他人のもの）→ ④ 何回呼んでも同じ操作で「もうそうなっている」なら何もせず 200（もう申し込んでいる・もうメンバー など）→ ⑤ 409（今の状態のせいでできない）→ ⑥ 422（入力の誤り）。request spec はこの順で期待する状態コードを決める（例：もう申し込んでいる人が締め切りのあとに申し込んだら 200、締め切りのあとに開催者が申し込んだら 409）
 - **入力の誤りは 422**（Rails の決まり `:unprocessable_content` に合わせる）。SNS アプリ（Spring Boot）は 400 だったので、ここが前と違う
 - 409 と 422 の分け方：**同じ入力を送り直したら通ることがあるか**で分ける。文字数の誤りは何度送ってもだめなので 422、締め切りは状態のせいなので 409
 - Rails の例外は `ApplicationController` の `rescue_from` で、この形にそろえる（`ActiveRecord::RecordNotFound` → 404、`ActionController::ParameterMissing` → 400、自分で作るエラーのクラス → 409 など）
@@ -682,7 +684,7 @@ production:
 | 取る項目 | 題名 `dc:title`・著者 `dc:creator`（いくつも出る）・出版社 `dc:publisher`・出版年 `dc:date`・ISBN `dc:identifier[@xsi:type="dcndl:ISBN"]`（ハイフンありもなしもある → 数字だけにする）・NDL の ID `dc:identifier[@xsi:type="dcndl:NDLBibID"]`（なければ `guid` の URL の最後の部分） |
 | 待つ時間 | つなぐまで3秒・答えまで**5秒**で打ち切る（[book.md](features/book.md) 3.2） |
 | 呼ぶ回数を減らす | **同じ検索（そろえた言葉＋`idx`）の答えは Rails のキャッシュに1時間置く**。NDL は短い間隔で続けて呼ぶと 429 で断る（試験の間に何度も断られた）。`User-Agent` は `Hontomo/1.0` |
-| 取り込み（版1.1） | 検索の答えの1件ずつを、**NDL の ID ごとにも**キャッシュに1時間置く（`ndl:item:{ndlId}`）。取り込みの API（POST `/api/books/import { ndlId }`）は、**画面から本の情報を受け取らず**、このキャッシュから読んで保存する（画面がいじった題名で本を作らせない）。キャッシュにないとき（検索から1時間たった）は 409 `BOOK_CANDIDATE_EXPIRED`「本の情報の期限が切れました。もう一度検索してください」（NDL をもう一度呼ばない）。ISBN が同じ本・NDL の ID が同じ本がもうあれば、新しく作らず 200 でその本（[book.md](features/book.md) 5.2） |
+| 取り込み（版1.1） | 検索の答えの1件ずつを、**NDL の ID ごとにも**キャッシュに1時間置く（`ndl:item:{ndlId}`）。取り込みの API（POST `/api/books/import { ndlId }`）は、**画面から本の情報を受け取らず**、このキャッシュから読んで保存する（画面がいじった題名で本を作らせない）。**検索の返事を返すたびに**（検索の答えをキャッシュから出したときも）、1件ずつのキャッシュを書き直して期限を1時間に延ばす（検索した直後に期限が切れないように）。キャッシュにないとき（検索から1時間たった）は 409 `BOOK_CANDIDATE_EXPIRED`「本の情報の期限が切れました。もう一度検索してください」（NDL をもう一度呼ばない）。ISBN が同じ本・NDL の ID が同じ本がもうあれば、新しく作らず 200 でその本（[book.md](features/book.md) 5.2） |
 | 失敗 | 待ち時間切れ・429・5xx・XML が読めない → 503 `BOOK_SEARCH_UNAVAILABLE`。取り込み済みの本・本棚・本のページは自分の DB から出すので使える（N-18） |
 | テスト | WebMock で本当には呼ばない。答えの XML は、確かめたときの形を短くしたものを `spec/fixtures/ndl/` に置く |
 | 出典の表示 | 「出典：国立国会図書館書誌データ（NDL サーチ）」（[book.md](features/book.md) 3.2）。「書影：openBD」は**なくす** |
@@ -727,6 +729,7 @@ production:
 | 同時の申し込みの spec | 9章 #5 の形：`self.use_transactional_tests = false`（スレッドごとに別の DB 接続を使うので、テストを1つのトランザクションで包まない）・`Queue` で全員そろえてから始める・`ActiveRecord::Base.connection_pool.with_connection`・終わったら `delete_all` で片付ける。DB の接続の数（`RAILS_MAX_THREADS`）をスレッドの数より多くする |
 | CSRF の spec | 4.2 のとおり、この spec だけ守りを有効にする |
 | 外部の API | WebMock（NDL サーチ） |
+| キャッシュを使う spec（版1.1） | テストの初期は `:null_store`（9章 #8）なので、**キャッシュに頼る所の spec だけ** `Rails.cache` を `ActiveSupport::Cache::MemoryStore.new` に替える（`around` で替えて、終わったら戻す）。当てはまるのは、ログインの失敗の数え方（4.3）・NDL の検索のキャッシュと本の取り込み（7.2） |
 | N+1 | Prosopite（一覧の request spec で、1件ずつ SQL が走ったら失敗にする） |
 
 - Ruby 4.0 では `benchmark` が標準の部品から外れた（`require "benchmark"` が失敗する。9章 #6）。時間を測るテストを書くなら Gemfile に足すか、`Process.clock_gettime` を使う
@@ -760,6 +763,8 @@ production:
 | 4 | rspec-openapi（8.2） | request spec から `doc/openapi.yaml`（`openapi: 3.2.0`）ができた。Swagger UI のコンテナ（`127.0.0.1:9092`）で、OAS 3.2 として表示できた（SNS アプリの e2e の Playwright で画面を見た） |
 | 5 | 同時の申し込み（5.2） | 10人が同時に定員3人へ申し込む spec。**ロックなし：10人とも参加（赤）**。**ロックの前にふつうの読み取りをする形：10人とも参加（赤）**。**[database-design.md](database-design.md) 6章のとおり：参加3人・キャンセル待ち1〜7番（緑）を5回続けて** |
 | 6 | タイムラインの SQL（5.4） | 投稿10,000件・リポスト32,000件（同じ日時の行をわざと多くした）を、目印で20件ずつ全部読み、まとめて読んだものと**完全に一致**（「すべて」31,600件を1,580ページ・抜けも重なりもなし）。1ページは最大17ms（N-12 の1秒より十分速い）。「フォロー中」は `follows` から始める形で最大3ms。リポストが3,000件のときは、MySQL がリポストの索引を使わず全件を読む計画を選んだ（32,000件では索引を使った）。**試していないこと**：日時は秒ぴったりの値で、目印も DB の値をそのまま次のページへ渡した（文字列にして戻す形・マイクロ秒の違いは試していない → 2.6 の決まりと 5.1 のテストで守る） |
+| 7 | 入れ子のキーの変換（2.2。2026-12-21・#19） | `ruby:4.0.10` に actionpack 8.1.4.1 を入れ、`ActionController::Parameters.new("blocks" => [{ "type" => "image", "imageKey" => "k1" }], "groupId" => 1).deep_transform_keys { … underscore }` を試した。結果は `{"blocks" => [{"type" => "image", "image_key" => "k1"}], "group_id" => 1}` で、**配列の中のハッシュのキーも変わった**。記事の `blocks` は、受けたあとで戻す（2.2） |
+| 8 | キャッシュの初期の設定（2026-12-21・#19） | 前半の試験で作った Rails 8.1.4.1 のひな形で確かめた：`test.rb` は `config.cache_store = :null_store`（何も覚えない）、`development.rb` は `:memory_store`（`tmp/caching-dev.txt` があってもなくても）、`production.rb` は `:solid_cache_store`。キャッシュを使う spec の扱いは 8.1 |
 
 ---
 
@@ -859,7 +864,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | P-02 | GET `/api/posts/{id}` | GR-06 | DELETE `/api/groups/{id}/membership` |
 | P-03 | PATCH `/api/posts/{id}` | GR-07 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` |
 | P-04 | DELETE `/api/posts/{id}` | GR-08 | PATCH `/api/groups/{id}`・DELETE `/api/groups/{id}/members/{username}`・DELETE `/api/posts/{id}` |
-| P-05 | POST・PATCH `/api/posts`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
+| P-05 | POST `/api/posts`・PATCH `/api/posts/{id}`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
 | P-06 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` | US-01 | GET `/api/users` |
 | P-07 | POST `/api/media/videos` → POST `/api/posts`（`media`） | US-02 | 画面だけ（リンク） |
 | TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups` | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
@@ -969,9 +974,12 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 4. タイムラインの一覧の返事に `headCursor` を足し、新しい投稿の数の `since` に使う（2.7）
 5. 形を直した：UserListItem に `bio`・BookCandidate に `myStatus`・Comment に `replyTo` と `threadReplyCount`（`replyCount` は直接の返信の数）・Notification の `read` を `readAt` に・ArticleDetail に `headerImageKey`（3章）
 6. 形を足した：GroupOption・GroupJoinRequest・EventParticipants・EventCopy・AccountDeletionPreview（3.7）・ArticleDraftSummary（3.5）
-7. NDL の本の取り込みは POST `/api/books/import { ndlId }` で、検索のときに `ndlId` ごとにとっておいた答えから保存する。期限切れは 409 `BOOK_CANDIDATE_EXPIRED`（7.2）
+7. NDL の本の取り込みは POST `/api/books/import { ndlId }` で、検索のときに `ndlId` ごとにとっておいた答えから保存する。検索の返事を返すたびに1件ずつの期限を延ばす。期限切れは 409 `BOOK_CANDIDATE_EXPIRED`（7.2）
 8. 本棚の URL は PUT `/api/bookshelf/{本ID}`（入れる・変えるを1つに。7.4 の仮の PATCH を替えた）
 9. API の一覧・機能 ID と画面との対応・エラーの code の一覧を 11章にまとめた
+10. いくつものエラーが当てはまるときの確かめる順番：401・403 → 400 → 404 → 「もうそうなっている」の 200 → 409 → 422（2.5）
+11. 受けるときのキーの変換は配列の中まで効く（試して確かめた。9章 #7）。記事の `blocks` だけは、記事のサービスが lowerCamel に戻して保存する（2.2。4.1 のコードは変えない）
+12. テストの初期のキャッシュは何も覚えない（9章 #8）ので、ログインの失敗の数え方と本の検索・取り込みの spec だけ、キャッシュをメモリに替える（8.1）
 
 ## 13. 改訂履歴
 
