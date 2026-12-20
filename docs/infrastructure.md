@@ -1,0 +1,346 @@
+# インフラ構成：ほんとも（Hontomo）
+
+| 項目 | 内容 |
+|---|---|
+| 版 | 1.0 |
+| 作成日 | 2026-12-20 |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
+
+---
+
+## 1. 構成概要（設計方針）
+
+画面は **S3＋CloudFront**、API は **CloudFront → ALB → ECS Fargate（Rails のコンテナ）→ RDS MySQL 8.4.13**、画像・動画は S3 に置く（講義と同じ構成。[requirements.md](requirements.md) 4章）。AWS は **Terraform** で作る。形は前の SNS アプリ（`../Intermediate_edition/docs/infrastructure.md`）と同じで、Spring Boot・PostgreSQL の部分を Rails・MySQL に置き換えた。
+
+| 方針 | 内容 |
+|---|---|
+| 画面と API の入口 | 利用者が開くのは CloudFront の住所（`https://xxxx.cloudfront.net`）。画面は S3、`/api/*` は ALB に振り分ける。ALB は自分の CloudFront からの通信だけを Rails へ渡す |
+| HTTPS | CloudFront に最初から付いている証明書（`*.cloudfront.net`）を使う。**独自ドメインは使わない**ので、ACM の証明書・Route 53 もいらない（N-21） |
+| 画面 | Vue を PC の Node.js 26 でビルドし、`dist/` を非公開の S3 に置く。CloudFront が配るので、Web サーバーはいらない |
+| API | Rails をコンテナにし、ECS Fargate で動かす。**Puma が 3000 番で直接受ける**（Thruster は使わない。ユーザーの決定）。ALB が 3000 番へ渡す |
+| 決まった時刻の仕事 | **Solid Queue を Puma の中で動かす**（環境変数 `SOLID_QUEUE_IN_PUMA`。ユーザーの決定）。ECS のサービスは1つだけ |
+| 画面と API は同じオリジン | 画面からは `/api/...` で呼ぶ。ドメインが同じなので CORS の設定はいらない（[tech-stack.md](tech-stack.md) 2章）。画像・動画用の S3 の CORS は別に設定する（6.2） |
+| DB は RDS | MySQL 8.4.13。インターネットには出さない（N-31）。中に DB を3つ作る（7章） |
+| 画像・動画は S3 | 画像・動画用のバケットは公開しない。画面には期限付きの URL を渡す。画像は Rails を通して保存し、動画は画面から S3 へ直接送る（[post.md](features/post.md)） |
+| 秘密の情報 | DB のパスワード・JWT の鍵・Rails の `SECRET_KEY_BASE` は Parameter Store に入れる。コードや Git には書かない（N-30） |
+| 作り方 | **Terraform**（AWS の部品をコードで書いて作る道具。講義と同じ）。ファイルは `terraform/`。作り直しや片付け（`terraform destroy`）がコマンドでできる |
+| 費用 | Fargate は常時1タスク、RDS は Single-AZ（1台だけ）。NAT Gateway は使わず、Fargate の外向きの通信はパブリック IP で行う。**使うときだけ作り、終わったら `terraform destroy` で片付ける**（N-44。8章）。destroy のときは DB のスナップショットを残さない（7.4） |
+
+---
+
+## 2. アーキテクチャ図
+
+```mermaid
+flowchart LR
+  U[利用者のブラウザ] -->|HTTPS 443| CF[CloudFront<br>画面と API の入口]
+
+  subgraph AWS["AWS シドニー（ap-southeast-2）"]
+    subgraph VPC
+      subgraph PUB["パブリックサブネット（2つの AZ）"]
+        ALB[ALB<br>ロードバランサー]
+        subgraph ECS["ECS Fargate サービス（常時1タスク）"]
+          RA[Rails コンテナ :3000<br>Puma＋Solid Queue]
+        end
+      end
+      subgraph PRI["プライベートサブネット（2つの AZ）"]
+        RDS[(RDS MySQL 8.4.13<br>Single-AZ・DB 3つ)]
+      end
+    end
+    WEB[(S3<br>Vue のビルド結果)]
+    S3[(S3<br>画像・動画・アイコン)]
+  end
+
+  CF -->|画面・JS・CSS<br>HTTPS・OAC| WEB
+  CF -->|/api/*<br>HTTP 80| ALB
+  ALB -->|HTTP 3000<br>タスクのプライベート IP| RA
+  RA -->|3306・TLS| RDS
+  RA -->|IAM ロール| S3
+  U -.->|動画の送信・画像と動画の表示<br>HTTPS・期限付き URL| S3
+```
+
+Rails のコンテナの起動・ログ・外への通信（どれもタスクのパブリック IP から出ていく）：
+
+```mermaid
+flowchart LR
+  ECR[ECR<br>コンテナイメージ] -->|起動時にイメージを取得| RA[Rails コンテナ]
+  PS[Parameter Store<br>秘密の情報] -->|起動時に環境変数へ入れる| RA
+  RA -->|awslogs| CW[CloudWatch Logs<br>ログ]
+  RA -->|HTTPS| EXT[NDL サーチ・openBD<br>本の情報]
+```
+
+文字で書くと：
+
+```
+利用者 ──HTTPS──▶ CloudFront ── 画面 ──HTTPS──▶ S3（Vue）
+                           └─ /api/* ──HTTP──▶ ALB ──HTTP :3000──▶ ECS Fargate（Rails：Puma＋Solid Queue）
+                                                                    ├──TLS :3306──▶ RDS（MySQL）
+                                                                    ├──▶ S3（画像・動画）
+                                                                    └──HTTPS──▶ NDL サーチ・openBD
+利用者 ──動画の送信・画像と動画の表示：期限付き URL／HTTPS──▶ S3（画像・動画）
+```
+
+- CloudFront は世界中にある AWS の配信の拠点。シドニーリージョンを選ぶものではなく、AWS 全体で1つ作る
+- 独自ドメインを使わないので、CloudFront → ALB は HTTP。**この区間と ALB → Fargate の通信は暗号化されない**。「AWS の中だから暗号化されている」とは扱わない。ここも HTTPS にするなら、ALB 用のドメインと証明書から設計し直す
+- Rails → RDS は TLS（暗号化）にする（7.3）
+- 図の2つの AZ（データセンターの区画）は、サブネットを用意する範囲。常時1タスク・RDS Single-AZ なので、2つの AZ で同時に動く形ではない
+
+---
+
+## 3. AWS サービス一覧
+
+| サービス | 役割 | 現時点の案 |
+|---|---|---|
+| CloudFront | 画面と API の入口 | 1つ。HTTP は HTTPS へ移す。S3 と ALB の2つのオリジン（配信元）。詳細は5章 |
+| CloudFront Functions | Vue Router の画面の URL の書き換え | S3 向けのビヘイビアにだけ付け、画面の URL を `/index.html` に書き換える。API と静的ファイルは対象外 |
+| VPC | AWS の中の自分専用のネットワーク | 2つの AZ にパブリックサブネット2つ・プライベートサブネット2つ。RDS の DB サブネットグループは2つの AZ を含める（RDS の決まり） |
+| ALB（Application Load Balancer） | CloudFront から受けて Rails へ渡す | 1つ。HTTP（80）。ターゲットグループは `ip` 型、行き先はタスクのプライベート IP の **3000** 番 |
+| ECS Fargate | Rails のコンテナを動かす | ECS クラスター1つ・サービス1つ・常時1タスク。詳細は4章 |
+| ECR | コンテナイメージの保管 | Rails 用のリポジトリ1つ。タグはコミット ID など変えないものにし、タスク定義ではイメージの digest で版を固定する |
+| RDS | MySQL のデータベース | MySQL 8.4.13・`db.t4g.micro`・20 GB gp3・Single-AZ・自動バックアップ7日（N-41）。詳細は7章 |
+| S3（画面用） | Vue のビルド結果 | 非公開のバケット1つ。CloudFront の OAC（CloudFront だけに読ませる仕組み）で読ませる。静的ウェブサイトホスティングは使わない |
+| S3（画像・動画用） | 投稿・記事の画像、動画、アイコン | 非公開のバケット1つ。`tmp/` は1日で自動で消す（[database-design.md](database-design.md) の S3 のキー）。動画を画面から直接送るため、CloudFront の住所からの PUT を CORS で許す |
+| IAM | 権限の管理 | タスク実行ロールとタスクロールを分ける（6.2） |
+| Systems Manager Parameter Store | 秘密の情報の保管 | `SecureString`（暗号化して保存）。ECS が起動時にコンテナの環境変数へ入れる |
+| CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、ECS のタスクの数、RDS の空き容量・CPU を見張る |
+| SNS | 知らせ | アラームの知らせをメールで送る。トピック1つ。メールアドレスは Terraform の変数で渡し、Git には書かない |
+| AWS Budgets | 料金の見張り | 料金が出そうなときにメール |
+
+---
+
+## 4. ECS Fargate の構成
+
+| 項目 | 内容 |
+|---|---|
+| コンテナ | Rails の1コンテナ。`backend/Dockerfile`（Rails が作るもの）を土台にする：`ruby:4.0.10-slim`（Debian 13）・libvips・jemalloc・UID 1000 のユーザー `rails` で動かす。足すもの：`ffmpeg`（ffprobe。動画の長さ・形式を読む）、RDS の CA 証明書（7.3）。**Thruster は使わない**ので、最後の行を `./bin/thrust ./bin/rails server` から `./bin/rails server` にし、`EXPOSE 3000` にする。**`./bin/rails server` には引数を足さない**（`bin/docker-entrypoint` は、最後の2つが `./bin/rails` と `server` のときだけ `db:prepare` を流すので、`-p` などを足すと何も言わずに飛ばされる）。CPU は x86_64 |
+| ポート | **3000**（Puma の初期の番号。1024 以上なので、root 以外のユーザーでそのまま開ける）。引数なしの `./bin/rails server` は、本番では `0.0.0.0:3000`（コンテナの外から受け付ける形）で待つことを確かめた（12章 #10） |
+| 中で動くもの | Puma（スレッド3本。`RAILS_MAX_THREADS` の初期値）と、Puma の中から起動する Solid Queue（見張り役・時刻の仕事・仕事の受け渡し・仕事をする係の4つのプロセス）。手元の測定は12章 |
+| タスク数 | 常時1タスク。ECS のサービスが、異常なタスクを入れ替える。更新のときは、少しのあいだ新旧のタスクが重なる |
+| 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB（部品を入れたときのファイルのキャッシュも含む、多めの目安。12章 #6）。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
+| 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を ffprobe で調べるときに、S3 から一時的に落として使う |
+| ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチ・openBD へは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
+| 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・S3 のバケットの名前・`AWS_REGION`・`SOLID_QUEUE_IN_PUMA=1`・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
+| DB の準備 | コンテナの起動時に、Rails の `bin/docker-entrypoint` が `bin/rails db:prepare` を流す（Rails の初期の形）。DB がなければ作り、表を作り、新しい migration があれば当てる（7.1）。SNS アプリの Flyway の役目 |
+| ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID 付き）。`awslogs` で CloudWatch Logs へ送る。パスワード・トークン・メールアドレスは出さない（N-42） |
+| ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8） |
+| 更新 | 新しいイメージのタスク定義を登録し、ECS のサービスを更新する。デプロイサーキットブレーカーと自動のロールバック（新しいタスクが起動しないとき、前の版に戻す）を有効にする |
+
+- Rails の本番の設定は初期のまま `config.assume_ssl = true`（前に HTTPS を受け持つ中継がいる、と Rails に教える）・`config.force_ssl = true`。ALB からは HTTP で届くが、Rails は HTTPS で来たものとして扱うので、HTTP へ戻す転送はせず、Cookie には自動で Secure が付く。手元で、この設定のまま HTTP の `/up` が 200 を返すこと（12章 #5）と、HTTP で返した Cookie に `secure` が付くこと（12章 #11）を確かめた。SNS アプリでは Cookie の Secure を自分の設定で付けたが、Rails は初期の設定で済む
+- `force_ssl` は、HSTS（このサイトは HTTPS だけで開く、とブラウザに覚えさせるヘッダー。`max-age=63072000; includeSubDomains`）も自分で付ける（12章 #11）。CloudFront の側で HSTS を重ねて付けない（5章）
+- 常時1タスクなので、障害のときに止まらないことは約束しない。タスクを2つ以上にしても、ログインの失敗の回数は Solid Cache（MySQL）で同じ数を見て、時刻の仕事は Solid Queue が1回にまとめる（[tech-stack.md](tech-stack.md) 4.3・5章）
+
+---
+
+## 5. CloudFront と API の配信設定
+
+| URL・対象 | 行き先 | 設定 |
+|---|---|---|
+| `/api/*` | ALB → Rails | 画面より先に見る。`CachingDisabled`（キャッシュしない）。GET・HEAD・OPTIONS・PUT・POST・PATCH・DELETE を許す |
+| `/assets/*` | 画面用の S3 | Vite が名前にハッシュを付けた JS・CSS を長くキャッシュする |
+| `/index.html` | 画面用の S3 | 短いキャッシュか、毎回確かめる。更新したときに古い HTML が残らないようにする |
+| `/`・Vue Router の画面の URL | 画面用の S3 | S3 向けの CloudFront Functions で `/index.html` に書き換える。静的ファイルのパス（`.` を含むもの）は書き換えない |
+
+- API へのリクエストには、AWS の管理ポリシー **`Managed-AllViewerAndCloudFrontHeaders-2022-06`** を使い、Cookie・ヘッダー（CSRF の `X-CSRF-Token` を含む）・クエリ文字列と、CloudFront が付ける `CloudFront-Viewer-Address` を ALB へ渡す。Rails が返す `Set-Cookie` もブラウザへ届く。API の返事は共有のキャッシュに入れない
+- 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
+- 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
+- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）にどれを付けるかなど、分け方は詳細設計で決める
+- **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails でどう読むか（自分の小さな部品にするか、信頼する中継の設定にするか）は、**詳細設計で試してから決める**（[authentication.md](features/authentication.md) 3.2）
+- 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
+
+---
+
+## 6. セキュリティ（ポート・アクセス制限）
+
+### 6.1 セキュリティグループ（通信の許可の一覧）
+
+| 相手 | 受け付けるポート | どこから |
+|---|---|---|
+| ALB | 80 | **CloudFront からだけ**（AWS が用意する CloudFront の住所の一覧〈マネージドプレフィックスリスト〉） |
+| Fargate のタスク | **3000** | **ALB のセキュリティグループからだけ** |
+| RDS | **3306** | **Fargate のセキュリティグループからだけ** |
+
+- CloudFront の住所の一覧には、ほかの人の CloudFront も含まれる。そこで、CloudFront から ALB へ送るときに秘密の値のヘッダー（`X-Origin-Verify`）を付け、ALB はそのヘッダーがある通信だけを Rails へ渡す。それ以外は 403 を返す。秘密の値はコード・ログに書かない
+- Fargate にはパブリック IP を付けるが、インターネットからの受信は許さない。SSH（22番）も開けない
+- RDS は「インターネットから使えない」設定（`publicly_accessible = false`）にし、プライベートサブネットに置く（N-31）
+
+### 6.2 そのほか
+
+| 項目 | 内容 |
+|---|---|
+| S3 | 2つのバケットとも「パブリックアクセスをすべてブロック」。画面用は CloudFront の OAC に読み取りを許す。画像・動画用はタスクロールと期限付きの URL で読み書きする |
+| 画像・動画用の S3 の CORS | 動画を画面から直接送るため、CloudFront の住所（`https://xxxx.cloudfront.net`）からの PUT を許す。CORS はブラウザに通信を許す決まりで、誰に許すかの確認ではないので、非公開の設定と期限付きの URL と組み合わせる |
+| タスク実行ロール | ECS が使う権限：ECR からイメージを取る・CloudWatch Logs に送る・Parameter Store の値を読む（`ssm:GetParameters`） |
+| タスクロール | Rails が使う権限：画像・動画用の S3 で、必要なものの読み取り・保存・コピー・削除。画面用の S3 には書けない |
+| 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。`rails new` に `--name hontomo` を付けたときに、Rails が作る `database.yml` が読む名前。7.1）・JWT の鍵（32バイト以上）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
+| 暗号化 | RDS・S3 は保存するデータを暗号化する。利用者 → CloudFront、CloudFront → S3、利用者 → 画像・動画用の S3、Rails → RDS は暗号化した通信。CloudFront → ALB → Fargate は2章のとおり暗号化しない |
+| Terraform の state | 何を作ったかの記録（`terraform.tfstate`）。`terraform/` に置き、Git に入れない。CloudFront → ALB の秘密のヘッダーの値は state に残るので、PC の外に出さない |
+
+- Parameter Store の値を変えても、動いているコンテナの環境変数は変わらない。新しいタスクを起動して入れる
+- `SECRET_KEY_BASE` を変えると、暗号化した Cookie が読めなくなる。destroy して作り直すと値が変わるので、全員がもう一度ログインする（JWT の鍵も同じ）
+
+---
+
+## 7. RDS（MySQL）
+
+### 7.1 中に作る DB（3つ）
+
+| DB | 中身 | 作り方 |
+|---|---|---|
+| `hontomo_production` | アプリの表（[database-design.md](database-design.md) の20テーブル） | RDS を作るときに Terraform の `db_name` で作る。表はコンテナの起動時の `db:prepare` が migration で作る |
+| `hontomo_production_cache` | Solid Cache の表 | コンテナの起動時の `db:prepare` が、DB ごと作って `db/cache_schema.rb` を読み込む |
+| `hontomo_production_queue` | Solid Queue の表 | 同じく `db/queue_schema.rb` を読み込む |
+
+- `db:prepare` は「なければ作る、あれば新しい migration だけ当てる」ので、毎回の起動で流してよい。手元で、本番の設定のまま3つの DB と表ができ、2回目は何もしないことを確かめた（12章 #1）
+- DB の名前・ユーザー名・パスワードの環境変数は、Rails のアプリの名前から決まる。`backend/` に `rails new` するとアプリの名前が `backend` になってしまうので、**`rails new backend --name hontomo ...`** で作る。こうすると `hontomo_production`（と `_cache`・`_queue`）・ユーザー名 `hontomo`・`HONTOMO_DATABASE_PASSWORD` になることを確かめた（12章 #9）
+- DB を作るので、Rails がつなぐユーザーには DB を作る権限が要る。RDS のマスターユーザー（名前は `hontomo`。上の `database.yml` の本番のユーザー名と同じ）を使う。アプリ専用の弱い権限のユーザーに分けるのは、上級編で考える
+- DB の形を変える更新（migration）の前に、RDS のスナップショット（その時点の写し）を手で取る。ECS のロールバックでは DB は戻らない
+
+### 7.2 文字コードと照合順序
+
+- **Rails の `database.yml` に `encoding: utf8mb4`・`collation: utf8mb4_0900_bin` を書く**。`db:prepare` が DB を作るとき、この指定で作る。手元で、サーバーの照合順序が MySQL の初期の `utf8mb4_0900_ai_ci` のままでも、3つの DB と表が `utf8mb4_0900_bin` で作られることを確かめた（12章 #2）
+- 二重の守りとして、**RDS のパラメータグループ**（ファミリー `mysql8.4`）で `character_set_server = utf8mb4`・`collation_server = utf8mb4_0900_bin` にする。RDS の初期値は、どちらも未設定（12章 #4）
+
+### 7.3 Rails → RDS の暗号化（TLS）
+
+- MySQL につなぐ部品 trilogy は、**何も設定しないと暗号化しないでつなぐ**（手元の `mysql:8.4.13` で、つないだあとの `Ssl_cipher` が空だった。12章 #3）。RDS の MySQL 8.4 も、初期は暗号化しない接続を受け付ける（`require_secure_transport` が未設定。12章 #4）
+- そこで次の2つで守る
+  - RDS のパラメータグループで **`require_secure_transport = 1`**（暗号化しない接続を断る）
+  - Rails の `database.yml`（本番）で trilogy の TLS を必須にし、AWS が配る RDS の CA 証明書（`global-bundle.pem`）をイメージに入れて、相手が本物の RDS かも確かめる
+- trilogy の設定の書き方と、RDS につながることは、環境構築・デプロイで確かめる（まだ試していない）
+
+### 7.4 そのほか
+
+| 項目 | 内容 |
+|---|---|
+| 大きさ | `db.t4g.micro`（2 vCPU・1 GB。CPU は Arm）・20 GB gp3・Single-AZ（ユーザーの決定） |
+| バックアップ | 自動バックアップ7日（N-41） |
+| 接続の数 | Puma のスレッド3本と Solid Queue の4つのプロセスが、3つの DB につなぐ。RDS のつなげる上限はメモリから決まる。デプロイのときに、上限（`max_connections`）と使っている数を確かめる |
+| 片付け | **`terraform destroy` のときは、スナップショットを残さない**（ユーザーの決定。最後の写しを取らない `skip_final_snapshot = true`、自動バックアップも一緒に消す）。destroy すると DB のデータはすべて消え、次に作るときは空の DB から始まる。残しておくとその分の保管料がかかり続けるので、残さない |
+
+---
+
+## 8. 費用
+
+シドニーの料金（2026-12-20 に AWS の料金の API〈`aws pricing get-products`〉で調べた。税は含まない）。
+
+| もの | 1時間あたり（USD） | 計算 |
+|---|---|---|
+| Fargate（1 vCPU・2 GB・x86_64） | 0.0592 | 1 vCPU 0.04856＋2 GB × 0.00532 |
+| ALB | 約 0.033 | 1台 0.0252＋使った量（LCU 0.008。ほとんど使わないので、多めに見積もった） |
+| パブリック IPv4 × 3 | 0.015 | 1つ 0.005。ALB が AZ ごとに1つ（2つ）＋タスク1つ |
+| RDS（db.t4g.micro・Single-AZ） | 0.025 | |
+| RDS の容量（20 GB gp3） | 約 0.004 | 1 GB 月 0.138 × 20 ÷ 730 時間 |
+| **合計** | **約 0.136** | **約 3.3 USD／日** |
+
+- このほか、ECR のイメージの置き場・CloudWatch Logs・S3・CloudFront は、使う量が少ないので小さい（CloudFront は無料の範囲に収まる見込み）。NAT Gateway は使わない
+- SNS アプリの記録では、組織（AWS Projects）の**月の支出の上限は 20 USD**。動かしっぱなしだと約6日で届くので、**確かめるときだけ作り、終わったら `terraform destroy` で片付ける**（N-44）。クレジットの残りは約 159.83 USD（2026-12-20。`aws freetier get-account-plan-state`）
+- 費用は「動かした時間 × 約 0.136 USD」で見積もる。Cost Explorer に出るのは翌日以降
+
+---
+
+## 9. デプロイ手順（概要）
+
+詳しいコマンドは、デプロイのときに `docs/deployment.md` に書く。AWS の部品は Terraform で作り、アプリのビルド・イメージの登録・S3 への配置は分けて流す。
+
+1. VPC・サブネット・経路・セキュリティグループ、RDS（パラメータグループ・DB サブネットグループ）、S3 の2バケット、ECR、IAM ロール、Parameter Store、ログの置き場を作る
+2. Rails のイメージを作って ECR に登録する。ffprobe・libvips がコンテナで動くことを確かめる
+3. 登録したイメージを指す ECS のタスク定義とサービスを作り、ALB の `ip` 型のターゲットグループへ 3000 番でつなぐ。ECR にイメージがないまま最初のタスクを起動しないよう、作る段階を分ける
+4. コンテナの起動時に `db:prepare` が DB を作り、表を作る（7.1）
+5. CloudFront に S3・ALB のオリジン、ビヘイビア、OAC、画面の URL の書き換え、ALB への秘密のヘッダーを設定する。画像・動画用の S3 の CORS に CloudFront の住所を入れる
+6. Vue を Node.js 26 でビルドし、`dist/` を画面用の S3 に置く。静的ファイルを先に、`index.html` を最後に置き、CloudFront のキャッシュを消す。前の画面が使うハッシュ付きのファイルは、すぐには消さない
+7. 確かめる：ログイン・トークンの更新・ログアウト・投稿・画像と動画の送信と表示・画面の URL を直接開く・再読み込み・API のエラーの返事・決まった時刻の仕事が動くこと・ALB や Fargate へ直接つなぐと断られること・監視とログ・Rails → RDS が暗号化されていること
+
+更新に失敗したら、API は前の正常なイメージを指すタスク定義へ、画面は取っておいた前のビルド結果へ戻す。DB の変更は ECS のロールバックでは戻らないので、前のアプリでも動く形にするか、スナップショットから戻すかを別に判断する。
+
+---
+
+## 10. 未決事項
+
+| 項目 | 現時点の案・決める時期 |
+|---|---|
+| ビルド・デプロイを流す場所 | **デプロイのときに決める**。今の案は SNS アプリと同じ「PC から PowerShell 7 のスクリプト」（組織の制限で GitHub の OIDC〈鍵を置かずに AWS へ入る仕組み〉が作れず、GitHub Actions から流すと AWS の鍵を GitHub に置くことになるため）。そのときに制限が今も同じかを確かめる |
+| ヘルスチェックの数字 | Terraform を書くときに決める。案は SNS アプリと同じ（ALB は15秒おき・時間切れ5秒・正常2回・異常3回、ECS の起動の猶予120秒） |
+| 接続元の IP の Rails での読み方 | 詳細設計で試して決める（5章） |
+| セキュリティのヘッダーの分け方 | 詳細設計で決める（5章） |
+| Rails → RDS の TLS の書き方 | 環境構築・デプロイで確かめる（7.3） |
+| 実際の使われ方 | デプロイのときに Fargate のメモリ・CPU・起動の時間、RDS の接続の数を測り、ここに書く |
+| 可用性・スケール | 初めは常時1タスク・RDS Single-AZ。増やすときの準備は4章 |
+| 動画の配信 | 今は S3 の期限付きの URL から直接。見る人が増えて費用や速さが気になったら、S3 も CloudFront から配る |
+
+---
+
+## 11. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+
+ユーザーが決めたこと（2026-12-20）：**Thruster は使わず Puma が 3000 番で受ける**・**Solid Queue は Puma の中**・**Fargate は 1 vCPU・2 GB、RDS は db.t4g.micro**・**`terraform destroy` のときは DB のスナップショットを残さない**（11章の確認のときに）。それ以外の次の項目は Claude の案。
+
+1. **Terraform は 1.17.3**（2026-12-02 の最新。PC に入っているものと同じ）、**aws プロバイダーは 6.75.0**（2026-12-03 の最新）。`versions.tf` で `required_version = ">= 1.17"`・プロバイダーは `~> 6.75`
+2. Terraform の state は `terraform/` のファイルに置き、Git に入れない（SNS アプリと同じ。1人で作るので、S3 に置く仕組みは使わない）
+3. 独自ドメインは使わない。CloudFront に付いている証明書で HTTPS（SNS アプリと同じ）
+4. Fargate はパブリックサブネット＋パブリック IP、NAT Gateway なし。RDS はプライベートサブネット（SNS アプリと同じ。費用を抑えるため）
+5. ALB は CloudFront の住所の一覧＋秘密のヘッダー（`X-Origin-Verify`）で、自分の CloudFront からだけ受ける（SNS アプリと同じ）
+6. 接続元の IP は `CloudFront-Viewer-Address` を使い、`Managed-AllViewerAndCloudFrontHeaders-2022-06` で ALB へ渡す。Rails での読み方は詳細設計で試して決める
+7. 本番のイメージは Rails が作る `Dockerfile` を土台に、`ffmpeg`（ffprobe）と RDS の CA 証明書を足し、Thruster の起動をやめて `./bin/rails server`（3000番）にする
+8. **ヘルスチェックは Rails の `/up`**（DB は見ない）。DB が止まったときにタスクを入れ替えても直らず、入れ替えが繰り返されるだけなので。DB は RDS のアラームで見張る。SNS アプリ（DB も見る readiness）とは違う
+9. **DB の準備は、コンテナの起動時の `db:prepare`**（Rails の初期の形）。3つの DB もこれで作る（7.1）
+10. Rails のアプリは `rails new backend --name hontomo` で作り、DB の名前・ユーザー名をアプリの名前 `hontomo` にそろえる。Rails がつなぐユーザーは RDS のマスターユーザー `hontomo`（DB を作る権限が要るため）。tech-stack.md 7章の手順にも書き足す
+11. 照合順序は `database.yml` で指定し、パラメータグループ `mysql8.4` でも `character_set_server`・`collation_server` を設定する（7.2）
+12. **Rails → RDS は TLS を必須にする**：パラメータグループで `require_secure_transport = 1`、trilogy で TLS と相手の確認（7.3）
+13. 秘密の値は3つ（DB のパスワード・JWT の鍵・`SECRET_KEY_BASE`）を Parameter Store に入れ、Terraform がその場で作って書き込むだけにする（state に残さない）。Rails の credentials（`master.key`）は使わない
+14. Rails の `assume_ssl`・`force_ssl` は初期のまま有効（Cookie に Secure が自動で付く）
+15. ログは Rails の初期のまま標準出力。CloudWatch Logs に14日保存
+16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。動かしている間に migration で DB の形を変えるときは、その前に手でスナップショットを取る（destroy のときは残さない。7.4）
+17. 画像・動画用の S3 は `tmp/` を1日で消す・CloudFront の住所からの PUT を CORS で許す（SNS アプリと同じ）
+18. CloudFront のビヘイビアは5章のとおり（`/api/*` はキャッシュしない・`/assets/*` は長く・`index.html` は短く・Vue Router の URL は CloudFront Functions で書き換え）
+19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ。細かい数字は運用設計で決める）
+20. ビルド・デプロイを流す場所は、デプロイのときに決める（10章。今の案は PC のスクリプト）
+
+---
+
+## 12. 実際に試して確かめたこと（2026-12-20）
+
+PC には何も入れず、スクラッチパッド（使い捨ての作業場所）と Docker のコンテナで試した。Rails は [tech-stack.md](tech-stack.md) 7章と同じ指定（`rails new --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal`）で作り、`RAILS_ENV=production` で流した。MySQL は使い捨ての `mysql:8.4.13`（サーバーの照合順序は初期のまま）。確かめたあと、コンテナと網は片付けた。
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 1 | 本番の設定のまま `bin/rails db:prepare` を2回 | 1回目で `*_production`・`*_production_cache`・`*_production_queue` の3つの DB ができ、Solid Cache の表（3つ）・Solid Queue の表（15個）ができた。2回目はエラーなしで何もしなかった |
+| 2 | #1 でできた DB と表の照合順序 | サーバーは `utf8mb4_0900_ai_ci` のままでも、`database.yml` の `collation: utf8mb4_0900_bin` で、3つの DB と表が `utf8mb4_0900_bin` になった |
+| 3 | trilogy でつないだあとの `SHOW SESSION STATUS` の `Ssl_version`・`Ssl_cipher` | **どちらも空＝暗号化していない**（MySQL の側は TLS を使える状態だった）。本番では TLS を設定する（7.3） |
+| 4 | RDS の MySQL 8.4 の初期のパラメータ（`aws rds describe-engine-default-parameters --db-parameter-group-family mysql8.4`、シドニー） | `require_secure_transport`・`character_set_server`・`collation_server` はどれも未設定（変更できる） |
+| 5 | 本番の設定（`assume_ssl`・`force_ssl` が有効）で Puma を起動し、HTTP で `/up` | **200**（HTTPS への転送は起きない）。ALB の HTTP のヘルスチェックに使える |
+| 6 | 何もしていないときのメモリ（30秒ほど待って、コンテナ全体の使用量〈cgroup の `memory.current`〉を測った） | Puma だけ：約 340 MB。`SOLID_QUEUE_IN_PUMA=1`：約 440 MB（Solid Queue のプロセスが4つ増え、全体で約 100 MB 増えた）。同じコンテナで部品を入れたときのファイルのキャッシュも含むので、多めの目安。アプリのコード・部品が増えると大きくなる |
+| 7 | `rails new` が作る本番の `database.yml` | DB の名前・ユーザー名はアプリの名前、パスワードは環境変数 `<アプリ名>_DATABASE_PASSWORD`、住所は `DB_HOST`。cache・queue の DB は primary の設定を引き継ぐ |
+| 8 | `rails new` に `--skip-bundle` を付けたとき | Solid Cache・Solid Queue の準備（`cache_schema.rb`・`queue_schema.rb`・本番の設定）が作られなかった。環境構築では `--skip-bundle` を付けないか、`bin/rails solid_cache:install solid_queue:install` を流す |
+| 9 | `rails new backend --name hontomo --api -d trilogy ...`（`--skip-bundle` なし） | フォルダは `backend`、アプリの名前は `Hontomo`。`database.yml` は `hontomo_production`・`_cache`・`_queue`、ユーザー名 `hontomo`、`HONTOMO_DATABASE_PASSWORD`。Solid の準備（`cache_schema.rb`・`queue_schema.rb`・`recurring.yml` など）もできた |
+| 10 | #9 で、引数なしの `./bin/rails server`（本番。Dockerfile の最後の行と同じ形） | `Listening on http://0.0.0.0:3000` |
+| 11 | #9 に Cookie を返すだけの小さな動作を足し、HTTP で `curl -i` | `set-cookie: ...; httponly; samesite=lax; secure`（`secure` が自動で付いた）。`strict-transport-security: max-age=63072000; includeSubDomains` も返った |
+
+ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試していない。環境構築・デプロイで確かめる。
+
+---
+
+## 13. 確認元（すべて 2026-12-20）
+
+| もの | 確認したところ |
+|---|---|
+| Terraform・aws プロバイダー | `gh api repos/hashicorp/terraform/releases/latest`（v1.17.3）・`gh api repos/hashicorp/terraform-provider-aws/releases/latest`（v6.75.0）、PC の `terraform version` |
+| 料金 | `aws pricing get-products`（`AmazonECS`・`AmazonRDS`・`AWSELB`・`AmazonVPC`、`regionCode = ap-southeast-2`） |
+| RDS の初期のパラメータ | `aws rds describe-engine-default-parameters --db-parameter-group-family mysql8.4 --region ap-southeast-2` |
+| クレジットの残り | `aws freetier get-account-plan-state` |
+| Rails の本番の形 | 12章で作った Rails 8.1.4.1 のひな形（`Dockerfile`・`bin/docker-entrypoint`・`config/puma.rb`・`config/environments/production.rb`・`config/database.yml`） |
+| SNS アプリで確かめたこと | `../Intermediate_edition/docs/infrastructure.md`・`deployment.md`（CloudFront-Viewer-Address・秘密のヘッダー・write-only の秘密の値・月の支出の上限） |
+
+### 13.1 AWS 公式資料
+
+- [CloudFront による SPA と API の配信](https://docs.aws.amazon.com/solutions/improved-single-page-application-performance-using-amazon-cloudfront/)
+- [S3 オリジンのアクセス制限（OAC）](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html)
+- [ALB の CloudFront 向けアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)
+- [Fargate のネットワーク](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html)
+- [Parameter Store の値を環境変数で渡す](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/secrets-envvar-ssm-paramstore.html)
+- [RDS for MySQL の SSL/TLS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/mysql-ssl-connections.html)
+
+## 14. 改訂履歴
+
+| 版 | 日付 | 内容 |
+|---|---|---|
+| 0.1 | 2026-12-20 | たたき台を作成。SNS アプリの infrastructure.md を型に、Rails・MySQL 用にした。ユーザーの決定：Thruster は使わず Puma が 3000 番・Solid Queue は Puma の中・Fargate 1 vCPU・2 GB と RDS db.t4g.micro。`db:prepare` で DB 3つができること・照合順序・trilogy が初期は TLS を使わないこと・メモリ・`--name hontomo` で DB の名前がそろうこと・Cookie の Secure と HSTS を、使い捨てのコンテナで確かめた（#15） |
+| 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。11章の20項目は案のとおり。destroy のときは DB のスナップショットを残さない（ユーザーの決定。7.4）。tech-stack.md 1.1・requirements.md 1.6 もこの文書に合わせた（#15） |
