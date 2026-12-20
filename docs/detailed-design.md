@@ -1,0 +1,758 @@
+# 詳細設計書：ほんとも（Hontomo）
+
+| 項目 | 内容 |
+|---|---|
+| 版 | 1.0 |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+| もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
+| イシュー | #17 |
+
+## 1. はじめに
+
+### 1.1 この文書の役目
+
+基本設計（要件・機能・画面・DB・技術・インフラ）を、**実装に入れる細かさ**まで決める。開発は TDD（テストを先に書く）なので、API のテスト（request spec）を先に書けるように、API の共通の決まりと、返す JSON の形をここで決める。
+
+| 書く場所 | 中身 |
+|---|---|
+| この文書 | どの機能にも共通する決まり（URL・エラー・一覧の続き・認証と CSRF・共通の JSON の形）、難しい所のサーバーのクラス、決まった時刻の仕事、本の API、テストと CI、基本設計から持ち越した点の答え、コンテナで試して確かめたこと |
+| 各機能定義書の「API」の章（次のイシュー #19 で足す） | その機能の URL・送るもの・返事・エラーの一覧。形はこの文書の 3章を指す |
+
+### 1.2 どれを正とするか
+
+- **テストを書くまで**は、この文書と機能定義書の API の章を正とする
+- **request spec を書いたあと**は、そこから rspec-openapi が作る `backend/doc/openapi.yaml`（API の仕様書）を、**URL と JSON の形の正**とする（8.2）。理由・画面の文言・決まりは、これまでどおり文書を正とする（SNS アプリで「細かい形は Swagger を正とする」としたのと同じ考え方）
+- 文書と仕様書が食い違ったら、どちらが正しいかを決めてから、もう一方を直す
+
+---
+
+## 2. API の共通の決まり
+
+### 2.1 URL
+
+| 決まり | 例 |
+|---|---|
+| すべて `/api/` から始める（画面と同じオリジン。開発は Vite の proxy、本番は CloudFront の振り分け） | `/api/posts` |
+| ものの名前は英語の複数形。親子は入れ子にする | `/api/posts/{id}/comments` |
+| ユーザーは画面の URL と同じく**ユーザー名**で指す。自分は `me` | `/api/users/{username}`・`/api/users/me` |
+| そのほかのものは数の **id** で指す（JavaScript で安全に扱える範囲） | `/api/groups/12` |
+| 問い合わせ（`?` のあと）の名前は**1語の小文字**にする（2.2 の変換がいらないように） | `?tab=all&cursor=…&q=…` |
+
+### 2.2 JSON のキーの形
+
+- 画面とのやりとりは **camelCase**（`displayName`）。TypeScript の決まりに合わせる（SNS アプリと同じ）
+- Rails の中は **snake_case**（`display_name`）。変える場所は2か所だけにする
+  - **返すとき**：Alba のクラスに `transform_keys :lower_camel`
+  - **受けるとき**：`ApplicationController` の `before_action` で、`params` のキーだけを snake_case にする（4.1 のコード）。受け取り口（パーサー）で変えると、rspec-openapi が作る仕様書の「送るもの」まで snake_case になってしまう（9章 #3 で確かめた）
+- JSON は Rails の書き方で作る（`Alba.backend = :active_support`）。こうしないと日時が `"2026-12-20 05:00:00 UTC"` という形になる（9章 #3）
+
+### 2.3 日時
+
+- API は **UTC の ISO 8601・ミリ秒まで**で返す：`"2026-12-20T05:00:00.123Z"`（画面に出すための形。一覧の目印の中の日時だけはマイクロ秒まで持つ。2.6）
+- 画面は日本時間にして出す（[features.md](features.md) 2.3）。画面から送る日時（イベントの開始など）も ISO 8601（`+09:00` 付きでも `Z` でもよい。Rails が UTC にして保存する）
+
+### 2.4 成功のときの返事
+
+| 操作 | メソッド | 状態コード | 返事 |
+|---|---|---|---|
+| 読む | GET | 200 | もの、または一覧（2.6） |
+| 作る | POST | **201** | 作ったもの |
+| 変える | PATCH | 200 | 変えたあとのもの |
+| 消す | DELETE | **204** | なし |
+| 付ける・外す（いいね・フォロー・リポスト） | **PUT で付け、DELETE で外す** | 200 | 新しい状態と数（例：`{ liked: true, likeCount: 5 }`） |
+
+- 「付ける・外す」は、**何回呼んでも同じ結果**にする（もう付いていれば PUT は何もしないで 200、付いていなければ DELETE は何もしないで 200）。ボタンを2回押した・通信をやり直した、で数がずれないようにするため
+- 変えるときは PATCH（送った項目だけ変える）
+
+### 2.5 エラーのときの返事
+
+**形**（SNS アプリと同じ形）
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "入力内容を確認してください",
+  "errors": [
+    { "field": "content", "message": "本文は280文字以内で入力してください" }
+  ]
+}
+```
+
+- `code`：画面が分かれ道に使う名前（英大文字と `_`）
+- `message`：画面にそのまま出せる日本語。文言は各機能定義書の「エラーのとき」のとおり
+- `errors`：入力の項目ごとの誤り。`field` は**画面と同じ camelCase の名前**。項目の誤りでなければ空の並び `[]`
+- エラーの詳細（SQL・例外の名前・スタックトレース）・パスワード・トークン・メールアドレスは返事にもログにも出さない（CLAUDE.md）
+
+**状態コードの使い分け**
+
+| 状態コード | `code` | いつ |
+|---|---|---|
+| 400 | `BAD_REQUEST` | URL の値・問い合わせの形がおかしい（読めない `cursor`、知らない `tab` など） |
+| 401 | `UNAUTHENTICATED` | ログインしていない・アクセストークンの期限切れ（4.3） |
+| 403 | `CSRF_TOKEN_INVALID` | CSRF のトークンがない・合わない・送り元（Origin）が違う（4.2）。**403 はこれだけに使う** |
+| 404 | `POST_NOT_FOUND`・`USER_NOT_FOUND`・`BOOK_NOT_FOUND`・`GROUP_NOT_FOUND`・`COMMENT_NOT_FOUND`・`DRAFT_NOT_FOUND`・`NOT_FOUND`（URL がない） | ないもの・**見てはいけないもの**（N-25）・**他人のものの編集と削除**（N-24）。どれも同じ 404 にして、あるかどうかを分からせない |
+| 409 | 機能ごとの名前（例：`EVENT_CLOSED`・`CAPACITY_BELOW_PARTICIPANTS`・`DRAFT_LIMIT_REACHED`） | 入力の形は正しいが、**今の状態のせいで**できない（締め切りのあと・定員を参加者の数より減らす・下書きが20件ある など）。名前と文言は #19 で各機能定義書に書く |
+| 422 | `VALIDATION_ERROR` | 入力の形が決まりに合わない（文字数・必須・形式）。`errors` に項目を入れる |
+| 429 | `TOO_MANY_LOGIN_ATTEMPTS` | ログインの失敗が15分に10回を超えた（N-23）。文言は「しばらくしてから再度お試しください」 |
+| 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 8章） |
+| 500 | `INTERNAL_ERROR` | 思っていなかった失敗。画面は `message` を使わず、その操作の文言（「保存に失敗しました。時間をおいて再度お試しください」など。各機能定義書の「エラーのとき」）を出す。返事が届かないとき（通信の失敗）は「通信に失敗しました。時間をおいて再度お試しください」（[screen-design.md](screen-design.md)） |
+
+- **入力の誤りは 422**（Rails の決まり `:unprocessable_content` に合わせる）。SNS アプリ（Spring Boot）は 400 だったので、ここが前と違う
+- 409 と 422 の分け方：**同じ入力を送り直したら通ることがあるか**で分ける。文字数の誤りは何度送ってもだめなので 422、締め切りは状態のせいなので 409
+- Rails の例外は `ApplicationController` の `rescue_from` で、この形にそろえる（`ActiveRecord::RecordNotFound` → 404、`ActionController::ParameterMissing` → 400、自分で作るエラーのクラス → 409 など）
+
+### 2.6 一覧と、続きの読み込み
+
+**1つの形にそろえる**（SNS アプリでは、タイムラインは `before`／`after`、ユーザー検索は `offset` と、ばらばらだった）。
+
+```json
+{ "items": [ … ], "nextCursor": "eyJ0IjoiMjAyNi0xMi0yMFQwNTowMDowMC4xMjNaIiwiayI6MCwiaSI6MTIzfQ" }
+```
+
+| 決まり | 内容 |
+|---|---|
+| 件数 | **20件ずつ**（N-13）。画面からは変えられない |
+| 続き | 続きを読むときは `?cursor={nextCursor}` を付けて同じ URL を呼ぶ。`nextCursor` が `null` なら終わり |
+| 目印（カーソル） | サーバーが作る**中身を見せない文字列**（JSON を Base64url にしたもの）。画面は中身を読まない・作らない。読めない目印は 400 |
+| 目印の日時 | **マイクロ秒（6けた）まで**入れる（`iso8601(6)`）。DB は `datetime(6)` なので、画面に出すミリ秒（2.3）で切ると、同じミリ秒の中でマイクロ秒が大きい行が次のページで抜ける |
+| 新しい順の一覧 | 目印は「日時＋id」。**タイムラインは「日時・種類（投稿かリポストか）・id」**（5.4。9章 #6 で抜け・重なりがないことを確かめた） |
+| 並び順が複雑な一覧 | ユーザー検索（完全一致 → 前方一致 → 部分一致）・NDL の本の検索は、目印の中に「何件目から」を持つ |
+| 目印をいじられたら | 目印に署名はしない。いじっても、見てよいものの中で読む場所が変わるだけ（見せる相手は SQL で毎回絞るため。5.3） |
+
+### 2.7 60秒ごとに聞く API
+
+画面が60秒ごとに呼ぶ軽い API（ブラウザのタブが隠れている間は呼ばない。[timeline.md](features/timeline.md) 3.2・[notification.md](features/notification.md) 4.1）。
+
+| URL | 返事 |
+|---|---|
+| GET `/api/timeline/new_count?tab={all\|following\|groups}&since={一覧の一番上の目印（2.6 の形。日時はマイクロ秒まで）}` | `{ count }`（自分の投稿は数えない。100 まで数えて止める。画面は 100 なら「100件以上」） |
+| GET `/api/notifications/unread_count` | `{ count }`（画面は 100 以上なら「99+」） |
+
+### 2.8 画像・動画を送る
+
+[post.md](features/post.md) 3.2・[article.md](features/article.md) 3.3 の流れのとおり。
+
+| もの | 送り方 | 置き場 |
+|---|---|---|
+| 投稿・記事・下書きの画像、アイコン、**本の表紙**（7.4） | 選んだときに、画面 → Rails（multipart）。Rails が中身を確かめ（Marcel）、縮小して WebP にし、S3 の一時置き場 `tmp/{利用者 ID}/…` に置く。返事は `{ key, url }` | 投稿や記録を保存するときに、一時置き場のキーを送る。サーバーは「自分の一時置き場のキーか」を確かめてから正式な場所へ移す |
+| 動画 | Rails が署名付き URL（期限15分）を作り、画面から S3 の一時置き場へ直接 PUT。そのあと Rails が ffprobe で長さ・形式を確かめる | 同上 |
+
+- 見るための URL は、Rails が作る**期限付きの URL（1時間）**。DB にはキーだけを持つ（[database-design.md](database-design.md) 8章）
+
+---
+
+## 3. 共通の JSON の形
+
+いくつもの API が返す形を、ここで1回だけ決める。各機能定義書の API の章は、この名前を指す。**ここにない項目は返さない**（DB の行をそのまま返さない。CLAUDE.md）。`?` の付いた項目は「場合によって `null`」、**（出さない）** は「見てはいけない人への返事にはキーごと入れない」。
+
+### 3.1 人
+
+**UserSummary**（投稿した人・通知の人など、小さく出すとき）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id` | number | |
+| `username` | string | `@` なし |
+| `displayName` | string | |
+| `iconUrl` | string? | アイコンの期限付き URL。未設定なら `null`（画面が初期のアイコンを出す） |
+
+**UserListItem**（フォローのボタンを出す場所：ユーザー検索・フォロー一覧・いいねした人・参加者・メンバー・投稿の詳細の投稿者・コメントの人）＝ UserSummary に次を足す
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `isMe` | boolean | 自分か（自分にはフォローのボタンを出さない） |
+| `following` | boolean | 自分がこの人をフォローしているか |
+| `followedBy` | boolean | この人が自分をフォローしているか（「フォローされています」「フォローバック」。FL-02） |
+
+**UserProfile**（プロフィール S-05）＝ UserListItem に次を足す
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `bio` | string? | 自己紹介 |
+| `joinedAt` | string | 登録した日時（「2026年12月から利用しています」） |
+| `followingCount`・`followerCount` | number | |
+| `readCount` | number | 読了した冊数（**公開の記録だけ**で数える。本人が見ても同じ。[database-design.md](database-design.md) 5.3） |
+| `draftCount` | number? | 記事の下書きの数。**本人にだけ**入る（ほかの人には `null`） |
+
+**Me**（GET `/api/auth/me`。ログインしている自分）＝ UserSummary に `email` を足す。メールアドレスを返すのはここだけ
+
+### 3.2 本・本棚
+
+**Book**
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id` | number | |
+| `title` | string | |
+| `authors` | string? | 「、」でつないだ著者 |
+| `publisher` | string? | |
+| `publishedYear` | number? | |
+| `isbn13` | string? | |
+| `source` | string | `ndl`（NDL サーチから取り込んだ）・`manual`（手で入れた）（7.3） |
+
+- **表紙の画像は持たない**（7.4。画面は題名入りの色カードを出す）
+
+**BookCandidate**（NDL サーチの検索の結果。まだ取り込んでいない本）：`ndlId`・`isbn13?`・`title`・`authors?`・`publisher?`・`publishedYear?`・`bookId?`（もう取り込み済みなら、その本の id）
+
+**BookDetail**（本のページ S-09）＝ Book に次を足す：`ratingAverage?`（公開の記録の星の平均。小数1けた。0人なら `null`）・`ratingCount`・`statusCounts`（`{ read, reading, wantToRead }`。公開の記録だけ）・`myEntry?`（自分の BookshelfEntry。なければ `null`）
+
+**BookshelfEntry**（本棚の記録）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id` | number | |
+| `book` | Book | |
+| `status` | string | `want_to_read`・`reading`・`read`（値は DB と同じ snake_case の文字。キーだけ camelCase にする） |
+| `rating` | number? | 1〜5。読了のときだけ |
+| `review` | string? | 感想 |
+| `isPublic` | boolean | |
+| `coverUrl` | string? | **自分でアップロードした表紙**の期限付き URL（7.4）。なければ `null` |
+| `finishedAt` | string? | |
+| `createdAt`・`updatedAt` | string | |
+
+- 「自分だけ」の記録は本人にしか返さない（[database-design.md](database-design.md) 5.3）。本人以外への一覧には、そもそも入らない
+
+**Review**（本のページの「感想」タブ）：`user`（UserSummary）・`rating?`・`review`・`updatedAt`
+
+### 3.3 投稿
+
+**Post**（タイムライン・プロフィール・本のページ・ハッシュタグ・グループのページで1件を出す形）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id` | number | |
+| `type` | string | `normal`・`event`・`article` |
+| `content` | string? | 本文（記事は `null`） |
+| `author` | UserSummary | |
+| `group` | `{ id, name, joinPolicy }`? | グループの中の投稿なら入る（「👥 グループ名」） |
+| `book` | Book? | 付けた本・課題本 |
+| `media` | Media[] | 画像・動画（なければ `[]`） |
+| `event` | EventSummary? | イベント投稿のとき |
+| `article` | ArticleCard? | 記事のとき |
+| `createdAt` | string | 投稿した日時（記事は公開した日時）。並び順 |
+| `editedAt` | string? | 編集した日時（「編集済み」） |
+| `likeCount`・`commentCount`・`repostCount` | number | 見てよいものの中で数える |
+| `liked`・`reposted` | boolean | 自分がしたか |
+| `canRepost` | boolean | リポストできるか（承認制のグループの投稿は `false`。ボタンを薄く出す） |
+| `mine` | boolean | 自分の投稿か（「…」の編集・削除） |
+| `canDelete` | boolean | 消せるか（自分の投稿、または自分が管理するグループの投稿） |
+
+- 本文の `#言葉` は、画面がサーバーと同じ決まり（[hashtag.md](features/hashtag.md) 3章）でリンクにする。ハッシュタグの一覧は返さない
+
+**PostDetail**（投稿の詳細 S-04）＝ Post の `author` を **UserListItem** にし、次を足す：記事なら `article` を **ArticleDetail** に、イベントなら `event` を **EventDetail** にする
+
+**TimelineItem**（タイムライン・プロフィールの「投稿」タブの1件）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `kind` | string | `post`・`repost` |
+| `repostedBy` | UserSummary? | リポストなら、リポストした人 |
+| `repostedAt` | string? | リポストした日時（並び順） |
+| `post` | Post | 元の投稿 |
+
+**Media**：`{ type, key, url }`（`type` は `image`・`video`。`url` は期限付き URL）
+
+### 3.4 イベント
+
+**EventSummary**（カード）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `title` | string | |
+| `startsAt`・`endsAt`・`deadlineAt` | string | |
+| `locationType` | string | `venue`・`online` |
+| `venue` | string? | 会場 |
+| `onlineUrl` | string | **（出さない）** 開催者と参加者への返事にだけ入る（N-25。[database-design.md](database-design.md) 5.3）。一覧・検索・通知・本のページ・リポストの返事には、相手がだれでも入れない |
+| `capacity` | number | 定員（開催者は数えない） |
+| `participantCount`・`waitingCount` | number | |
+| `status` | string | `open`（募集中）・`full`（満席）・`closed`（締め切り）・`ongoing`（開催中）・`ended`（終了）・`canceled`（中止）。**サーバーが、返すときの時刻で決める**（[event.md](features/event.md) 3.1 の順） |
+| `myRole` | string? | `host`（開催者）・`participating`（参加予定）・`waiting`（キャンセル待ち）。申し込んでいなければ `null` |
+| `myWaitingNumber` | number? | キャンセル待ちの何番目か |
+
+**EventDetail**（投稿の詳細）＝ EventSummary に、`onlineUrl`（開催者・参加者だけ）と `participantsPreview`（参加者のアイコン用。UserSummary を5人まで）を足す
+
+### 3.5 記事
+
+**ArticleCard**：`title`・`headerImageUrl?`・`excerpt`（書き出し100文字）・`readingMinutes`（読む時間の目安）
+
+**ArticleDetail** ＝ ArticleCard に `blocks` を足す。形は [database-design.md](database-design.md) 3.10 と同じで、画像のブロックだけ `imageKey` に加えて `imageUrl`（期限付き URL）を入れる
+
+**ArticleDraft**：`id`・`title`・`headerImage?`（`{ key, url }`）・`blocks`・`group?`（`{ id, name }`）・`book?`（Book）・`createdAt`・`updatedAt`
+
+### 3.6 コメント・グループ・通知・ハッシュタグ
+
+**Comment**：`id`・`postId`・`parentCommentId?`・`rootCommentId?`・`content`・`author`（UserListItem）・`createdAt`・`likeCount`・`liked`・`replyCount`（一番上のコメントだけ。返信は `0`）・`mine`・`canDelete`
+
+**Group**
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id`・`name` | | |
+| `description` | string? | |
+| `joinPolicy` | string | `open`・`approval` |
+| `memberCount` | number | |
+| `owner` | UserSummary | 管理者 |
+| `myStatus` | string? | `owner`・`member`・`pending`（承認待ち）。どれでもなければ `null` |
+| `createdAt` | string | |
+
+- 承認制のグループでも、ここに書いた項目は誰にでも返す（[features.md](features.md) 2.1）
+
+**GroupMember**：`user`（UserListItem）・`joinedAt`・`isOwner`
+
+**Notification**
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `id` | number | |
+| `type` | string | [database-design.md](database-design.md) 3.20 の17種類 |
+| `actor` | UserSummary? | した人（見るときの名前とアイコン。人のしたことでなければ `null`） |
+| `subjectText` | string? | イベントの題名・グループ名（作ったときのもの） |
+| `excerpt` | string? | コメント・返信の先頭 |
+| `postId`・`commentId`・`groupId` | number? | 押したときの行き先 |
+| `isArticle` | boolean | もとの投稿が記事か（文言の「投稿」を「記事」にする。[notification.md](features/notification.md) 3.3） |
+| `read` | boolean | |
+| `createdAt` | string | |
+
+- 文言は**画面が `type` から作る**（文言の表は [notification.md](features/notification.md) 3.1 の1か所だけ。名前は見るときのもの）
+
+**Hashtag**：`name`（そろえた形。`#` なし）・`lastUsedAt`
+
+---
+
+## 4. ログインと安全のしくみ
+
+### 4.1 ApplicationController（試して確かめた形）
+
+**Rails の `protect_from_forgery store: :cookie` は、API だけの形ではそのままでは何もしない**ことが分かった（9章 #2）。理由は2つ。
+
+1. Rails は「**セッションが無効なら CSRF の確かめを省く**」（`protect_against_forgery?` が `session.enabled?` を見る）。API だけの形にはセッションがないので、トークンなしの POST が通ってしまう
+2. 本物のトークンを Cookie に保存する処理（`commit_csrf_token`）は、**セッションの仕組みからしか呼ばれない**。呼ばれないと毎回トークンが作り直され、正しいトークンでも断られる
+
+そこで、Rails の仕組み（トークンの作り方・見た目を毎回変える仕組み・送り元の確かめ）はそのまま使い、足りない2か所を `ApplicationController` で補う。セッション（Rails がログイン状態を覚える仕組み）は JWT と役目が重なるので入れない。
+
+```ruby
+class ApplicationController < ActionController::API
+  include ActionController::Cookies
+  include ActionController::RequestForgeryProtection
+
+  protect_from_forgery with: :exception, store: :cookie   # 本物のトークンは暗号化した HttpOnly の Cookie「csrf_token」
+  self.forgery_protection_origin_check = true             # 送り元（Origin）も確かめる。モジュールを足すと false に戻るのでここで有効に
+  self.allow_forgery_protection =                         # モジュールを足すと true に戻るので、環境の設定（test.rb は false）を効かせる
+    Rails.configuration.action_controller.allow_forgery_protection != false
+  before_action :underscore_params_keys                   # camelCase → snake_case（2.2）
+  after_action :write_csrf_cookies
+
+  rescue_from ActionController::InvalidAuthenticityToken do
+    write_csrf_cookies                                    # 断るときも新しいトークンを渡す（画面は1回だけやり直せる）
+    render json: { code: "CSRF_TOKEN_INVALID", message: "画面を再読み込みしてから、もう一度お試しください", errors: [] },
+           status: :forbidden
+  end
+
+  private
+
+  # Rails は「セッションが無効なら確かめを省く」。セッションがなくても必ず確かめる
+  def protect_against_forgery?
+    allow_forgery_protection
+  end
+
+  def underscore_params_keys
+    self.params = params.deep_transform_keys { |key| key.to_s.underscore }
+  end
+
+  def write_csrf_cookies
+    cookies["XSRF-TOKEN"] = { value: form_authenticity_token, same_site: :lax, secure: request.ssl? } # 画面が読める
+    commit_csrf_token(request) # 本物のトークンを Cookie に保存（ふつうはセッションの仕組みが呼ぶ）
+  end
+end
+```
+
+- `config/application.rb` に `config.middleware.use ActionDispatch::Cookies` を足す（API だけの形には Cookie の仕組みがない。[tech-stack.md](tech-stack.md) 4.1）
+- `config/initializers/alba.rb` に `Alba.inflector = :active_support`・`Alba.backend = :active_support`（2.2）
+
+### 4.2 CSRF の決まり（[authentication.md](features/authentication.md) 7.2・[tech-stack.md](tech-stack.md) 4.2 の細かいところ）
+
+| 項目 | 決まり |
+|---|---|
+| 本物のトークン | Rails が作り、暗号化した Cookie `csrf_token`（HttpOnly・SameSite=Lax・本番は Secure）に置く |
+| 画面が読む Cookie | **`XSRF-TOKEN`**（HttpOnly にしない・SameSite=Lax・本番は Secure）。中身は本物のトークンを毎回違う見た目にしたもの（盗み見への対策。前の見た目のものも使える） |
+| 画面が送るヘッダー | **`X-CSRF-Token`**（Rails が見る名前） |
+| axios の設定 | `xsrfCookieName: 'XSRF-TOKEN'`（axios の初期値のまま）・**`xsrfHeaderName: 'X-CSRF-Token'`**（axios の初期値は `X-XSRF-TOKEN` なので変える）。同じオリジンなので、axios が POST・PUT・PATCH・DELETE に自動で付ける |
+| 渡す時期 | すべての返事の `after_action` で新しい値にする。ただし **401 で止まった返事には付かない**（`before_action` で止まると `after_action` が動かない。9章 #2）。そこで、**ログインの要らない GET `/api/auth/csrf`（204）**を作り、画面は**起動したとき**に1回呼ぶ（新規登録・ログインの最初の POST のため） |
+| 断られたとき | 403 `CSRF_TOKEN_INVALID` の返事にも新しい `XSRF-TOKEN` が付く。axios は**1回だけ**そのまま送り直す。2回目も 403 なら、画面に `message` を出す |
+| 取り替える時期 | **ログイン・新規登録・ログアウト**のときに `reset_csrf_token(request)` で取り替える（ログインの前に盗まれたトークンを使えなくする）。前のトークンは 403 になる |
+| 送り元の確かめ | `Origin` ヘッダーがあれば、`https://{Host}` と同じでなければ 403。**本番は `assume_ssl` が要る**（HTTP として扱うと `http://` と比べて 403 になる。9章 #2）。**開発の Vite の proxy は `changeOrigin: false`** にする（`true` だと Host が Rails の住所に変わり、`http://localhost:5175` の Origin と合わずに 403。9章 #2）。本番は CloudFront が利用者の Host を ALB へ渡すこと（オリジンリクエストポリシー `Managed-AllViewerAndCloudFrontHeaders-2022-06`）が前提で、**デプロイのときに実際の POST で確かめる** |
+| GET・HEAD | 確かめない（GET でものを変える API を作らない） |
+| テスト | `config/environments/test.rb` は初期のまま `allow_forgery_protection = false`（ふつうの request spec ではトークンを付けない）。CSRF の spec だけ `ApplicationController.allow_forgery_protection = true` にして確かめる（9章 #2 の16の例） |
+
+### 4.3 ログインの状態（[authentication.md](features/authentication.md) 7章の細かいところ）
+
+| 項目 | 決まり |
+|---|---|
+| Cookie の名前 | アクセストークン **`access_token`**（Path `/api`）・リフレッシュトークン **`refresh_token`**（Path **`/api/auth`**。ログイン関係の API にだけ送る）。どちらも HttpOnly・SameSite=Lax・本番は Secure |
+| 認証の API | POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/csrf`。細かい形は #19 で [authentication.md](features/authentication.md) に書く |
+| 401 のとき | 画面は POST `/api/auth/refresh` を**1回だけ**呼んで、元の API をやり直す。同時にいくつも 401 になっても、refresh は**1本にまとめる**（待っている要求は、その結果を使う）。refresh も 401 なら、ログイン画面へ移して「ログインの有効期限が切れました。もう一度ログインしてください」 |
+| ログインの失敗の回数（N-23） | `Rails.cache.increment("login_failures:#{接続元の IP}", 1, expires_in: 15.minutes)` で**失敗だけ**を数える。10回を超えたら、正しいパスワードでも 429 `TOO_MANY_LOGIN_ATTEMPTS`（[tech-stack.md](tech-stack.md) 4.3）。接続元の IP は 4.4 の `ClientIp` |
+
+### 4.4 接続元の IP（[infrastructure.md](infrastructure.md) 5章の持ち越し）
+
+**決定：自分の小さな部品 `ClientIp` で、`CloudFront-Viewer-Address` を読む**（Rails の「信頼する中継」の設定は使わない）。
+
+- Rails の初期の `request.remote_ip` は、`X-Forwarded-For` を右から見て「信頼する中継でない最初の住所」を使う。CloudFront → ALB を通ると、それは **CloudFront の拠点の住所**になり、全員が同じ IP に見える（9章 #1 で確かめた）。CloudFront の拠点の住所は数が多く、変わるので、信頼する中継の設定に並べるのは向かない
+- `CloudFront-Viewer-Address` は CloudFront が付けるヘッダーで、ALB は自分の CloudFront からしか受けない（秘密のヘッダー `X-Origin-Verify`。[infrastructure.md](infrastructure.md) 6章）ので、利用者は偽れない
+- 読むのは**本番だけ**（環境変数 **`TRUST_CLOUDFRONT=1`**。Fargate のタスクの環境変数に足す）。開発・テストは `request.remote_ip`
+
+```ruby
+# app/lib/client_ip.rb
+require "ipaddr"
+
+module ClientIp
+  HEADER = "HTTP_CLOUDFRONT_VIEWER_ADDRESS".freeze
+
+  def self.from(request, trust_cloudfront: Rails.configuration.x.trust_cloudfront_viewer_address)
+    if trust_cloudfront
+      ip = parse(request.get_header(HEADER))
+      return ip if ip
+    end
+    request.remote_ip
+  end
+
+  # IPv4 は "203.0.113.7:51234"、IPv6 は "2001:db8::1:51234"（角かっこなし。念のため "[…]:port" も読む）
+  def self.parse(raw)
+    return nil if raw.blank?
+
+    value = raw.strip
+    host = value.start_with?("[") ? value[/\A\[([^\]]+)\]/, 1] : value.rpartition(":").first
+    return nil if host.blank?
+
+    IPAddr.new(host).to_s
+  rescue IPAddr::InvalidAddressError
+    nil
+  end
+end
+# config/application.rb： config.x.trust_cloudfront_viewer_address = ENV["TRUST_CLOUDFRONT"] == "1"
+```
+
+### 4.5 セキュリティのヘッダー（[infrastructure.md](infrastructure.md) 5章の持ち越し）
+
+**決定：画面（S3 から配るもの）には CloudFront のレスポンスヘッダーポリシー、API（`/api/*`）には Rails が付ける。同じヘッダーを2か所で付けない。**
+
+| ヘッダー | 画面（CloudFront の既定の振り分け＝S3） | API（`/api/*` の振り分け＝ALB → Rails） |
+|---|---|---|
+| `Strict-Transport-Security` | CloudFront：`max-age=63072000; includeSubDomains` | Rails の `force_ssl`（同じ値。[infrastructure.md](infrastructure.md) 4章） |
+| `X-Content-Type-Options: nosniff` | CloudFront | Rails の初期のヘッダー |
+| `X-Frame-Options` | CloudFront：`DENY` | Rails の初期のヘッダー（`SAMEORIGIN`） |
+| `Referrer-Policy` | CloudFront：`strict-origin-when-cross-origin` | Rails の初期のヘッダー（同じ値） |
+| `Content-Security-Policy` | CloudFront（下の案） | 付けない（JSON しか返さない） |
+| `Permissions-Policy` | CloudFront：`camera=(), microphone=(), geolocation=()` | 付けない |
+
+- CloudFront のレスポンスヘッダーポリシーは、**既定の振り分け（S3）にだけ**付け、`/api/*` の振り分けには付けない
+- CSP の案：`default-src 'self'; img-src 'self' data: blob: https://{画像用バケット}.s3.ap-southeast-2.amazonaws.com; media-src 'self' blob: https://{同じ}; connect-src 'self' https://{同じ}; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`。画像・動画は署名付き URL で S3 から直接読むので、そのバケットを許す。**Vuetify が `<style>` を足すかなど、細かい値はデプロイのときにブラウザのエラーを見て確かめて決める**（ここでは確かめていない）
+
+---
+
+## 5. サーバーのクラス（難しい所だけ。ユーザーの決定）
+
+テストが大事な所だけ、クラスの名前と役目を先に決める。ほかのクラス（ふつうのモデル・コントローラー・Alba のクラス）は実装のときの計画で決める。
+
+### 5.1 一覧
+
+| クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
+|---|---|---|---|---|
+| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・定員と締め切りの変更・中止（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥） | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」） | グループの削除の API・退会 | 中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
+| `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
+| `GroupMembershipService` | `app/services/` | グループの退会・メンバーを外す・参加方法を承認制に変える（7.2 の下の2行） | グループの API | 申し込みの取り消しと繰り上げ・リポストが消える・#13 の通知 |
+| `CommentTreeDeleter` | `app/services/` | コメントと下の返信を id の大きい順に消す（7.3） | コメントの削除・上の3つ | 16段以上の返信 |
+| `Post.visible_to(user)`（scope） | `app/models/post.rb` | 見せる相手の絞り込み（5.3） | **投稿を読むすべての所**（一覧・詳細・数・検索・通知の行き先・リポスト） | 承認制のグループの投稿が、メンバーでない人の一覧・詳細・ハッシュタグ・本のページ・数に出ない |
+| `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4） | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
+| `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で） | いいね・コメント・イベントなどのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`） |
+| `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
+| `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
+| `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
+| `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5） | 削除のサービス | 失敗したらやり直し、3回だめならログに残す |
+
+### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
+
+9章 #5 で、10人が同時に定員3人のイベントへ申し込む試験をした。**ロックなし**と、**ロックの前にふつうの読み取りをしてしまう形**は、どちらも10人とも参加になった（定員を超えた）。下の形だけが、参加3人・キャンセル待ち1〜7番を5回とも守った。
+
+```ruby
+class EventParticipationService
+  # 申し込み（event.md 4.3）
+  def self.apply(event_id:, user:)
+    ApplicationRecord.transaction do
+      event = Event.lock.find(event_id)                 # ① イベントの行を SELECT … FOR UPDATE（同じイベントはここで1人ずつ）
+      parts = event.event_participations.lock           # ② 人数・先頭・自分の行は「いつも」ロック付きで読む
+      # ③ 見てよいか・中止・締め切り・開催者・申し込み済みを確かめる（だめなら例外 → 404 か 409）
+      status = parts.where(status: "participating").count < event.capacity ? "participating" : "waiting"
+      participation = parts.create!(user: user, status: status)
+      NotificationCreator.event_applied(event: event, actor: user, waiting: status == "waiting")
+      participation
+    end
+  end
+
+  # 繰り上げ（event.md 4.5）。必ず、イベントの行をロックしたトランザクションの中から呼ぶ
+  def self.promote!(event)
+    return if event.canceled_at                         # 中止したイベントは繰り上げない（中止のあとは取り消しもできないが、念のため）
+    return if event.deadline_at <= Time.current         # 締め切りのあとは繰り上げない（要件 6.1 #3）
+    parts = event.event_participations.lock
+    free = event.capacity - parts.where(status: "participating").count
+    return if free <= 0
+    parts.where(status: "waiting").order(:created_at, :id).limit(free).each do |p|
+      p.update!(status: "participating")
+      NotificationCreator.event_promoted(participation: p)
+    end
+  end
+end
+```
+
+- **決まり（9章 #5 の落とし穴）**：MySQL の初期の分離レベル（REPEATABLE READ）では、トランザクションの中の**最初のふつうの読み取り**で「見える世界（写し）」が決まる。ロックの前にふつうの読み取りがあると、ロックのあとにふつうに数えても古い人数になる。だから、**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**
+- いくつものイベントを触るとき（退会・グループの削除・グループの退会）：`Event.where(id: ids).order(:id).lock.to_a` で、**先に id の小さい順にまとめてロック**する（デッドロックを防ぐ。[database-design.md](database-design.md) 6.1 の5）
+
+### 5.3 見せる相手（[database-design.md](database-design.md) 5章の書き方）
+
+```ruby
+class Post < ApplicationRecord
+  scope :visible_to, ->(user) {
+    left_joins(:group).where(<<~SQL.squish, uid: user.id)
+      posts.group_id IS NULL
+      OR `groups`.join_policy = 'open'
+      OR posts.user_id = :uid
+      OR EXISTS (SELECT 1 FROM group_memberships gm
+                 WHERE gm.group_id = posts.group_id AND gm.user_id = :uid AND gm.status = 'member')
+    SQL
+  }
+end
+```
+
+- 値は必ず `:uid` のように**名前で渡す**（N-26。文字のはめ込みで SQL を作らない）
+- 詳細・コメント・いいね・申し込みなど、**1件を触る API はすべて `Post.visible_to(current_user).find(id)` で探す**。見てはいけなければ `RecordNotFound` → 404（2.5）
+- 本棚は `BookshelfEntry.visible_to(user)`（`is_public = TRUE OR user_id = :uid`）。オンラインの URL は Alba のクラスの中で、開催者・参加者のときだけキーを足す（3.4）
+
+### 5.4 タイムラインの SQL（[database-design.md](database-design.md) 5.2 の持ち越し）
+
+投稿とリポストを、それぞれ「新しい順に20件」取ってから `UNION ALL` で混ぜ、もう一度並べて20件にする。目印は「日時・種類（投稿0・リポスト1）・id」で、並び順は**日時↓ → 種類↓ → id↓**（同じ日時の投稿とリポストがあっても、順番が1つに決まる）。
+
+```sql
+-- 「すべて」タブ。:at, :kind, :id は前のページの最後の目印（最初のページは目印の条件を外す）
+SELECT kind, id, at FROM (
+  (SELECT 0 AS kind, p.id AS id, p.created_at AS at
+     FROM posts p
+    WHERE p.group_id IS NULL
+      AND (p.created_at < :at OR (p.created_at = :at AND (0 < :kind OR (0 = :kind AND p.id < :id))))
+    ORDER BY p.created_at DESC, p.id DESC LIMIT 20)
+  UNION ALL
+  (SELECT 1 AS kind, r.id AS id, r.created_at AS at
+     FROM reposts r
+     JOIN posts p ON p.id = r.post_id
+     LEFT JOIN `groups` g ON g.id = p.group_id
+    WHERE (p.group_id IS NULL OR g.join_policy = 'open' OR p.user_id = :me
+           OR EXISTS (SELECT 1 FROM group_memberships gm
+                      WHERE gm.group_id = p.group_id AND gm.user_id = :me AND gm.status = 'member'))
+      AND (r.created_at < :at OR (r.created_at = :at AND (1 < :kind OR (1 = :kind AND r.id < :id))))
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 20)
+) t
+ORDER BY at DESC, kind DESC, id DESC
+LIMIT 20
+```
+
+- **「フォロー中」タブは `follows` から始める**：`FROM (SELECT following_id AS uid FROM follows WHERE follower_id = :me UNION ALL SELECT :me) f JOIN posts p ON p.user_id = f.uid`（リポストも同じく `JOIN reposts r ON r.user_id = f.uid`）。こうすると、フォローした人ごとに索引 `(user_id, created_at, id)` を使う（9章 #6）。`p.user_id IN (サブクエリ)` の形は、公開の投稿を全部たどってしまった
+- Rails では `TimelineQuery` の中で `Post.find_by_sql([sql, { at:, kind:, id:, me: }])` のように**名前で値を渡す**。取った id から、投稿・リポストをまとめて読み（`includes`）、1件ずつ SQL を送らない（N+1 を避ける）
+- 「グループ」タブはリポストを出さないので、`posts` だけを `group_id IN (自分が member のグループ)` で読む
+- 実装のときに、EXPLAIN（SQL の実行計画）で索引が使われていることをテストで確かめる。件数が少ないと MySQL は全件を読む計画を選ぶことがある（9章 #6：リポスト3,000件では全件、32,000件では索引を使った）
+
+### 5.5 消すときと S3 のファイル（[database-design.md](database-design.md) 7章の持ち越し）
+
+- 7.2 の順番は、5.1 の削除のサービスにそのまま書く。消す前に S3 のキーを集めておき、**DB の確定のあと**に `S3ObjectsDeleteJob` を予約する（Rails の `ActiveRecord.after_all_transactions_commit { … }` の中で `perform_later`）
+- `S3ObjectsDeleteJob`：S3 の `DeleteObjects`（1回に1,000個まで）で消す。失敗したら Solid Queue が**間をあけて3回まで**やり直す（`retry_on … attempts: 3`）。それでもだめなら、消せなかったキーをログ（CloudWatch Logs）に残して終わる。DB は戻さない（[database-design.md](database-design.md) 7.4）
+- 残ったファイルの片付けは、ログを見て手で消す（このアプリの大きさでは、自動の片付けの仕組みは作らない）。一時置き場 `tmp/` は S3 のライフサイクルの決まりで1日で消える（[infrastructure.md](infrastructure.md) 3章）
+
+---
+
+## 6. 決まった時刻の仕事（[tech-stack.md](tech-stack.md) 5章・[notification.md](features/notification.md) 4.4 の持ち越し）
+
+| 仕事 | クラス | いつ | 消すもの |
+|---|---|---|---|
+| 古い通知を消す（NT-05） | `DeleteOldNotificationsJob` | **毎日 3:00（日本時間）** | `created_at` が90日より前の通知 |
+| 期限の切れたリフレッシュトークンを消す | `DeleteExpiredRefreshTokensJob` | **毎日 3:10（日本時間）** | `expires_at` が今より前の行（取り消した行も、期限までは残す。使い回しの検知に使うため。[authentication.md](features/authentication.md) 7.1） |
+
+```yaml
+# config/recurring.yml（本番だけ。開発・テストは Solid Queue を動かさない）
+production:
+  delete_old_notifications:
+    class: DeleteOldNotificationsJob
+    schedule: "0 3 * * * Asia/Tokyo"
+  delete_expired_refresh_tokens:
+    class: DeleteExpiredRefreshTokensJob
+    schedule: "10 3 * * * Asia/Tokyo"
+```
+
+- 一度に全部消さず、**1,000件ずつ**消す（`in_batches(of: 1000).delete_all`）。DB を長くロックしないため
+- 仕事の中身は RSpec で直接確かめる。`recurring.yml` の時刻の書き方が正しく読めるか（タイムゾーン付きの書き方）は、環境構築のときにテストで確かめる（ここでは確かめていない）
+- 通知の一覧も、念のため90日より古いものは出さない（消すのが遅れても見えないように）
+
+---
+
+## 7. 本の API（[book.md](features/book.md) の持ち越しと、表紙の変更）
+
+### 7.1 何が変わったか（2026-12-20。調べて分かり、ユーザーが決めた）
+
+基本設計では「本の情報は NDL サーチ、表紙は openBD の画像の URL」だった。詳細設計で調べたところ、**openBD の表紙はほぼ使えない**と分かった。
+
+| 調べたこと | 結果 |
+|---|---|
+| openBD の書誌 API で7冊（「こころ」「吾輩は猫である」などの有名な本を含む） | 6冊は書誌があったが、**表紙の URL（`summary.cover`）は全部空**。表紙の URL は 404 |
+| openBD のお知らせ | 2023年に元のデータの配信が止まり、国立国会図書館のデータに切り替え。「書影の収録範囲は大幅に低下」と告知されていた |
+| NDL サーチの書影の URL | 403 で断られた |
+| Open Library の表紙 | 7冊とも 404（日本の本はほぼない） |
+| Google Books | API の鍵が要り、規約で長い保存・キャッシュが制限される（以前に外した理由と同じ） |
+| 版元ドットコムの書影 | 7冊中6冊が取れたが、本のページに「書影利用可否不明」と出ており、利用条件のページは読めなかった |
+
+**ユーザーの決定**
+1. **表紙は「題名入りの色カード」が基本**。外部の表紙は使わない（openBD をやめる）
+2. **表紙は、必要なら利用者が自分の本棚の記録にアップロードできる**（7.4）
+3. **本の情報は「NDL サーチ＋手入力」の両方**（7.3）
+
+### 7.2 NDL サーチ（`NdlSearchClient`）
+
+**決定：OpenSearch を使う**（SRU は続けて呼ぶと 429 で断られ、試せなかった。OpenSearch は実際に呼んで、使える項目を確かめた）。
+
+| 項目 | 決まり |
+|---|---|
+| URL | `https://ndlsearch.ndl.go.jp/api/opensearch` |
+| ISBN で探す | 検索の言葉が ISBN の形（ハイフンありなしの10けた・13けた）なら、13けたにして `isbn={ISBN}`（確かめた：1件ちょうど返る） |
+| 言葉で探す | `title=` と `creator=`（著者）は確かめた。`any=`（どこかに含む）は**論文・記事まで混ざる**（「TypeScript」で 7,982件。関係のない論文も出た）。**本だけに絞る指定（`dpid=iss-ndl-opac`・`mediatype` など）は、429 で断られて確かめきれなかったので、実装の前に1回だけ確かめる**。確かめるまでの案：`title=` で探し、返事の `category` が「図書」のものだけを出す |
+| 件数・続き | `cnt=20`・`idx={何件目から。1から数える}`（確かめた）。総件数は `openSearch:totalResults`。続きの目印（2.6）に `idx` を入れる |
+| 取る項目 | 題名 `dc:title`・著者 `dc:creator`（いくつも出る）・出版社 `dc:publisher`・出版年 `dc:date`・ISBN `dc:identifier[@xsi:type="dcndl:ISBN"]`（ハイフンありもなしもある → 数字だけにする）・NDL の ID `dc:identifier[@xsi:type="dcndl:NDLBibID"]`（なければ `guid` の URL の最後の部分） |
+| 待つ時間 | つなぐまで3秒・答えまで**5秒**で打ち切る（[book.md](features/book.md) 3.2） |
+| 呼ぶ回数を減らす | **同じ検索（そろえた言葉＋`idx`）の答えは Rails のキャッシュに1時間置く**。NDL は短い間隔で続けて呼ぶと 429 で断る（試験の間に何度も断られた）。`User-Agent` は `Hontomo/1.0` |
+| 失敗 | 待ち時間切れ・429・5xx・XML が読めない → 503 `BOOK_SEARCH_UNAVAILABLE`。取り込み済みの本・本棚・本のページは自分の DB から出すので使える（N-18） |
+| テスト | WebMock で本当には呼ばない。答えの XML は、確かめたときの形を短くしたものを `spec/fixtures/ndl/` に置く |
+| 出典の表示 | 「出典：国立国会図書館書誌データ（NDL サーチ）」（[book.md](features/book.md) 3.2）。「書影：openBD」は**なくす** |
+
+- 継続して使うときは、NDL の利用申請フォームから連絡するよう求められている（申請は非営利なら不要）。公開（デプロイ）の前に連絡するかを決める（[book.md](features/book.md) 3.3。変わらず）
+
+### 7.3 手入力の本（新しく足す）
+
+| 項目 | 決まり |
+|---|---|
+| どこから | 本を選ぶ（M-07）・検索（S-08 の本のタブ）の結果の下に「見つからないときは手で入れる」。NDL が止まっているとき（503）も出す |
+| 入れるもの | 題名（必須。1〜500文字）・著者（500文字まで）・出版社（255文字まで）・出版年（1000〜来年）・ISBN（10けたか13けた。**チェックディジットで確かめる**） |
+| ISBN が同じ本があるとき | 新しく作らず、**ある本を使う**（ISBN が同じ本は1冊。要件 6.1 #15）。返事は 200 でその本 |
+| ISBN がないとき | 同じ題名の本が**重なってもよい**（見分けようがないため。要件 6.1 #15 の例外） |
+| 直す・消す | **誰も直せない・消せない**（全員で共有する本なので。NDL から取り込んだ本と同じ） |
+| DB | `books.source = 'manual'`・`ndl_id` は NULL（[database-design.md](database-design.md) 3.4 も直した） |
+| API | POST `/api/books`（201 で Book。ISBN が同じ本があれば 200 でその本） |
+
+### 7.4 表紙のアップロード（新しく足す）
+
+| 項目 | 決まり |
+|---|---|
+| どこに付けるか | **自分の本棚の記録**（`bookshelf_entries`）に1枚。本そのものには付けない（全員で共有する本なので、誰の画像を出すかで迷わない） |
+| どこに出すか | **その記録が出る所だけ**：プロフィールの「本棚」タブ（S-05）・本棚の記録のモーダル（M-04）。タイムラインの本のカード・本のページ（S-09）・課題本・本を選ぶ（M-07）は、**いつも色カード** |
+| なぜそこだけか | 投稿のカードなどにも出すと、「自分だけ」の記録の表紙が、ほかの人に見える道ができる（N-25） |
+| 見られる人 | 記録が見られる人と同じ（公開なら全員、自分だけなら本人） |
+| 画像 | JPEG・PNG・WebP、5MB まで。中身を確かめ（Marcel）、長い辺を600px にして WebP にする。S3 のキーは `covers/{ランダムな文字列}.webp` |
+| 送り方 | POST `/api/media/covers`（multipart）→ 一時置き場のキー。PATCH `/api/bookshelf/{本ID}` の `coverKey` で付ける・差し替える、`null` で外す（2.8） |
+| 消えるとき | 本棚から外す・表紙を外す・差し替える・退会で、S3 のファイルも消す（5.5） |
+| DB | `bookshelf_entries.cover_image_key`（varchar(255)・NULL 可）を足す（[database-design.md](database-design.md) 3.5 も直した） |
+
+---
+
+## 8. テストと CI
+
+### 8.1 サーバーのテスト（RSpec）
+
+| 種類 | 書くもの |
+|---|---|
+| request spec（`spec/requests/`） | **API ごとに1つ以上**。成功・入力の誤り（422）・ログインなし（401）・他人のもの／見てはいけないもの（404）・状態のせいでできない（409）。rspec-openapi の仕様書のもとにもなる |
+| model・service の spec | 5.1 の「必ず書くテスト」 |
+| 同時の申し込みの spec | 9章 #5 の形：`self.use_transactional_tests = false`（スレッドごとに別の DB 接続を使うので、テストを1つのトランザクションで包まない）・`Queue` で全員そろえてから始める・`ActiveRecord::Base.connection_pool.with_connection`・終わったら `delete_all` で片付ける。DB の接続の数（`RAILS_MAX_THREADS`）をスレッドの数より多くする |
+| CSRF の spec | 4.2 のとおり、この spec だけ守りを有効にする |
+| 外部の API | WebMock（NDL サーチ） |
+| N+1 | Prosopite（一覧の request spec で、1件ずつ SQL が走ったら失敗にする） |
+
+- Ruby 4.0 では `benchmark` が標準の部品から外れた（`require "benchmark"` が失敗する。9章 #6）。時間を測るテストを書くなら Gemfile に足すか、`Process.clock_gettime` を使う
+
+### 8.2 API の仕様書（rspec-openapi。[tech-stack.md](tech-stack.md) 21 の持ち越し）
+
+| 項目 | 決まり |
+|---|---|
+| 作り方 | `OPENAPI=1 bundle exec rspec spec/requests` で `backend/doc/openapi.yaml` を作る（rspec-openapi 0.37.1 は **OpenAPI 3.2.0** の形で書き出す） |
+| Git | `backend/doc/openapi.yaml` は **Git に入れる**（PR で API の変化が差分で見える） |
+| CI | CI で作り直し、差分があれば失敗にする（仕様書の作り直し忘れを防ぐ） |
+| 開発中の見方 | `compose.yaml` に **Swagger UI のコンテナ**（`swaggerapi/swagger-ui:v5.36.0`）を足し、`127.0.0.1:9092` で開く（9章 #4 で、OpenAPI 3.2.0 の仕様書を表示できると確かめた） |
+| 本番 | 出さない（Swagger UI は開発のコンテナだけ。Rails には仕様書を配る URL を作らない） |
+
+### 8.3 CI と E2E（[tech-stack.md](tech-stack.md) 7章の持ち越し）
+
+- CI は環境構築の最初に作る（N-43。変わらず）：Rails（RuboCop・Brakeman・RSpec＋MySQL のサービス）・Vue（型チェック・lint・Vitest・ビルド）・仕様書の差分（8.2）
+- **E2E（Playwright）を CI に入れるのは、認証の画面（A-01〜A-04）ができたとき**。それ以降は PR ごとに流す。CI では MySQL・Rails・Vite を立ててから流す
+
+---
+
+## 9. 試して確かめたこと（2026-12-20）
+
+コンテナ `ruby:4.0.10`（Rails 8.1.4.1・rspec-rails 8.1.0・factory_bot_rails 6.5.1・Alba 4.0.3・rspec-openapi 0.37.1）と `mysql:8.4.13`（照合順序 `utf8mb4_0900_bin`）を、使い捨ての網の中で動かして確かめた。PC には何も入れていない。試験のコードはスクラッチパッドの `detail/`（消えてもよい。大事なものはこの文書に写した）。
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 1 | 接続元の IP（4.4） | Rails の初期の `remote_ip` は、利用者 → CloudFront → ALB の形のヘッダーで **CloudFront の拠点の住所**（130.176.1.1）になった。`ClientIp` は `CloudFront-Viewer-Address` から本当の利用者の住所を取り、利用者が付けた偽の `X-Forwarded-For` は使わなかった。IPv4・IPv6（角かっこなし・あり）・おかしな値も確かめた（4 examples, 0 failures） |
+| 2 | CSRF（4.1・4.2） | `protect_from_forgery store: :cookie` を足しただけでは、**トークンなしの POST が 200 で通った**（Rails はセッションが無効だと確かめを省く）。`protect_against_forgery?` の上書きと `commit_csrf_token` を足すと、トークンなし・別のブラウザで盗んだトークン・ログインやログアウトで取り替えた前のトークン・ほかのサイトの Origin は 403、正しいトークン（見た目が毎回変わっても）は 200。401 で止まった返事にはトークンが付かないこと、`GET /api/auth/csrf` と 403 の返事で新しいトークンが届き、やり直しで通ること、Vite の proxy の `changeOrigin: false` なら通り `true` なら 403 になることも確かめた（16 examples, 0 failures）。送り元の確かめは、モジュールを足すと初期で無効（false）だった |
+| 3 | JSON のキーの形（2.2） | camelCase で送り、Rails の中で snake_case で受け、camelCase で返せた。受け取り口（パーサー）で変えると rspec-openapi の仕様書が snake_case になったので、`before_action` で変える形にした。Alba は `backend = :active_support` にしないと日時が `"2026-12-20 05:00:00 UTC"` になり、設定すると `"2026-12-20T05:00:00.123Z"` になった |
+| 4 | rspec-openapi（8.2） | request spec から `doc/openapi.yaml`（`openapi: 3.2.0`）ができた。Swagger UI のコンテナ（`127.0.0.1:9092`）で、OAS 3.2 として表示できた（SNS アプリの e2e の Playwright で画面を見た） |
+| 5 | 同時の申し込み（5.2） | 10人が同時に定員3人へ申し込む spec。**ロックなし：10人とも参加（赤）**。**ロックの前にふつうの読み取りをする形：10人とも参加（赤）**。**[database-design.md](database-design.md) 6章のとおり：参加3人・キャンセル待ち1〜7番（緑）を5回続けて** |
+| 6 | タイムラインの SQL（5.4） | 投稿10,000件・リポスト32,000件（同じ日時の行をわざと多くした）を、目印で20件ずつ全部読み、まとめて読んだものと**完全に一致**（「すべて」31,600件を1,580ページ・抜けも重なりもなし）。1ページは最大17ms（N-12 の1秒より十分速い）。「フォロー中」は `follows` から始める形で最大3ms。リポストが3,000件のときは、MySQL がリポストの索引を使わず全件を読む計画を選んだ（32,000件では索引を使った）。**試していないこと**：日時は秒ぴったりの値で、目印も DB の値をそのまま次のページへ渡した（文字列にして戻す形・マイクロ秒の違いは試していない → 2.6 の決まりと 5.1 のテストで守る） |
+
+---
+
+## 10. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+
+**API の共通の決まり（2章）**
+1. URL は `/api/` ＋英語の複数形。ユーザーはユーザー名で、ほかは id で指す。問い合わせの名前は1語の小文字
+2. JSON のキーは camelCase。変えるのは Alba（返すとき）と `before_action`（受けるとき）の2か所だけ
+3. 日時は UTC の ISO 8601・ミリ秒まで
+4. 作る 201・消す 204・変えるは PATCH。いいね・フォロー・リポストは PUT で付け DELETE で外し、何回呼んでも同じ結果（200 で新しい状態と数）
+5. エラーの形は `{ code, message, errors[{ field, message }] }`。**入力の誤りは 422**（SNS アプリは 400）、状態のせいでできないことは 409、403 は CSRF だけ、他人のもの・見てはいけないものは 404
+6. 一覧は `{ items, nextCursor }` の1つの形・20件ずつ・目印は中身を見せない文字列
+7. 60秒ごとに聞く API は `new_count`・`unread_count` の2つ
+8. 期限付き URL の時間：見るための URL は1時間、動画を送るための URL は15分
+9. 新しく作った文言：403 の「画面を再読み込みしてから、もう一度お試しください」。500 と通信の失敗は、画面が機能定義書の文言（「保存に失敗しました。時間をおいて再度お試しください」など）を出す。本の手入力と表紙の文言は #24・#25 に書いた
+10. 一覧の目印の日時はマイクロ秒まで持つ（画面に出す日時はミリ秒）
+
+**共通の JSON の形（3章）**
+11. 人・本・投稿・イベント・記事・コメント・グループ・通知の形を3章のとおりにする（`onlineUrl` は見てよい人にだけキーごと入れる。イベントの `status` はサーバーが返すときの時刻で決める。通知の文言は画面が `type` から作る）
+
+**ログインと安全（4章）**
+12. CSRF は Rails の仕組みを使い、足りない2か所（`protect_against_forgery?` の上書き・`commit_csrf_token`）を `ApplicationController` で補う。セッションは入れない
+13. 画面が読む Cookie は `XSRF-TOKEN`、ヘッダーは `X-CSRF-Token`（axios の `xsrfHeaderName` を変える）。起動時に GET `/api/auth/csrf` を1回呼ぶ。403 のときも新しいトークンを渡し、画面は1回だけやり直す。ログイン・新規登録・ログアウトで取り替える
+14. 送り元（Origin）の確かめを有効にする。開発の Vite の proxy は `changeOrigin: false`。本番で Host が渡ることはデプロイのときに確かめる
+15. JWT の Cookie の名前は `access_token`（Path `/api`）・`refresh_token`（Path `/api/auth`）。401 のときの refresh は1本にまとめる
+16. 接続元の IP は自分の部品 `ClientIp` で `CloudFront-Viewer-Address` を読む。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする
+17. セキュリティのヘッダーは、画面は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails。CSP の細かい値はデプロイのときに確かめる
+
+**サーバーのクラス（5章）**
+18. 5.1 の13のクラスの名前・置き場所・役目・必ず書くテスト
+19. 定員：人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける（9章 #5 の落とし穴）
+20. タイムラインは5.4の SQL（目印は日時・種類・id）。「フォロー中」は `follows` から始める。索引が使われることを実装のときに EXPLAIN で確かめる
+21. S3 のファイルは DB の確定のあとに `S3ObjectsDeleteJob` で消し、3回だめならログに残して手で片付ける
+
+**決まった時刻の仕事（6章）**
+22. 古い通知は毎日 3:00、期限切れのリフレッシュトークンは毎日 3:10（日本時間）に、1,000件ずつ消す
+
+**本（7章。ユーザーの決定にもとづく細かいところ）**
+23. NDL サーチは OpenSearch。同じ検索は1時間キャッシュする。本だけに絞る指定は実装の前に1回だけ確かめる
+24. 手入力の本：題名は必須（1〜500文字）・著者500文字・出版社255文字・出版年1000〜来年。ISBN はチェックディジットで確かめ、同じ ISBN の本があればそれを使う。ISBN のない本は重なってもよい。誰も直せない・消せない。手入力の欄は新しいモーダルを作らず、S-08 の「本」タブと M-07 の中で開く。画面の言葉：「見つからないときは手で入れる」「入れる」。エラーの文言：「題名を入力してください」「題名は500文字以内で入力してください」「ISBN を正しく入力してください」「出版年を正しく入力してください」（[book.md](features/book.md) 4.3・5.8・6章、画面設計 T-119〜T-121）
+25. 表紙のアップロード：自分の本棚の記録に1枚（JPEG・PNG・WebP、5MB まで）。出すのはプロフィールの「本棚」タブと M-04 だけで、ほかはいつも色カード。長い辺600px の WebP。画面の言葉：「表紙を付ける」「表紙を変える」「表紙を外す」。エラーの文言はアイコンと同じ「JPEG・PNG・WebP の画像を選んでください」「画像は5MBまでです」（[book.md](features/book.md) 4.4・5.8・6章、画面設計 T-122・T-123）
+
+**テストと CI（8章）**
+26. API ごとに request spec を書く。`backend/doc/openapi.yaml` は Git に入れ、CI で作り直して差分があれば失敗にする
+27. 仕様書は開発の Swagger UI のコンテナ（v5.36.0・`127.0.0.1:9092`）で見る。本番には出さない
+28. E2E を CI に入れるのは、認証の画面（A-01〜A-04）ができたとき
+
+## 11. 改訂履歴
+
+| 版 | 日付 | 内容 |
+|---|---|---|
+| 0.1 | 2026-12-20 | たたき台を作成。コンテナで6つを試して確かめた（9章）。調べた結果、openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めた（7章）（#17） |
+| 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。10章の28項目はすべて案のとおり。見直しで、一覧の目印の日時をマイクロ秒まで持つ決まり（2.6）・繰り上げの中止の確かめ（5.2）を足した（#17） |
