@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-05 プロフィール（本棚）｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html" aria-current="page"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <span class="avatar sm a1 bar-avatar" aria-label="メニューを開く">山</span>
+      <h1>山田 太郎</h1>
+    </header>
+
+    <section class="section">
+      <div class="row-between">
+        <span class="avatar lg a1">山</span>
+        <button class="btn quiet" type="button">プロフィールを編集</button>
+      </div>
+      <h2 style="margin:10px 0 0;font-size:20px">山田 太郎</h2>
+      <p class="muted" style="margin:0">@taro</p>
+      <p style="margin:8px 0;white-space:pre-wrap">SF とミステリーが好き。月に5冊が目標。
+週末はカフェで読んでいます。</p>
+      <p class="muted small" style="margin:0 0 6px">📅 2026年12月から利用しています</p>
+      <div class="stats"><a href="#"><b>12</b> フォロー</a><a href="#"><b>34</b> フォロワー</a><a href="#">読了 <b>25</b>冊</a></div>
+    </section>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="false">投稿</button>
+      <button class="tab" role="tab" aria-selected="false">記事</button>
+      <button class="tab" role="tab" aria-selected="true">本棚</button>
+    </div>
+    <div class="chips">
+      <button class="chip" aria-pressed="true" type="button">すべて</button>
+      <button class="chip" aria-pressed="false" type="button">読みたい</button>
+      <button class="chip" aria-pressed="false" type="button">読書中</button>
+      <button class="chip" aria-pressed="false" type="button">読了</button>
+    </div>
+
+    <div class="shelf-item">
+      <span class="cover md">星を継ぐもの</span>
+      <div style="flex:1;min-width:0">
+        <div class="row-between"><span class="t">星を継ぐもの</span><span class="state">読了</span></div>
+        <div class="muted small">J・P・ホーガン</div>
+        <div class="stars" aria-label="星4つ">★★★★☆</div>
+        <p class="clamp3">後半の展開に驚いた。月で見つかった遺体の謎が、少しずつ解けていく流れがとても気持ちいい。科学者たちの議論の場面は、何度読み返しても新しい発見がある。続編も読みたい。</p>
+      </div>
+    </div>
+    <div class="shelf-item">
+      <span class="cover md c3">夜のピクニック</span>
+      <div style="flex:1;min-width:0">
+        <div class="row-between"><span class="t">夜のピクニック</span><span class="state">読書中 🔒</span></div>
+        <div class="muted small">恩田 陸</div>
+        <p class="muted small" style="margin:4px 0 0">🔒 自分だけ（本人にだけ表示）</p>
+      </div>
+    </div>
+    <div class="shelf-item">
+      <span class="cover md c2">火車</span>
+      <div style="flex:1;min-width:0">
+        <div class="row-between"><span class="t">火車</span><span class="state">読みたい</span></div>
+        <div class="muted small">宮部 みゆき</div>
+      </div>
+    </div>
+
+    <p class="note">自分の本を押すと本棚の記録（M-04）、他の人の本を押すと本のページ（S-09）を開きます。「記事」タブでは、タブの上に「下書き（3件）」を出します。</p>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="メニュー">
+  <a href="timeline.html">⌂</a>
+  <a href="#">🔍</a>
+  <a href="group.html">👥</a>
+  <a href="#">🔔<span class="badge">3</span></a>
+</nav>
+<a class="fab" href="#" aria-label="投稿する">＋</a>
+</body>
+</html>

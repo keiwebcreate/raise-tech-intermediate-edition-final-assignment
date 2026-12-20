@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-04 投稿の詳細（イベント）｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <header class="bar">
+      <a class="back" href="timeline.html" aria-label="戻る">←</a>
+      <h1>投稿</h1>
+    </header>
+
+    <article class="section">
+      <p class="post-context" style="margin-left:0">👥 <a href="group.html">SF 読書会</a></p>
+      <div class="row-between">
+        <div class="row">
+          <span class="avatar a3">鈴</span>
+          <div><a class="name" href="#" style="color:var(--ink);font-weight:700">鈴木 一郎</a><div class="muted small">@suzu</div></div>
+        </div>
+        <button class="btn" type="button">フォローする</button>
+      </div>
+      <p class="post-text" style="margin-top:10px">今月は『星を継ぐもの』を読みます。初めての方も歓迎です！ 読み終わっていなくても大丈夫。<a href="#">#オンライン読書会</a></p>
+
+      <div class="event">
+        <p class="title">1月の読書会</p>
+        <dl>
+          <dt>日時</dt><dd>2027年1月10日（日）14:00〜16:00</dd>
+          <dt>場所</dt><dd>オンライン</dd>
+          <dt>URL</dt><dd><a href="#" target="_blank" rel="noopener">https://meet.example.com/abc-defg-hij</a><span class="muted small">（参加者だけに表示）</span></dd>
+          <dt>締め切り</dt><dd>2027年1月9日（土）23:55</dd>
+          <dt>課題本</dt><dd><a class="book-chip" href="book.html" style="margin:2px 0"><span class="cover">星を継ぐもの</span><span><span class="t">星を継ぐもの</span><small>J・P・ホーガン</small></span></a></dd>
+        </dl>
+        <div class="row" style="align-items:center;margin-top:6px;flex-wrap:wrap">
+          <span class="status" style="margin:0">残り3席（参加 3/6人）</span>
+          <a class="facepile" href="#" aria-label="参加者を見る">
+            <span class="avatar xs a3">鈴</span><span class="avatar xs a1">山</span><span class="avatar xs a2">田</span><span class="avatar xs a5">伊</span>
+          </a>
+        </div>
+        <div class="row" style="align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px">
+          <span class="role" style="margin:0">参加予定</span>
+          <button class="btn danger-ghost" type="button">参加を取り消す</button>
+        </div>
+      </div>
+
+      <p class="muted small" style="margin:10px 0 0">2026年12月20日 14:05 · 編集済み</p>
+      <div class="post-actions"><span>💬 2</span><span>🔁 1</span><span>♡ 5</span></div>
+    </article>
+
+    <div class="comment-box">
+      <span class="avatar sm a1">山</span>
+      <textarea rows="2" aria-label="コメント">コメントを入力</textarea>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+        <span class="muted small">残り280</span>
+        <button class="btn" type="button">コメントする</button>
+      </div>
+    </div>
+
+    <article class="post">
+      <div class="post-row">
+        <span class="avatar sm a2">佐</span>
+        <div class="post-body">
+          <div class="post-head"><a class="name" href="#">佐藤 花子</a><span class="sub">@hanako · 10分前</span><button class="btn ghost" type="button" style="margin-left:auto;padding:3px 12px;font-size:13px">フォローバック</button></div>
+          <p class="post-text">参加します！ 途中まで読みました。</p>
+          <div class="post-actions" style="margin-top:2px"><span>↩ 返信 1</span><span>♡ 3</span></div>
+          <p class="small" style="margin:6px 0 0"><a href="#">▼ 返信を表示（1件）</a></p>
+        </div>
+      </div>
+    </article>
+
+    <p class="note">ボタンは見る人と状態で変わります（screen-design.md 4.2 の表）。この見本は「参加者」が見たときの形です。</p>
+  </main>
+</div>
+
+<nav class="bottom-nav" aria-label="メニュー">
+  <a href="timeline.html">⌂</a>
+  <a href="#">🔍</a>
+  <a href="group.html">👥</a>
+  <a href="#">🔔<span class="badge">3</span></a>
+</nav>
+</body>
+</html>

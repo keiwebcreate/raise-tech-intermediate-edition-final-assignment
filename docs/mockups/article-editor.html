@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S-17 記事を書く｜ほんとも モックアップ</title>
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body class="is-editor">
+<div class="app">
+  <nav class="side" aria-label="メニュー">
+    <div class="logo">ほんとも</div>
+    <a class="nav-item" href="timeline.html"><span class="nav-icon">⌂</span><span class="label">ホーム</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔍</span><span class="label">検索</span></a>
+    <a class="nav-item" href="group.html"><span class="nav-icon">👥</span><span class="label">グループ</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">🔔</span><span class="label">通知</span><span class="badge">3</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📅</span><span class="label">イベント</span></a>
+    <a class="nav-item" href="profile.html"><span class="nav-icon">👤</span><span class="label">プロフィール</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">📝</span><span class="label">記事の下書き</span></a>
+    <a class="nav-item" href="#"><span class="nav-icon">⚙</span><span class="label">設定</span></a>
+    <button class="btn-post" type="button">投稿する</button>
+    <a class="btn-sub" href="article-editor.html" style="text-align:center">記事を書く</a>
+    <div class="me"><span class="avatar sm a1">山</span><span class="label">山田 太郎<small>@taro</small></span></div>
+  </nav>
+
+  <main class="main">
+    <div class="editor-bar">
+      <a class="back" href="timeline.html" aria-label="閉じる" style="font-size:20px;color:var(--ink)">×</a>
+      <strong class="wide-only">記事を書く</strong>
+      <a class="small wide-only" href="#">下書きの一覧</a>
+      <span class="grow"></span>
+      <span class="saved">12:30 に保存</span>
+      <button class="btn quiet wide-only" type="button">プレビュー</button>
+      <button class="btn ghost" type="button">下書き保存</button>
+      <button class="btn" type="button">公開する</button>
+      <button class="narrow-only" type="button" aria-label="プレビュー・下書きの一覧">…</button>
+    </div>
+    <div class="editor-meta">
+      <span>出す場所 <span class="select">自分のタイムライン ▾</span></span>
+      <span>本 <a class="book-chip" href="#" style="display:inline-flex;margin:0;padding:2px 8px"><span class="cover" style="width:20px;font-size:0">夜</span><span class="t" style="font-size:13px">夜のピクニック</span></a> <button class="tool" type="button" aria-label="本を外す">×</button></span>
+    </div>
+
+    <div class="hero-pick">＋ 見出し画像を選ぶ</div>
+    <textarea class="title-input" rows="2" aria-label="題名">『夜のピクニック』を読んで考えた3つのこと</textarea>
+    <div class="title-count">22/100</div>
+
+    <div class="blocks">
+      <div class="block">
+        <span class="label">見出し</span>
+        <div class="content"><h2>読んだきっかけ</h2></div>
+        <div class="ctl"><button type="button" aria-label="上へ">↑</button><button type="button" aria-label="下へ">↓</button><button type="button" aria-label="消す">×</button></div>
+      </div>
+      <div class="block">
+        <span class="label">段落</span>
+        <div class="content"><p>高校生のときに一度読んだ本を、十年ぶりに読み返した。友だちに勧められて、読書会の課題本にもなったので。</p></div>
+        <div class="ctl"><button type="button" aria-label="上へ">↑</button><button type="button" aria-label="下へ">↓</button><button type="button" aria-label="消す">×</button></div>
+      </div>
+      <div class="insert"><button type="button" aria-label="ここにブロックを足す">＋</button></div>
+      <div class="block">
+        <span class="label">引用</span>
+        <div class="content"><blockquote>みんなで、夜歩く。ただそれだけのことがどうしてこんなに特別なんだろう。</blockquote></div>
+        <div class="ctl"><button type="button" aria-label="上へ">↑</button><button type="button" aria-label="下へ">↓</button><button type="button" aria-label="消す">×</button></div>
+      </div>
+      <div class="block">
+        <span class="label">箇条書き</span>
+        <div class="content"><ul><li>歩きながらだから話せること</li><li>夜という時間の力</li><li>終わりがあるから大切になること</li></ul></div>
+        <div class="ctl"><button type="button" aria-label="上へ">↑</button><button type="button" aria-label="下へ">↓</button><button type="button" aria-label="消す">×</button></div>
+      </div>
+      <div class="block">
+        <span class="label">画像</span>
+        <div class="content"><div class="img" role="img" aria-label="画像"></div><div class="caption">説明：読書会で使ったメモ</div></div>
+        <div class="ctl"><button type="button" aria-label="上へ">↑</button><button type="button" aria-label="下へ">↓</button><button type="button" aria-label="消す">×</button></div>
+      </div>
+    </div>
+
+    <div class="add-blocks">
+      <button class="btn quiet" type="button">＋ 見出し</button>
+      <button class="btn quiet" type="button">＋ 段落</button>
+      <button class="btn quiet" type="button">＋ 引用</button>
+      <button class="btn quiet" type="button">＋ 箇条書き</button>
+      <button class="btn quiet" type="button">＋ 画像</button>
+    </div>
+
+    <p class="note">公開した記事の編集では「下書き保存」「下書きの一覧」を出さず、「公開する」の代わりに「保存する」を出します。スマホでは、メニューを出さずに全画面にし、「プレビュー」「下書きの一覧」は帯の「…」にまとめます。ブロックの ↑ ↓ × は、スマホではブロックを押したときだけ出します（見本では常に出しています）。</p>
+
+    <div class="editor-foot">本文 1,234 / 10,000</div>
+  </main>
+</div>
+</body>
+</html>
