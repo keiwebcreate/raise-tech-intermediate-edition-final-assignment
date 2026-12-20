@@ -1,0 +1,14 @@
+# Claude Code の設定・引き継ぎメモ（Git に入れない。ユーザーの指示）
+.claude/
+
+# 秘密の情報（環境変数のファイル）
+.env
+.env.*
+!.env.example
+
+# claude-security の結果
+CLAUDE-SECURITY-*/
+
+# OS が作るファイル
+.DS_Store
+Thumbs.db
