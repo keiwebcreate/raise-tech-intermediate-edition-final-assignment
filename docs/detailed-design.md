@@ -88,11 +88,11 @@
 | 状態コード | `code` | いつ |
 |---|---|---|
 | 400 | `BAD_REQUEST` | URL の値・問い合わせの形がおかしい（読めない `cursor`、知らない `tab` など） |
-| 401 | `UNAUTHENTICATED` | ログインしていない・アクセストークンの期限切れ（4.3） |
+| 401 | `UNAUTHENTICATED`・`INVALID_CREDENTIALS` | ログインしていない・アクセストークンの期限切れ（4.3）。ログインのメールアドレスかパスワードが違うときは `INVALID_CREDENTIALS`（画面はこの 401 では refresh しない。4.3） |
 | 403 | `CSRF_TOKEN_INVALID` | CSRF のトークンがない・合わない・送り元（Origin）が違う（4.2）。**403 はこれだけに使う** |
-| 404 | `POST_NOT_FOUND`・`USER_NOT_FOUND`・`BOOK_NOT_FOUND`・`GROUP_NOT_FOUND`・`COMMENT_NOT_FOUND`・`DRAFT_NOT_FOUND`・`NOT_FOUND`（URL がない） | ないもの・**見てはいけないもの**（N-25）・**他人のものの編集と削除**（N-24）。どれも同じ 404 にして、あるかどうかを分からせない |
-| 409 | 機能ごとの名前（例：`EVENT_CLOSED`・`CAPACITY_BELOW_PARTICIPANTS`・`DRAFT_LIMIT_REACHED`） | 入力の形は正しいが、**今の状態のせいで**できない（締め切りのあと・定員を参加者の数より減らす・下書きが20件ある など）。名前と文言は #19 で各機能定義書に書く |
-| 422 | `VALIDATION_ERROR` | 入力の形が決まりに合わない（文字数・必須・形式）。`errors` に項目を入れる |
+| 404 | `POST_NOT_FOUND`・`USER_NOT_FOUND`・`BOOK_NOT_FOUND`・`BOOKSHELF_ENTRY_NOT_FOUND`・`GROUP_NOT_FOUND`・`COMMENT_NOT_FOUND`・`DRAFT_NOT_FOUND`・`NOT_FOUND`（URL がない）など（すべての名前と文言は 11.4） | ないもの・**見てはいけないもの**（N-25）・**他人のものの編集と削除**（N-24）。どれも同じ 404 にして、あるかどうかを分からせない |
+| 409 | 機能ごとの名前（例：`EVENT_CLOSED`・`CAPACITY_BELOW_PARTICIPANTS`・`DRAFT_LIMIT_REACHED`） | 入力の形は正しいが、**今の状態のせいで**できない（締め切りのあと・定員を参加者の数より減らす・下書きが20件ある など）。名前と文言は各機能定義書の API の章に書き、11.4 にまとめた |
+| 422 | `VALIDATION_ERROR` など | 入力の形が決まりに合わない（文字数・必須・形式）。`errors` に項目を入れる。項目に結び付かない入力の誤り（自分をフォローする など）は、それぞれの名前（`CANNOT_FOLLOW_SELF` など。11.4）にし、`errors` は `[]` |
 | 429 | `TOO_MANY_LOGIN_ATTEMPTS` | ログインの失敗が15分に10回を超えた（N-23）。文言は「しばらくしてから再度お試しください」 |
 | 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 8章） |
 | 500 | `INTERNAL_ERROR` | 思っていなかった失敗。画面は `message` を使わず、その操作の文言（「保存に失敗しました。時間をおいて再度お試しください」など。各機能定義書の「エラーのとき」）を出す。返事が届かないとき（通信の失敗）は「通信に失敗しました。時間をおいて再度お試しください」（[screen-design.md](screen-design.md)） |
@@ -118,6 +118,17 @@
 | 新しい順の一覧 | 目印は「日時＋id」。**タイムラインは「日時・種類（投稿かリポストか）・id」**（5.4。9章 #6 で抜け・重なりがないことを確かめた） |
 | 並び順が複雑な一覧 | ユーザー検索（完全一致 → 前方一致 → 部分一致）・NDL の本の検索は、目印の中に「何件目から」を持つ |
 | 目印をいじられたら | 目印に署名はしない。いじっても、見てよいものの中で読む場所が変わるだけ（見せる相手は SQL で毎回絞るため。5.3） |
+| 2つの区切りがある一覧（版1.1） | 本のページとグループのページの「イベント」タブ（これから〈開始が近い順〉→ 終わった・中止〈開始の新しい順〉）・グループの「参加中」（メンバー〈参加した新しい順〉→ 承認待ち）は、目印の中に**どちらの区切りか**（`section`）も持つ。1つ目の区切りを読み終えたら、同じページの残りを2つ目の区切りの最初から埋める |
+
+**例外（版1.1。#19 で各機能の API を決めたときに分かったもの）**
+
+| 一覧 | 件数・続き | 理由 |
+|---|---|---|
+| コメント・返信 | **50件ずつ**。古い順なので、目印は「日時＋id」で**それより後**を読む | [comment.md](features/comment.md) 4.2（SNS アプリと同じ）。N-13 の20件はタイムラインの要件 |
+| 参加中のグループ（投稿の「出す場所」。GET `/api/groups/postable`） | **ページ分けなしで全部**（`{ items }`。`nextCursor` を付けない） | M-01 の選ぶ欄に全部出すため。参加中のグループは多くならない |
+| 記事の下書き（S-18） | ページ分けなしで全部（20件まで） | 1人20件までなので（[article.md](features/article.md) 4.2） |
+| ハッシュタグを探す（S-08） | 20件まで。続きはない | [hashtag.md](features/hashtag.md) 4.3 |
+| イベントの参加者（M-05） | ページ分けなし（定員は100人まで） | [event.md](features/event.md) 4.9 |
 
 ### 2.7 60秒ごとに聞く API
 
@@ -163,12 +174,12 @@
 | `isMe` | boolean | 自分か（自分にはフォローのボタンを出さない） |
 | `following` | boolean | 自分がこの人をフォローしているか |
 | `followedBy` | boolean | この人が自分をフォローしているか（「フォローされています」「フォローバック」。FL-02） |
+| `bio` | string? | 自己紹介（一覧では画面が1行に切って出す。版1.1 で足した：いいねした人・フォローの一覧・ユーザー検索・承認待ちで出すため） |
 
-**UserProfile**（プロフィール S-05）＝ UserListItem に次を足す
+**UserProfile**（プロフィール S-05・メニューの自分の数 M-08）＝ UserListItem に次を足す
 
 | 項目 | 型 | 内容 |
 |---|---|---|
-| `bio` | string? | 自己紹介 |
 | `joinedAt` | string | 登録した日時（「2026年12月から利用しています」） |
 | `followingCount`・`followerCount` | number | |
 | `readCount` | number | 読了した冊数（**公開の記録だけ**で数える。本人が見ても同じ。[database-design.md](database-design.md) 5.3） |
@@ -192,7 +203,9 @@
 
 - **表紙の画像は持たない**（7.4。画面は題名入りの色カードを出す）
 
-**BookCandidate**（NDL サーチの検索の結果。まだ取り込んでいない本）：`ndlId`・`isbn13?`・`title`・`authors?`・`publisher?`・`publishedYear?`・`bookId?`（もう取り込み済みなら、その本の id）
+**BookCandidate**（NDL サーチの検索の結果。まだ取り込んでいない本）：`ndlId`・`isbn13?`・`title`・`authors?`・`publisher?`・`publishedYear?`・`bookId?`（もう取り込み済みなら、その本の id）・`myStatus?`（取り込み済みで自分の本棚にあれば、その状態。版1.1）
+
+- 本の検索の返事は `{ items: BookCandidate[], nextCursor }`。手入力の本は NDL にないので、検索の結果には出ない（本のページ・本棚から開く）
 
 **BookDetail**（本のページ S-09）＝ Book に次を足す：`ratingAverage?`（公開の記録の星の平均。小数1けた。0人なら `null`）・`ratingCount`・`statusCounts`（`{ read, reading, wantToRead }`。公開の記録だけ）・`myEntry?`（自分の BookshelfEntry。なければ `null`）
 
@@ -281,7 +294,7 @@
 
 ### 3.6 コメント・グループ・通知・ハッシュタグ
 
-**Comment**：`id`・`postId`・`parentCommentId?`・`rootCommentId?`・`content`・`author`（UserListItem）・`createdAt`・`likeCount`・`liked`・`replyCount`（一番上のコメントだけ。返信は `0`）・`mine`・`canDelete`
+**Comment**：`id`・`postId`・`parentCommentId?`・`rootCommentId?`・`replyTo?`（返信先のコメントを書いた人の UserSummary。返信のときだけ。「返信先：@ユーザー名」）・`content`・`author`（UserListItem）・`createdAt`・`likeCount`・`liked`・`replyCount`（そのコメントに**直接**付いた返信の数。「↩ 返信 N」）・`threadReplyCount`（一番上のコメントだけ。その下に並ぶ返信**すべて**の数。「返信を表示（N件）」。返信は `0`）・`mine`・`canDelete`（版1.1 で `replyTo`・`threadReplyCount` を足し、`replyCount` の意味を [comment.md](features/comment.md) 4.3 に合わせた）
 
 **Group**
 
@@ -310,12 +323,52 @@
 | `excerpt` | string? | コメント・返信の先頭 |
 | `postId`・`commentId`・`groupId` | number? | 押したときの行き先 |
 | `isArticle` | boolean | もとの投稿が記事か（文言の「投稿」を「記事」にする。[notification.md](features/notification.md) 3.3） |
-| `read` | boolean | |
+| `readAt` | string? | 既読にした日時。未読なら `null`（版1.1 で `read` から変えた。画面は「`null` か、通知の画面を開いたときに既読にした日時と同じもの」に色を付ける。[notification.md](features/notification.md) の API の章） |
 | `createdAt` | string | |
 
 - 文言は**画面が `type` から作る**（文言の表は [notification.md](features/notification.md) 3.1 の1か所だけ。名前は見るときのもの）
 
 **Hashtag**：`name`（そろえた形。`#` なし）・`lastUsedAt`
+
+### 3.7 そのほかの形（版1.1 で足した）
+
+**GroupOption**（投稿の「出す場所」の選ぶ欄）：`id`・`name`・`joinPolicy`
+
+**GroupJoinRequest**（グループの設定 S-13 の「承認待ち」）：`user`（UserListItem）・`requestedAt`
+
+**EventParticipants**（イベントの参加者 M-05）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `host` | UserListItem | 開催者 |
+| `participants` | UserListItem[] | 参加者（申し込んだ順） |
+| `waitingCount` | number | キャンセル待ちの人数 |
+| `waiting` | `{ number, user: UserListItem }[]` | **（出さない）** キャンセル待ちの人を順番どおりに。**開催者への返事にだけ**入る（[event.md](features/event.md) 4.9） |
+
+**EventCopy**（イベントの複製 EV-10 の元。**開催者本人にだけ**返す）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `title`・`content` | string | 題名・説明（投稿の本文） |
+| `locationType` | string | `venue`・`online` |
+| `venue` | string? | |
+| `onlineUrl` | string? | 開催者本人のものなので入れる |
+| `capacity` | number | |
+| `book` | Book? | 課題本 |
+| `group` | GroupOption? | 元の出す場所 |
+| `groupPostable` | boolean | 元のグループに今も投稿できるか。`false` なら画面は「自分のタイムライン」にして案内を出す（[event.md](features/event.md) 4.11） |
+
+- 開始・終了・締め切り・画像・動画は入れない（入れ直してもらう。要件 6.1 #20）
+
+**AccountDeletionPreview**（退会 S-16 の「退会すると起きること」）
+
+| 項目 | 型 | 内容 |
+|---|---|---|
+| `groups` | `{ id, name, memberCount }[]` | 消えるグループ（自分が管理者） |
+| `hostedEvents` | `{ postId, title, startsAt, endsAt, participantCount, waitingCount }[]` | 中止になるイベント（自分が開いた、まだ終わっていない・中止していないもの） |
+| `applications` | `{ postId, title, startsAt, myRole }[]` | 取り消しになる申し込み（`myRole` は `participating`・`waiting`） |
+
+- ページ分けはしない（1人が持つ数は多くならない）
 
 ---
 
@@ -389,8 +442,9 @@ end
 | 項目 | 決まり |
 |---|---|
 | Cookie の名前 | アクセストークン **`access_token`**（Path `/api`）・リフレッシュトークン **`refresh_token`**（Path **`/api/auth`**。ログイン関係の API にだけ送る）。どちらも HttpOnly・SameSite=Lax・本番は Secure |
-| 認証の API | POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/csrf`。細かい形は #19 で [authentication.md](features/authentication.md) に書く |
+| 認証の API | POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/csrf`・GET `/api/auth/withdrawal_preview`・POST `/api/auth/withdraw`。細かい形は [authentication.md](features/authentication.md) の API の章 |
 | 401 のとき | 画面は POST `/api/auth/refresh` を**1回だけ**呼んで、元の API をやり直す。同時にいくつも 401 になっても、refresh は**1本にまとめる**（待っている要求は、その結果を使う）。refresh も 401 なら、ログイン画面へ移して「ログインの有効期限が切れました。もう一度ログインしてください」 |
+| refresh しない 401（版1.1） | **POST `/api/auth/login`・`/signup`・`/refresh`・`/logout` の 401 では refresh しない**（ログインの失敗 `INVALID_CREDENTIALS` を refresh でやり直さない・refresh が自分を呼び続けない）。GET `/api/auth/me` の 401 は、ほかの API と同じく refresh する（起動したときにアクセストークンだけ切れていることがあるため） |
 | ログインの失敗の回数（N-23） | `Rails.cache.increment("login_failures:#{接続元の IP}", 1, expires_in: 15.minutes)` で**失敗だけ**を数える。10回を超えたら、正しいパスワードでも 429 `TOO_MANY_LOGIN_ATTEMPTS`（[tech-stack.md](tech-stack.md) 4.3）。接続元の IP は 4.4 の `ClientIp` |
 
 ### 4.4 接続元の IP（[infrastructure.md](infrastructure.md) 5章の持ち越し）
@@ -626,6 +680,7 @@ production:
 | 取る項目 | 題名 `dc:title`・著者 `dc:creator`（いくつも出る）・出版社 `dc:publisher`・出版年 `dc:date`・ISBN `dc:identifier[@xsi:type="dcndl:ISBN"]`（ハイフンありもなしもある → 数字だけにする）・NDL の ID `dc:identifier[@xsi:type="dcndl:NDLBibID"]`（なければ `guid` の URL の最後の部分） |
 | 待つ時間 | つなぐまで3秒・答えまで**5秒**で打ち切る（[book.md](features/book.md) 3.2） |
 | 呼ぶ回数を減らす | **同じ検索（そろえた言葉＋`idx`）の答えは Rails のキャッシュに1時間置く**。NDL は短い間隔で続けて呼ぶと 429 で断る（試験の間に何度も断られた）。`User-Agent` は `Hontomo/1.0` |
+| 取り込み（版1.1） | 検索の答えの1件ずつを、**NDL の ID ごとにも**キャッシュに1時間置く（`ndl:item:{ndlId}`）。取り込みの API（POST `/api/books/import { ndlId }`）は、**画面から本の情報を受け取らず**、このキャッシュから読んで保存する（画面がいじった題名で本を作らせない）。キャッシュにないとき（検索から1時間たった）は 409 `BOOK_CANDIDATE_EXPIRED`「本の情報の期限が切れました。もう一度検索してください」（NDL をもう一度呼ばない）。ISBN が同じ本・NDL の ID が同じ本がもうあれば、新しく作らず 200 でその本（[book.md](features/book.md) 5.2） |
 | 失敗 | 待ち時間切れ・429・5xx・XML が読めない → 503 `BOOK_SEARCH_UNAVAILABLE`。取り込み済みの本・本棚・本のページは自分の DB から出すので使える（N-18） |
 | テスト | WebMock で本当には呼ばない。答えの XML は、確かめたときの形を短くしたものを `spec/fixtures/ndl/` に置く |
 | 出典の表示 | 「出典：国立国会図書館書誌データ（NDL サーチ）」（[book.md](features/book.md) 3.2）。「書影：openBD」は**なくす** |
@@ -653,7 +708,7 @@ production:
 | なぜそこだけか | 投稿のカードなどにも出すと、「自分だけ」の記録の表紙が、ほかの人に見える道ができる（N-25） |
 | 見られる人 | 記録が見られる人と同じ（公開なら全員、自分だけなら本人） |
 | 画像 | JPEG・PNG・WebP、5MB まで。中身を確かめ（Marcel）、長い辺を600px にして WebP にする。S3 のキーは `covers/{ランダムな文字列}.webp` |
-| 送り方 | POST `/api/media/covers`（multipart）→ 一時置き場のキー。PATCH `/api/bookshelf/{本ID}` の `coverKey` で付ける・差し替える、`null` で外す（2.8） |
+| 送り方 | POST `/api/media/covers`（multipart）→ 一時置き場のキー。PUT `/api/bookshelf/{本ID}` の `coverKey` で付ける・差し替える、`null` で外す（2.8。版1.1 で仮の PATCH を PUT に決めた。[book.md](features/book.md) の API の章） |
 | 消えるとき | 本棚から外す・表紙を外す・差し替える・退会で、S3 のファイルも消す（5.5） |
 | DB | `bookshelf_entries.cover_image_key`（varchar(255)・NULL 可）を足す（[database-design.md](database-design.md) 3.5 も直した） |
 
