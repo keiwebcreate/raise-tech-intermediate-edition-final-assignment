@@ -232,7 +232,7 @@ ID の頭文字：N = 非機能（Non-functional）。
 - ~~**本の API の選び方**~~ → **決定**（2026-12-20、ユーザーの決定）：本の情報は NDL サーチ（国立国会図書館の書誌は CC BY と互換で、自分の DB に保存して使える）、表紙は openBD の画像の URL（S3 に写さない）。Google Books API は、規約が API の内容でデータベースを作ることを禁じていて 6.1 #15・N-18 とぶつかるため使わない（[book.md](features/book.md) 3章）
 - ~~**CSRF の対策**~~ → **決定**（2026-12-20、ユーザーの確認済み）：SNS アプリと同じく CSRF トークン（ヘッダーで送る）＋SameSite=Lax で守る。Rails での入れ方は技術スタック・詳細設計で決める（[authentication.md](features/authentication.md) 7.2）
 - ~~**JWT の期限**~~ → **決定**（2026-12-20、ユーザーの確認済み）：SNS アプリと同じアクセストークン15分＋リフレッシュトークン7日（[authentication.md](features/authentication.md) 7.1）
-- **定員を守る仕組み**（N-15・N-16）：DB 設計で「トランザクションの最初にイベントの行をロックし、そのあとで参加者を数える」形にした（[database-design.md](database-design.md) 6章）。細かい書き方とテストは詳細設計で決める
+- **定員を守る仕組み**（N-15・N-16）：DB 設計で「イベントの行をロックし、そのあとの参加者の数などはロック付きの読み取りで読む」形にした（[database-design.md](database-design.md) 6章）。細かい書き方とテストは詳細設計で決める
 - 開発のポート番号、Fargate のタスク・RDS の大きさ（費用を見て決める）
 
 ---
