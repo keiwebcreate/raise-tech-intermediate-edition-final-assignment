@@ -1,0 +1,257 @@
+# 技術スタック：ほんとも（Hontomo）
+
+| 項目 | 内容 |
+|---|---|
+| 版 | 1.0 |
+| 作成日 | 2026-12-20 |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
+
+---
+
+## 1. 方針
+
+- 課題の条件で、前のアプリと違う技術にする：画面は **Vue 3＋TypeScript**（SPA）、サーバーは **Ruby on Rails**（API だけ）、DB は **MySQL**（[requirements.md](requirements.md) 4章）
+- バージョンは **2026-12-20 に調べた最新の安定版**にする。試験版（Ruby 4.1 の preview、Vue 3.6 の RC、TypeScript 7 用の tsgo）は使わない
+- 技術スタックについての講義のスクショはまだない。届いたら、その指定を優先してこの文書を直す
+- 組み合わせて動くかは、使い捨てのひな形を実際に動かして確かめた（6章）
+
+### 1.1 ユーザーが決めたこと（2026-12-20）
+
+| 項目 | 決定 |
+|---|---|
+| Ruby・Rails を動かす場所 | **PC に入れず、Docker のコンテナで動かす** |
+| 画面（Vue・TypeScript）を動かす場所 | **PC の Node.js**（fnm）。本番の画面はコンテナを使わず S3 に置くだけなので、開発もコンテナにしない。画面の再表示が速く、エディタの補完もそのまま効く |
+| MySQL の版 | **AWS で使える版**。8.4.13・9.7.4 のどちらもシドニーの RDS で小さいサイズを作れると確かめた（6章 #5）。どちらにするかは Claude の案（8章 #1） |
+| 部品集（UI ライブラリ） | **Vuetify 4**（Material Design。前の SNS アプリの Material UI に近い） |
+| Rails のテスト | **RSpec**（日本の Rails の会社でいちばん使われている） |
+| CSRF の対策の入れ方 | **Rails の仕組み**（`protect_from_forgery store: :cookie`。4.2） |
+
+---
+
+## 2. 開発環境の形
+
+| 動かすもの | どこで | ポート（PC 側） |
+|---|---|---|
+| Vue（Vite の開発サーバー） | PC の Node.js 26 | **5175** |
+| Rails（Puma） | Docker のコンテナ `backend` | **3001**（コンテナの中は 3000） |
+| MySQL 8.4.13 | Docker のコンテナ `db` | **3310**（コンテナの中は 3306） |
+| S3 の代わり（S3Mock） | Docker のコンテナ `s3` | **9091**（コンテナの中は 9090） |
+| E2E テスト（Playwright） | PC の Node.js 26 | 画面の 5175 を開く |
+
+- コンテナのポートは `127.0.0.1` だけに開く（自分の PC からだけつなげる）
+- **使わない番号**：3306（別のプロジェクトの MySQL）・3307・3308（レシピアプリ）・3399（DB 設計の確認用）、前のアプリの 5173・5174・8080・8081・5432・5433・9090・3000・8000。2026-12-20 に、PC で使用中の番号とほかのプロジェクトの `compose.yaml` を調べ、上の4つが空いていることを確かめた
+- **画面から API へは同じオリジン（同じドメイン・ポート）で呼ぶ**：開発は Vite の proxy で `/api` を Rails（3001）へ渡す。本番も CloudFront が `/api/*` を ALB へ渡すので同じドメインになる。そのため CORS（別のドメインからの呼び出しを許す設定）は要らず、rack-cors は入れない。Cookie も SameSite=Lax のまま届く
+- Rails のコマンドはコンテナの中で動かす（例：`docker compose exec backend bin/rails db:migrate`、テストは `docker compose exec backend bundle exec rspec`）
+- Rails のイメージは、**開発用（`backend/Dockerfile.dev`。テストの道具も入る）と本番用（Rails が作る `backend/Dockerfile`）を分ける**
+- Windows からコンテナに渡したフォルダでは、ファイルが変わった知らせがコンテナに届かない。Rails はファイルの更新日時を見て読み直す形（`ActiveSupport::FileUpdateChecker`）にする
+- PC に Ruby を入れないので、エディタ（Cursor）の Ruby の補完は弱くなる。コードは Claude が書き、テストで確かめる。Vue・TypeScript の補完は、PC の `frontend/node_modules` で効く
+- PC にすでにある Ruby 4.0.1（Windows 版）は使わない（消さなくてよい）
+
+---
+
+## 3. 一覧
+
+### 3.1 画面（フロントエンド）
+
+| もの | バージョン | 説明 |
+|---|---|---|
+| Vue | **3.5.48** | 画面を作るライブラリ。部品は `<script setup lang="ts">` で書く |
+| TypeScript | **6.0.3** | 型（データの形）を確かめられる JavaScript。**7 は vue-tsc が動かないので使わない**（6章） |
+| vue-tsc | **3.4.3** | `.vue` のファイルまで型を確かめる道具（`npm run type-check`） |
+| Vite | **8.4.4** | 開発用のサーバーと、本番用のファイルを作る道具。Vue 用の部品は @vitejs/plugin-vue 6.1.2 |
+| create-vue | 3.20261210.1 | Vue 公式のひな形を作る道具（TypeScript・Router・Pinia・Vitest・ESLint・Prettier を選ぶ） |
+| Vue Router | **5.7.6** | URL ごとに画面を切り替える |
+| Pinia | **4.1.1** | 状態管理（ログイン中のユーザー・通知の未読数など、いくつもの画面で使うデータを1か所に持つ） |
+| Vuetify | **4.4.1** | 部品集（ボタン・入力欄・タブ・モーダル・メニュー・通知の帯・日付の入力など）。vite-plugin-vuetify 2.1.3 で、使った部品だけを読み込む。文言は Vuetify の日本語（`ja`） |
+| @mdi/js | **7.4.47** | アイコン（Material Design Icons の SVG）。使ったアイコンだけが本番のファイルに入る |
+| axios | **1.22.0** | サーバーとの通信（SNS アプリと同じ道具）。読める Cookie の CSRF トークンを、送信のときにヘッダーに自動で付ける（Cookie とヘッダーの名前は設定で Rails に合わせる。4.2） |
+| Node.js | **26**（26.15.1） | Vite・npm を動かす。26 は 2026-10-28 から LTS（長く使える版）で、24 はすでに保守の段階。`frontend/.node-version`。fnm に 26 を入れる（環境構築） |
+| Vitest | **5.1.2** | 画面のロジックのテスト。カバレッジは @vitest/coverage-v8 5.1.2（目標の数字は決めない）。Vuetify の部品をテストで描くには、`vitest.config.ts` に `server: { deps: { inline: ['vuetify'] } }` が要る（6章 #7） |
+| Vue Test Utils | **2.6.0** | 部品を描いて、押す・打つ操作をして、画面に出たものを確かめる（Vue 公式） |
+| jsdom | **31.3.0** | テストで使うブラウザの代わり（SNS アプリと同じ） |
+| ESLint・oxlint | **10.17.0**・**1.98.0** | コードのチェック。create-vue の設定のまま（ESLint を選ぶと oxlint も入り、速い oxlint が先に見て、Vue の決まりは ESLint〈eslint-plugin-vue 10.13.0・@vue/eslint-config-typescript 14.9.0〉が見る） |
+| Prettier | **3.10.3** | 書き方をそろえる |
+| Playwright（`@playwright/test`） | **1.66.1** | E2E テスト（講義・SNS アプリと同じ道具）。フォルダは `e2e/`（画面とは別の npm のまとまり） |
+| @axe-core/playwright | **4.14.1** | E2E テストの中で、アクセシビリティの違反を調べる |
+
+### 3.2 サーバー（バックエンド）
+
+| もの | バージョン | 説明 |
+|---|---|---|
+| Ruby | **4.0.10** | コンテナの土台は公式の `ruby:4.0.10-slim`（Debian 13 trixie）。4.1.0 は 2026-12-25 に出る予定だが、出たばかりの版は避ける |
+| Rails | **8.1.4.1** | API だけの形で作る（`rails new --api -d trilogy`） |
+| Puma | **8.2.0** | Rails の Web サーバー（Rails が入れる） |
+| trilogy | **2.13.3** | MySQL につなぐ部品（Rails 8.1 の `-d trilogy`）。C 言語の MySQL の部品が要らず、コンテナが軽い。MySQL 8.4 の初期のパスワードの方式でつながることを確かめた（6章） |
+| bcrypt | **3.1.22** | パスワードのハッシュ（`has_secure_password`） |
+| jwt（ruby-jwt） | **3.5.0** | JWT を作る・確かめる（4.1）。HS256 の鍵は32バイト以上にする（短い鍵は次の大きな版で断られると警告が出た。6章 #6） |
+| Alba | **4.0.3** | JSON を作るクラス（シリアライザー）。返す項目をクラスに書き、DB の行をそのまま返さない（CLAUDE.md）。Rails の標準の Jbuilder（テンプレートで書く）より速く、テストもしやすい |
+| Solid Cache | **1.0.10** | Rails のキャッシュを MySQL に置く。ログインの失敗の回数（N-23）を、Fargate のタスクが2つ以上でも同じ数で数える（4.3） |
+| Solid Queue | **1.7.2** | 後回しの仕事と、決まった時刻の仕事（5章） |
+| image_processing・ruby-vips | **2.3.1**・**2.3.0** | 画像の縮小・WebP への変換・写真の向きを直す・Exif（撮った場所など）を消す。中身は C の libvips（コンテナに入れる。Rails の Dockerfile が最初から入れる）。Rails の Active Storage は使わない（DB 設計の決定） |
+| Marcel | Rails が決める（**1.2.1**） | ファイルの先頭のバイトから、本当の種類（JPEG・PNG・WebP・MP4）を見分ける（N-29。Rails が入れる。最新は 2.1.0 だが Rails 8.1 は 1 系を使う） |
+| ffprobe（Debian の `ffmpeg`） | Debian 13 の版 | MP4 の長さ（140秒まで）と映像の形式（H.264）を読む（N-29・[post.md](features/post.md)）。コンテナに入れる |
+| aws-sdk-s3 | **1.249.0** | S3 への保存・期限付きの URL（画面から S3 へ直接送る URL も） |
+| Faraday | **2.16.0** | 外部の API（NDL サーチ・openBD）を呼ぶ。待ち時間の上限を付ける |
+| Nokogiri | **1.19.7** | NDL サーチの XML を読む（Rails が入れる） |
+| rspec-rails | **8.1.0** | サーバーのテスト（ユーザーの決定） |
+| factory_bot_rails | **6.5.1** | テストのデータを作る |
+| WebMock | **5.1.1** | テストで外部の API を本当には呼ばず、決まった答えを返す |
+| Prosopite | **2.6.0** | N+1 問題（一覧で1件ずつ SQL が走る）を見つけたらテストを失敗にする |
+| SimpleCov | **1.3.2** | サーバーのカバレッジ（目標の数字は決めない） |
+| rspec-openapi | **0.37.1** | API の仕様書（OpenAPI）を、API のテスト（request spec）から作る。SNS アプリの Swagger の代わり。見せ方は詳細設計で決める |
+| RuboCop（rubocop-rails-omakase） | **1.1.0** | コードのチェック（Rails が入れる設定のまま） |
+| Brakeman | **8.1.1** | Rails のセキュリティの検査（Rails が入れる） |
+| bundler-audit | **0.9.3** | 部品に知られた弱点がないかの検査（Rails が入れる） |
+| Thruster | Rails が入れる | Puma の前に置く小さなサーバー。本番で使うかはインフラ構成で決める |
+
+Rails が最初に入れる Solid Cable（リアルタイムの通信）は使わないので外す。
+
+### 3.3 データベース
+
+| もの | バージョン | 説明 |
+|---|---|---|
+| MySQL | **8.4.13**（LTS。標準のサポートは 2029年7月まで） | 開発は Docker の `mysql:8.4.13`、本番は RDS の MySQL 8.4.13。サーバーの文字コードは `utf8mb4`、照合順序は `utf8mb4_0900_bin`（[database-design.md](database-design.md) 1章。開発は `compose.yaml`、本番は RDS のパラメータグループで設定） |
+
+本番の RDS の中には、DB を3つ作る（Rails 8 の初期の形）：
+
+| DB | 中身 |
+|---|---|
+| `hontomo_production` | アプリの表（DB 設計の20テーブル）と、Rails が作る `schema_migrations`・`ar_internal_metadata` |
+| `hontomo_production_cache` | Solid Cache の表（`solid_cache_entries`） |
+| `hontomo_production_queue` | Solid Queue の表（`solid_queue_jobs`・`solid_queue_recurring_tasks` など十数個。版で変わるので、正は `backend/db/queue_schema.rb`） |
+
+開発・テストの DB は `hontomo_development`・`hontomo_test`（Rails の初期の形で、Solid Cache・Solid Queue は使わない。4.3・5章）。これで database-design.md 10章 #26 の「Rails が作る表」をここに書いた。
+
+### 3.4 インフラ・開発の道具
+
+| もの | 説明 |
+|---|---|
+| AWS | シドニーリージョン（ap-southeast-2）。画面は S3＋CloudFront、API は CloudFront → ALB → ECS Fargate（Rails のコンテナ）→ RDS MySQL。画像・動画は S3（講義と同じ構成。細かくは infrastructure.md） |
+| Terraform | AWS をコードで作る（講義と同じ）。版はインフラ構成のときに調べる |
+| ECS Fargate・ECR | 本番の Rails のコンテナ（`ruby:4.0.10-slim` が土台。CPU は x86_64）。イメージは ECR に置く |
+| Docker | **29**（29.9.2）。開発中の Rails・MySQL・S3Mock と、本番のイメージ作り |
+| Adobe S3Mock | **5.2.3**（`adobe/s3mock:5.2.3`）。開発・テストで S3 の代わり（SNS アプリと同じ。MinIO は公式のイメージをやめ、LocalStack は起動にアカウントのトークンが要る） |
+| Git・GitHub | ソース管理。PR と main への push で GitHub Actions がテストを流す（CI。**環境構築の最初に作る**。N-43） |
+| GitHub Actions の部品 | `actions/checkout` v7・`actions/setup-node` v7・`ruby/setup-ruby` v1（1.349.0）・`actions/upload-artifact` v7。CI のサーバーのテストは、`ruby/setup-ruby` で Ruby を入れ、MySQL は CI の「サービスのコンテナ」（`mysql:8.4.13`）で動かす |
+
+---
+
+## 4. 認証のしくみ
+
+### 4.1 JWT
+
+- 決まり（アクセストークン15分＋リフレッシュトークン7日・HttpOnly の Cookie・SameSite=Lax）は [authentication.md](features/authentication.md) 7章のとおり
+- JWT は ruby-jwt で作る。署名は HS256、鍵は32バイト以上で、環境変数で渡す（本番は Parameter Store）
+- Rails の API だけの形には Cookie の仕組みが入っていないので、`ActionDispatch::Cookies` と `ActionController::Cookies` を足す
+
+### 4.2 CSRF の対策（authentication.md 7.2。ユーザーの決定）
+
+- **Rails の仕組み `protect_from_forgery` を、トークンを Cookie に置く形（`store: :cookie`）で使う**。Rails 8.1.4.1 のコード（`request_forgery_protection.rb`）で、セッションの代わりに暗号化した Cookie にトークンを置けることを確かめた（6章 #8）。API だけの形には入っていないので、`ActionController::RequestForgeryProtection` を足す
+- 流れ
+  - サーバーは、画面の JavaScript から読める Cookie で、CSRF トークンを画面に渡す（SameSite=Lax。本番は Secure も）
+  - axios は、POST・PUT・PATCH・DELETE のとき、その値をヘッダー `X-CSRF-Token`（Rails が見るヘッダー）に付ける
+  - Rails はトークンを確かめ、合わなければ断る（403 の JSON にする）
+- 自分で作らないので、トークンの見た目を毎回変える仕組み（盗み見への対策）や送り元の確認は Rails のものを使う。読める Cookie の名前・渡す時期・断るときの形・テストは詳細設計で決める
+
+### 4.3 ログインの失敗の回数（N-23）
+
+- Rails 8 の `rate_limit` は、成功したログインも数えてしまう。N-23 は「失敗だけを数え、11回目からは正しいパスワードでも断る」なので、**Rails のキャッシュで失敗の回数を自分で数える**（`Rails.cache.increment`。15分で消える）
+- キャッシュの置き場所：本番は Solid Cache（MySQL）なので、Fargate のタスクが2つ以上でも同じ数を見る。開発は Rails の初期の `:memory_store`（Rails のプロセスのメモリ。開発と E2E でも数える）。テストは Rails の初期の `:null_store`（何も覚えない）なので、回数のテストの例だけメモリのキャッシュに差し替えて確かめる
+- **接続元の IP アドレスに注意**：CloudFront → ALB を通ると、Rails に届く接続元は CloudFront・ALB になる。信頼する中継（CloudFront・VPC の範囲）を Rails に教えて `request.remote_ip` が利用者の IP になるようにしないと、全員が同じ IP として数えられる。設定はインフラ構成・詳細設計で決める
+
+---
+
+## 5. 決まった時刻の仕事
+
+- **Solid Queue の「決まった時刻の仕事」**（`config/recurring.yml`）で行う：古い通知を消す・期限の切れたリフレッシュトークンを消す（何日で消すかは各機能定義書のとおり）
+- 動かす場所は、Rails のコンテナの Puma の中（`SOLID_QUEUE_IN_PUMA`）か、別の ECS のサービスか。Fargate の大きさにかかわるので、**インフラ構成で決める**（Claude の案は Puma の中。タスクが2つ以上でも、同じ時刻の仕事は Solid Queue が1回にまとめる）
+- 開発・テストでは Solid Queue を動かさず、仕事の中身（消す処理）を RSpec で直接確かめる
+
+---
+
+## 6. 実際に試して確かめたこと（2026-12-20）
+
+PC には何も入れず、スクラッチパッド（使い捨ての作業場所）と Docker のコンテナで試した。
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 1 | create-vue のひな形で、TypeScript を 7.1.2 にして `vue-tsc --build` | **動かない**（`ERR_PACKAGE_PATH_NOT_EXPORTED`。TypeScript 7 は Go で書き直され、vue-tsc が使う部分がない）。6.0.3 に戻すと動き、わざと入れた型の誤り（数の変数に文字）を見つけた。create-vue も初めから `~6.0.0` を入れる |
+| 2 | create-vue（TypeScript・Router・Pinia・Vitest・ESLint・Prettier）＋ Vuetify 4.4.1・vite-plugin-vuetify 2.1.3・@mdi/js で、モーダル・日付の入力・数の印（バッジ）を置いた画面 | 型チェック・ビルド・コードのチェック（oxlint・ESLint）が**すべて通った** |
+| 3 | コンテナ `ruby:4.0.10` の中で Rails 8.1.4.1 を入れ、`rails new --api -d trilogy` | **できた**。Gemfile には Solid Cache・Solid Queue・Solid Cable・Thruster・image_processing・Brakeman・bundler-audit・RuboCop が初めから入る。Dockerfile は `ruby:4.0.10-slim`＋libvips |
+| 4 | 使い捨ての `mysql:8.4.13`（初期のパスワードの方式は caching_sha2_password）に、trilogy 2.13.3 でつなぐ | **ログインが通り、SQL まで届いた**。確かめたあと、コンテナは止めた |
+| 5 | シドニーの RDS で、MySQL 8.4.13・9.7.4 を作れる大きさ（`aws rds describe-orderable-db-instance-options`） | **どちらも** db.t3・db.t4g の micro・small を作れる |
+| 6 | #3 のひな形に 3.2 の部品（Alba・jwt・image_processing 2.3・ruby-vips・aws-sdk-s3・Faraday・rspec-rails・FactoryBot・WebMock・Prosopite・SimpleCov・rspec-openapi）を足して `bundle install`、`rails g rspec:install`、使い捨ての `mysql:8.4.13`（照合順序 `utf8mb4_0900_bin`）で RSpec | **6つのテストがすべて通った**（`/up` が 200・JWT を作って確かめる・Alba が指定した項目だけを返す・vips で WebP にして Marcel が `image/webp` と見分ける・`"本📚".length` が 2・DB の照合順序が `utf8mb4_0900_bin`）。Marcel は Rails が 1.2.1 に固定していた。ruby-jwt が短い鍵の警告を出した。確かめたあと、コンテナは止めた |
+| 7 | #2 のひな形で、Vuetify のボタンと数の印を描いて押す Vitest のテスト | 初めは Vuetify の CSS を読めずに失敗。`server.deps.inline: ['vuetify']` を足すと**通った** |
+| 8 | Rails 8.1.4.1 の `request_forgery_protection.rb`（GitHub の `v8.1.4.1` のタグ） | CSRF のトークンの置き場所に `:session`（初期）と `:cookie`（暗号化した Cookie）を選べる |
+
+ffprobe（動画の確認）は、まだ試していない。環境構築で、コンテナに入れたときに確かめる。
+
+---
+
+## 7. 環境構築でやること（この文書から出る作業）
+
+1. **いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
+2. fnm に Node.js 26 を入れる
+3. ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る
+4. `backend/` をコンテナの中で `rails new --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
+5. `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
+6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）
+7. `e2e/` に Playwright を入れる（E2E は作ったあとに書くので、CI に入れる時期は詳細設計で決める）
+
+---
+
+## 8. この文書で新しく決めたこと（Claude の案。2026-12-20 にユーザーが確認し、すべて確定）
+
+1. **MySQL は 8.4.13**（ユーザーの「AWS で使える版」は 8.4.13・9.7.4 のどちらも満たす。DB 設計の動きを確かめたのが 8.4.13 で、情報も多いので 8.4.13 を案にする。9.7.4 にするなら、DB 設計の確認をやり直す）
+2. 版は 2026-12-20 の最新の安定版。試験版（Ruby 4.1 preview・Vue 3.6 RC・tsgo）は使わない
+3. **TypeScript は 6.0.3**（7 は vue-tsc が動かない。6章 #1）。vue-tsc が 7 に対応したら上げるかを考える
+4. **Node.js は 26**（今の LTS）。SNS アプリの 24 ではなく新しい LTS にする
+5. ポート：画面 **5175**・Rails **3001**・MySQL **3310**・S3Mock **9091**（2章）
+6. 画面と API は同じオリジンで呼ぶ（開発は Vite の proxy、本番は CloudFront）。CORS の設定は入れない
+7. Rails のイメージは開発用（`Dockerfile.dev`）と本番用（Rails が作る `Dockerfile`）を分ける
+8. 状態管理は **Pinia**、ルーターは **Vue Router**（どちらも Vue 公式）
+9. 通信は **axios**（CSRF のヘッダーを自動で付けられる）
+10. アイコンは **@mdi/js**（使うものだけ入る SVG）
+11. 画面のコードのチェックは create-vue の設定のまま（ESLint＋oxlint＋Prettier）
+12. MySQL につなぐ部品は **trilogy**（Rails 8.1 の選択肢。C の部品が要らない）
+13. JSON を作るのは **Alba**（返す項目をクラスに書く）
+14. JWT は **ruby-jwt**（HS256。鍵は32バイト以上）
+15. ログインの失敗の回数は **Rails のキャッシュで自分で数える**（`rate_limit` は成功も数えるので使わない。本番は Solid Cache。4.3）
+16. 決まった時刻の仕事は **Solid Queue**。動かす場所はインフラ構成で決める（5章）
+17. 本番の RDS の中に DB を3つ（アプリ・キャッシュ・仕事の列）。Solid Cable は使わない（3.3）
+18. 画像は **image_processing＋ruby-vips（libvips）**、種類の見分けは **Marcel**、動画の長さ・形式は **ffprobe**
+19. 外部の API は **Faraday**、XML は **Nokogiri**、テストのにせものの答えは **WebMock**
+20. サーバーのテストの道具：**RSpec＋FactoryBot**、N+1 を見つける **Prosopite**、カバレッジは **SimpleCov**（目標の数字は決めない）
+21. API の仕様書は **rspec-openapi**（テストから作る）。見せ方は詳細設計で決める
+22. サーバーのコードとセキュリティのチェックは Rails が入れるもののまま（RuboCop omakase・Brakeman・bundler-audit）
+23. 開発の S3 の代わりは **S3Mock 5.2.3**（SNS アプリと同じ）
+24. CI のサーバーのテストは、`ruby/setup-ruby` ＋ MySQL のサービスのコンテナで流す（Docker の compose は使わない）
+25. 日時は、API は UTC（ISO 8601）で返し、画面で日本時間にして見せる（ブラウザの `Intl.DateTimeFormat`。日付の道具は入れない）
+26. 文字数は、画面は `[...本文].length`、Rails は `String#length`（どちらもコードポイントで数える。MySQL の `varchar` と同じ。[post.md](features/post.md) 3.1）
+
+---
+
+## 9. 確認元（すべて 2026-12-20）
+
+| もの | 確認したところ |
+|---|---|
+| Ruby | ruby-lang.org の元データ（GitHub `ruby/www.ruby-lang.org` の `_data/releases.yml`・`branches.yml`。4.0.10・4.1 は preview）、Docker Hub の `ruby` のタグ（`4.0.10-slim`） |
+| Rails・gem | RubyGems の API（`/api/v1/versions/<gem>/latest.json`）。Rails 8.1.4.1 は Ruby 3.2 以上 |
+| Rails の CSRF の仕組み | GitHub `rails/rails` の `v8.1.4.1` のタグの `actionpack/lib/action_controller/metal/request_forgery_protection.rb` |
+| Solid Queue・Solid Cache の表 | GitHub `rails/solid_queue`・`rails/solid_cache` のインストールのひな形（`queue_schema.rb`・`cache_schema.rb`） |
+| Node.js | nodejs.org の `dist/index.json`（26.15.1 が LTS「Lithium」）と、GitHub `nodejs/Release` の `schedule.json`（26 の LTS は 2026-10-28 から） |
+| 画面のライブラリ | `npm view <パッケージ> version`・`peerDependencies`（対応する版の範囲） |
+| MySQL | `aws rds describe-db-engine-versions`・`describe-orderable-db-instance-options`（ap-southeast-2）、Docker Hub の `mysql` のタグ、AWS の発表（9.7 の LTS は 2026年11月に RDS で使えるようになった） |
+| S3Mock | Docker Hub の `adobe/s3mock` のタグ |
+| GitHub Actions の部品 | `gh api repos/<部品>/releases/latest` |
+| Rails の Windows での勧め | Rails の公式ガイド（Windows では WSL を勧めている。このアプリはコンテナで動かすので WSL も PC の Ruby も使わない） |
+
+実際に使っている版の正は、`backend/Gemfile.lock`・`frontend/package.json`・`e2e/package.json` と各 `package-lock.json`・`compose.yaml`・`.github/workflows/*.yml`。この表は人が読むための一覧なので、版を上げたらここも直す。
+
+## 10. 改訂履歴
+
+| 版 | 日付 | 内容 |
+|---|---|---|
+| 0.1 | 2026-12-20 | たたき台を作成。ユーザーの決定：Ruby・Rails はコンテナ・画面は PC の Node・MySQL は AWS で使える版・Vuetify 4・RSpec。組み合わせを使い捨てのひな形で確かめ、TypeScript 7 では vue-tsc が動かないので 6.0.3 にした（#13） |
+| 0.2 | 2026-12-20 | サーバーの部品もコンテナで入れて RSpec を流し、Vitest で Vuetify を描いて確かめた（6章 #6〜#8）。CSRF は Rails の仕組み（`store: :cookie`。ユーザーの決定）にした。MySQL 8.4.13 を Claude の案として 8章に移した。Marcel は Rails が決める 1.2.1、JWT の鍵は32バイト以上、開発・テストのキャッシュ（4.3）、`.gitattributes` を最初に置く手順・`rails new` の指定（7章）を足した（#13） |
+| 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。8章の26項目はすべて案のとおり（MySQL は 8.4.13）。要件定義書・authentication.md・screen-design.md・database-design.md もこの文書に合わせた（#13） |
