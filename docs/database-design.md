@@ -847,7 +847,7 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 | 表示 | サーバーが期限付きの URL（署名付き URL）を作って画面に渡す |
 | 差し替え・削除 | 前のファイルは S3 からも消す（7.4） |
 | 本の表紙 | S3 に写さない。openBD の URL を `books.cover_image_url` に持つ（book.md 3.2） |
-| Rails の Active Storage | 使わない（10章 #4） |
+| Rails の Active Storage | 使わない（2026-12-20、ユーザーの決定。10章 #4） |
 
 ---
 
@@ -882,7 +882,9 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 
 ## 10. この文書で新しく決めたこと（確認をお願いします）
 
-**ユーザーが決めたこと**（2026-12-20）：記事の下書きは `posts` と別の表（`article_drafts`）にする。下書きの URL は `/articles/drafts/{下書きID}/edit` に変える（画面設計書・機能定義書も直す）。
+**ユーザーが決めたこと**（2026-12-20）
+- 記事の下書きは `posts` と別の表（`article_drafts`）にする。下書きの URL は `/articles/drafts/{下書きID}/edit` に変える（画面設計書・機能定義書も直した）
+- 画像・動画は Rails の Active Storage を使わず、S3 のキーを列や JSON に持つ（下の #4）
 
 そのほかは Claude の案。
 
@@ -890,7 +892,7 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 1. 照合順序は `utf8mb4_0900_bin`（すべて区別する）。大文字・小文字、全角・半角を同じとみなすものは、アプリでそろえた列（`display_name_normalized`・`groups.name_normalized`・`hashtags.name` など）を持つ（1.2）。MySQL の初期値（`ai_ci`）は「は」と「ば」まで同じになるため使わない（確かめた）
 2. 種類を表す列は `varchar`＋CHECK 制約にし、Rails の `enum` を文字列の値で使う。MySQL の `ENUM` 型は使わない（1章）
 3. 投稿の種類は `posts.post_type`。イベント・記事だけが持つ項目は、`post_id` で投稿を指す1対1の表（`events`・`articles`）にする。Rails の `delegated_type`（親の投稿が子を「表の名前＋ID」で指す仕組み）は、外部キーを張れないので使わない（3.6）
-4. 画像は Rails の **Active Storage を使わず**、S3 のキーを列や JSON に持つ（SNS アプリと同じ）。Active Storage の表は「どの表のどの行か」を文字で持つため外部キーがなく、この設計で多く使う DB の連鎖削除（グループの削除など）では、画像の記録が消えずに残るため。Active Storage は Rails の標準の仕組みなので、この項目は別に質問して決める（8章）
+4. （**ユーザーの決定**）画像は Rails の **Active Storage を使わず**、S3 のキーを列や JSON に持つ（SNS アプリと同じ）。Active Storage の表は「どの表のどの行か」を文字で持つため外部キーがなく、この設計で多く使う DB の連鎖削除（グループの削除など）では、画像の記録が消えずに残るため（8章）
 5. 記事の画像は `post_media` に入れず、見出し画像は `articles.header_image_key`、文中の画像は blocks の JSON の `imageKey` に S3 のキーを持つ（article.md 3.3 の例の `imageId` を `imageKey` に直した）。画像の表は作らない（3.10）
 6. 数（いいね・コメント・リポスト・フォロー・メンバー・参加者・読了）は列に持たず毎回数える（4章。SNS アプリと同じ）
 
