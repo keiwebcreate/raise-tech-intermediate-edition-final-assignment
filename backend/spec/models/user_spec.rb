@@ -129,6 +129,17 @@ RSpec.describe User do
       expect(errors_on(:display_name, display_name: "あ" * 51)).to eq([ "表示名は50文字以内で入力してください" ])
     end
 
+    it "改行や NUL などの目に見えない文字は断る" do
+      [ "山\n田", "山\r\n田", "山\t田", "山\u0000田", "山田\u0000", "山\u007F田", "山\u0085田", "山\u2028田", "山\u2029田", "\u0001" ].each do |name|
+        expect(errors_on(:display_name, display_name: name)).to eq([ "表示名に使えない文字が含まれています" ]), name.inspect
+      end
+    end
+
+    it "文字をつないで1つに見せる絵文字（家族など）は通る" do
+      # 👨‍👩‍👧 は、目に見えない文字（U+200D）でつないでいる
+      expect(errors_on(:display_name, display_name: "山田👨\u200D👩\u200D👧")).to be_empty
+    end
+
     it "そろえた形を自動で作り、名前を変えると一緒に変わる" do
       user = create(:user, display_name: "ＴＡＲＯ")
       expect(user.display_name_normalized).to eq("taro")

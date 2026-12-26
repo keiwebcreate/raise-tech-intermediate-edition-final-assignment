@@ -7,6 +7,9 @@ class User < ApplicationRecord
   EMAIL_FORMAT = /\A[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\z/
   EMAIL_MAX_LENGTH = 254
   DISPLAY_NAME_MAX_LENGTH = 50
+  # 改行や NUL などの目に見えない文字（制御文字と、行・段落の区切り）。
+  # 絵文字をつなぐ文字（U+200D）は含まない
+  DISPLAY_NAME_FORBIDDEN = /[\p{Cc}\u2028\u2029]/
   NORMALIZED_MAX_LENGTH = 200
 
   # Ruby の strip は全角の空白を取らないので [[:space:]] で取る。
@@ -46,6 +49,8 @@ class User < ApplicationRecord
   validates :display_name, presence: { message: "表示名を入力してください" }
   validates :display_name,
             length: { maximum: DISPLAY_NAME_MAX_LENGTH, message: "表示名は50文字以内で入力してください" }
+  validates :display_name,
+            format: { without: DISPLAY_NAME_FORBIDDEN, message: "表示名に使えない文字が含まれています" }
 
   # bcrypt は NUL 文字があると例外を出す（代入した時点でハッシュ化するため）。
   # ハッシュ化せずに値だけ持ち、上の形の確かめで断る
