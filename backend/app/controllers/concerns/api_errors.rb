@@ -22,7 +22,7 @@ module ApiErrors
   end
 
   def render_api_error(error)
-    render_error(status: error.status, code: error.code, message: error.message)
+    render_error(status: error.status, code: error.code, message: error.message, errors: error.errors)
   end
 
   def render_not_found
@@ -30,7 +30,7 @@ module ApiErrors
   end
 
   def render_bad_request
-    render_error(status: :bad_request, code: "BAD_REQUEST", message: "リクエストが正しくありません")
+    render_api_error(ApiError.bad_request)
   end
 
   # 入力の誤りは 422。項目の名前は画面と同じ camelCase、1項目に文言は1つ

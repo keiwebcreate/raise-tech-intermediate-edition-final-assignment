@@ -21,6 +21,11 @@ module AuthHelpers
     set_cookie_value(name).to_s.empty? && set_cookie_attributes(name).include?("max-age=0")
   end
 
+  # ログイン済みにする（アクセストークンの Cookie を入れる）
+  def sign_in(user)
+    cookies["access_token"] = AccessToken.issue(user)
+  end
+
   # Cookie を明示して送る（時刻を進めるテストでは、テストの Cookie 入れが期限切れとして送らなくなるため）
   def cookie_header(**values)
     { "Cookie" => values.map { |name, value| "#{name}=#{value}" }.join("; ") }

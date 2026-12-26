@@ -13,6 +13,7 @@ RSpec.describe ApplicationController, type: :controller do
       when "not_found" then User.find(0)
       when "invalid" then User.create!(email: "x")
       when "api" then raise ApiError.too_many_login_attempts
+      when "api_field" then raise ApiError.validation(field: "status", message: "状態を選んでください")
       end
     end
 
@@ -82,6 +83,14 @@ RSpec.describe ApplicationController, type: :controller do
 
       expect(response).to have_http_status(:too_many_requests)
       expect(body).to eq("code" => "TOO_MANY_LOGIN_ATTEMPTS", "message" => "しばらくしてから再度お試しください", "errors" => [])
+    end
+
+    it "ApiError が項目の誤りを持つときは errors で返す" do
+      get :index, params: { kind: "api_field" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(body).to eq("code" => "VALIDATION_ERROR", "message" => "入力内容を確認してください",
+                         "errors" => [ { "field" => "status", "message" => "状態を選んでください" } ])
     end
   end
 

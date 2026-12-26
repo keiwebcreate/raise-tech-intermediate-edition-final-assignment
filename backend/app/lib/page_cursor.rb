@@ -1,0 +1,49 @@
+# 一覧の続きの目印（detailed-design.md 2.6）。JSON を Base64url にしたもの。画面は中身を読まない・作らない
+module PageCursor
+  PAGE_SIZE = 20
+  # 1件多く読んで、次があるかを見る
+  FETCH_SIZE = PAGE_SIZE + 1
+  MAX_LENGTH = 500
+  # DB の bigint の上限。これより大きい数は、DB に渡すと失敗する
+  MAX_ID = 2**63 - 1
+  TIME_FORMAT = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\z/
+
+  # 日時は UTC のマイクロ秒まで入れる（ミリ秒で切ると、次のページで抜ける行が出る）
+  def self.encode(values)
+    data = values.transform_values { |value| value.respond_to?(:getutc) ? value.getutc.iso8601(6) : value }
+    Base64.urlsafe_encode64(data.to_json, padding: false)
+  end
+
+  # fields は読み取る項目と型（{ t: :time, i: :id }）。cursor がなければ nil。
+  # 読めない・型が違う・大きすぎるものは 400
+  def self.decode(cursor, fields)
+    return nil if cursor.nil?
+    raise ApiError.bad_request unless cursor.is_a?(String) && cursor.length.between?(1, MAX_LENGTH)
+
+    data = JSON.parse(Base64.urlsafe_decode64(cursor))
+    raise ApiError.bad_request unless data.is_a?(Hash)
+
+    fields.to_h { |name, type| [ name, read(data[name.to_s], type) ] }
+  rescue ArgumentError, EncodingError, JSON::ParserError
+    raise ApiError.bad_request
+  end
+
+  # rows は FETCH_SIZE 件まで読んだもの。[ 返す20件, nextCursor ] を返す。
+  # ブロックには返す最後の行が渡るので、目印に入れる値を返す
+  def self.paginate(rows)
+    items = rows.first(PAGE_SIZE)
+    next_cursor = rows.size > PAGE_SIZE ? encode(yield(items.last)) : nil
+    [ items, next_cursor ]
+  end
+
+  def self.read(value, type)
+    case type
+    when :id
+      return value if value.is_a?(Integer) && value.between?(1, MAX_ID)
+    when :time
+      return Time.iso8601(value) if value.is_a?(String) && TIME_FORMAT.match?(value)
+    end
+    raise ApiError.bad_request
+  end
+  private_class_method :read
+end
