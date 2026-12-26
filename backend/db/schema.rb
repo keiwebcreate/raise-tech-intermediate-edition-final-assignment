@@ -10,7 +10,45 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_000002) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_26_000004) do
+  create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.string "source", limit: 10, null: false
+    t.string "ndl_id"
+    t.string "isbn13", limit: 13
+    t.string "title", limit: 500, null: false
+    t.string "authors", limit: 500
+    t.string "publisher"
+    t.integer "published_year", limit: 2
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["isbn13"], name: "index_books_on_isbn13", unique: true
+    t.index ["ndl_id"], name: "index_books_on_ndl_id", unique: true
+    t.check_constraint "(`source` = _utf8mb4'ndl') = (`ndl_id` is not null)", name: "books_ndl_id"
+    t.check_constraint "`source` in (_utf8mb4'ndl',_utf8mb4'manual')", name: "books_source"
+  end
+
+  create_table "bookshelf_entries", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "book_id", null: false
+    t.string "status", limit: 20, null: false
+    t.integer "rating", limit: 1
+    t.string "review", limit: 1000
+    t.boolean "is_public", default: true, null: false
+    t.string "cover_image_key"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id", "is_public", "status"], name: "index_bookshelf_entries_on_book_id_and_is_public_and_status"
+    t.index ["book_id", "is_public", "updated_at"], name: "idx_on_book_id_is_public_updated_at_dc31c7dc09"
+    t.index ["cover_image_key"], name: "index_bookshelf_entries_on_cover_image_key", unique: true
+    t.index ["user_id", "book_id"], name: "index_bookshelf_entries_on_user_id_and_book_id", unique: true
+    t.index ["user_id", "status", "finished_at"], name: "index_bookshelf_entries_on_user_id_and_status_and_finished_at"
+    t.check_constraint "(`finished_at` is null) or (`status` = _utf8mb4'read')", name: "bookshelf_entries_finished_at_only_read"
+    t.check_constraint "(`rating` is null) or (`status` = _utf8mb4'read')", name: "bookshelf_entries_rating_only_read"
+    t.check_constraint "`rating` between 1 and 5", name: "bookshelf_entries_rating_range"
+    t.check_constraint "`status` in (_utf8mb4'want_to_read',_utf8mb4'reading',_utf8mb4'read')", name: "bookshelf_entries_status"
+  end
+
   create_table "refresh_tokens", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "token_hash", limit: 64, null: false
@@ -38,5 +76,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_000002) do
     t.check_constraint "`username` = lower(`username`)", name: "users_username_lower"
   end
 
+  add_foreign_key "bookshelf_entries", "books"
+  add_foreign_key "bookshelf_entries", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade
 end
