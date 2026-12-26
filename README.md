@@ -112,14 +112,23 @@ $env:HONTOMO_DATABASE_PASSWORD = '好きなパスワード'
 
 macOS・Linux は `export HONTOMO_DATABASE_PASSWORD='好きなパスワード'`。
 
+- **2回目からも同じ値を入れてください。** MySQL のパスワードは、最初に起動したときの値で決まります
+- `docker compose` のコマンドは（`stop` も含めて）、この変数を入れたターミナルで流します
+
 ### 2. サーバーを起動する
 
 ```bash
 docker compose up -d
+docker compose logs -f backend
+```
+
+初回はイメージの作成と部品（gem）の取り込みで数分かかります。ログに `Listening on` が出たら Ctrl+C でログの表示を抜けて、DB を作ります。
+
+```bash
 docker compose exec backend bin/rails db:prepare
 ```
 
-初回はイメージの作成と部品の取り込みで数分かかります。`http://127.0.0.1:3001/up` が表示されれば起動しています。
+`http://127.0.0.1:3001/up` が表示されれば起動しています。
 
 ### 3. 画面を起動する
 
