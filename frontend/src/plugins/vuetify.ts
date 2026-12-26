@@ -15,6 +15,8 @@ const hontomo = {
     'on-surface': '#1F2430',
     error: '#B3261E',
   },
+  // 入力欄の項目名などの薄い文字。初期の濃さだと、白の上でコントラスト 4.5:1 に届かない
+  variables: { 'medium-emphasis-opacity': 0.72 },
 }
 
 // テストでも同じ設定を使えるよう、作る関数として出す

@@ -28,7 +28,8 @@ default: &default
 
 development:
   <<: *default
-  database: hontomo_development
+  # E2E 用の Rails（compose.yaml の backend-e2e）は、DB_NAME で別の DB を使う
+  database: <%= ENV.fetch("DB_NAME") { "hontomo_development" } %>
 
 # Warning: The database defined as "test" will be erased and
 # re-generated from your development database when you run "rake".
