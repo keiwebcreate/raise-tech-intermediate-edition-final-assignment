@@ -90,6 +90,20 @@ RSpec.describe "ユーザーの API：本棚の一覧", type: :request do
       expect(first_page + titles).to eq(24.downto(0).map { |i| "本#{i}" })
     end
 
+    it "他人の「自分だけ」の記録は、2ページ目にも出ない", openapi: false do
+      25.times do |i|
+        entry(taro, "公開#{i}", created_at: base + i.minutes)
+        entry(taro, "自分だけ#{i}", created_at: base + i.minutes, is_public: false)
+      end
+
+      shelf
+      first_page = titles
+      shelf(cursor: response.parsed_body["nextCursor"])
+
+      expect(first_page + titles).to eq(24.downto(0).map { |i| "公開#{i}" })
+      expect(response.parsed_body["nextCursor"]).to be_nil
+    end
+
     it "まったく同じ時刻は id の順で、抜けない", openapi: false do
       25.times { |i| entry(taro, "本#{i}", created_at: base) }
 
