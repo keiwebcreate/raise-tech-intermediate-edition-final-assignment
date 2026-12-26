@@ -1,8 +1,5 @@
-<script setup lang="ts"></script>
-
 <template>
-  <v-container>
-    <!-- 仮のホーム。認証の画面を作るときに置き換える -->
-    <h1 class="text-h5">ほんとも</h1>
-  </v-container>
+  <!-- 仮のホーム。見出し「ホーム」はメニュー側（AppLayout）が出す。
+       投稿・タイムラインの機能（S-03）を作るときに、中身を置き換える -->
+  <p class="text-center text-medium-emphasis pa-8">まだ投稿がありません</p>
 </template>

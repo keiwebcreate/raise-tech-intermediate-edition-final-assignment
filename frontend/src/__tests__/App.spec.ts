@@ -11,9 +11,13 @@ import { reloadPage } from '@/shared/reload'
 
 vi.mock('@/shared/reload')
 
-async function mountAt(path: string, status: 'checking' | 'ready' | 'failed') {
+const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
+
+async function mountAt(path: string, status: 'checking' | 'ready' | 'failed', loggedIn = false) {
   const pinia = createPinia()
-  useAuthStore(pinia).status = status
+  const auth = useAuthStore(pinia)
+  auth.status = status
+  if (loggedIn) auth.user = me
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)
   const wrapper = mount(App, { global: { plugins: [pinia, router, createAppVuetify()] } })
@@ -43,6 +47,21 @@ describe('App', () => {
     expect(button.text()).toBe('もう一度読み込む')
     await button.trigger('click')
     expect(reloadPage).toHaveBeenCalledTimes(1)
+  })
+
+  it('ログインしていれば、メニューと画面の名前を付けて、ホームを出す', async () => {
+    const { wrapper } = await mountAt('/', 'ready', true)
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain('まだ投稿がありません'))
+    expect(wrapper.get('h1').text()).toBe('ホーム')
+    expect(wrapper.find('nav[aria-label="メニュー"]').exists()).toBe(true)
+  })
+
+  it('ログイン画面には、メニューを出さない', async () => {
+    const { wrapper } = await mountAt('/login', 'ready')
+
+    await vi.waitFor(() => expect(wrapper.find('form').exists()).toBe(true))
+    expect(wrapper.find('nav').exists()).toBe(false)
   })
 
   it('見つからない画面（S-19）：文言を出し、「ホームへ戻る」でホームへ移る', async () => {

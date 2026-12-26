@@ -8,6 +8,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     // 書かなければ「ログインしている人だけ」。guest はログインしていない人だけ、public は誰でも
     access?: 'guest' | 'public'
+    title?: string // 画面の上の帯に出す見出し
   }
 }
 

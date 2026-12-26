@@ -3,7 +3,13 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 // テストでも同じ一覧を使えるよう、別に出す
 export const routes: RouteRecordRaw[] = [
   // meta.access を書かない画面は、ログインしている人だけが開ける（features/auth/guard.ts）
-  { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
+  // meta.title は、画面の上の帯に出す見出し
+  {
+    path: '/',
+    name: 'home',
+    component: () => import('@/pages/HomePage.vue'),
+    meta: { title: 'ホーム' },
+  },
   {
     path: '/login',
     name: 'login',
