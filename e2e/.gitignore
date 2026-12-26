@@ -1,0 +1,4 @@
+node_modules
+# Playwright の報告・失敗したときの写真や動画（npm run report で開く）
+playwright-report
+test-results
