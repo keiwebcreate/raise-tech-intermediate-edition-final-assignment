@@ -6,6 +6,13 @@ Rails.application.routes.draw do
   get "up" => "rails/health#show", as: :rails_health_check
 
   namespace :api do
+    # 認証（authentication.md 8章）
+    scope :auth, controller: :auth do
+      get "csrf"
+      post "signup"
+      get "me"
+    end
+
     # ★いちばん最後に置く。上のどれにも当てはまらない /api の URL は 404 の JSON
     match "*path", to: "errors#not_found", via: :all
   end
