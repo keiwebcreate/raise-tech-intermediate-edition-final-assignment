@@ -34,6 +34,14 @@ RSpec.describe "本の API：感想の一覧", type: :request do
                                  "displayName" => "テスト太郎", "iconUrl" => nil)
     end
 
+    it "続きがあれば nextCursor を返す" do
+      create_list(:bookshelf_entry, 21, book: book, review: "感想")
+
+      reviews
+
+      expect(response.parsed_body["nextCursor"]).to be_present
+    end
+
     it "20件ずつ返し、同じ時刻（マイクロ秒だけ違う）でも抜けや重なりがない", openapi: false do
       base = Time.utc(2026, 12, 1, 0, 0, 0)
       25.times do |i|

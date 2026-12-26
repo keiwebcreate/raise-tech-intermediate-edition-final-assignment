@@ -23,6 +23,14 @@ RSpec.describe "本の API：検索", :memory_cache, type: :request do
       expect(response.parsed_body["items"].second).to include("bookId" => nil, "myStatus" => nil)
     end
 
+    it "総件数が残っていれば、次の目印を返す" do
+      stub_ndl(name: "search_authors")
+
+      get "/api/books/search", params: { q: "本" }
+
+      expect(response.parsed_body["nextCursor"]).to be_present
+    end
+
     it "言葉が空なら 422" do
       get "/api/books/search", params: { q: "" }
 

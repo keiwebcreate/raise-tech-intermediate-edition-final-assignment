@@ -66,6 +66,14 @@ RSpec.describe "ユーザーの API：本棚の一覧", type: :request do
       expect(titles).to eq([ "昔入れて最近読了", "間に入れた読書中", "あとで入れた読みたい本" ])
     end
 
+    it "続きがあれば nextCursor を返す" do
+      21.times { |i| entry(taro, "本#{i}") }
+
+      shelf
+
+      expect(response.parsed_body["nextCursor"]).to be_present
+    end
+
     it "20件ずつで、同じ時刻（マイクロ秒だけ違う）でも抜けや重なりがない", openapi: false do
       25.times do |i|
         entry(taro, "本#{i}", status: "read", finished_at: base + Rational(i, 1_000_000), created_at: base)
