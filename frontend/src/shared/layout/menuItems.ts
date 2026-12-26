@@ -1,12 +1,9 @@
-import {
-  mdiAccount,
-  mdiAccountOutline,
-  mdiHome,
-  mdiHomeOutline,
-  mdiMagnify,
-  mdiMagnifyExpand,
-} from '@mdi/js'
+import { mdiAccount, mdiAccountOutline, mdiHome, mdiHomeOutline, mdiMagnify } from '@mdi/js'
 import type { RouteLocationRaw } from 'vue-router'
+
+// MDI には塗りの虫めがねがないので、mdiMagnify のレンズの穴を埋めた形を使う
+const mdiMagnifyFilled =
+  'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3Z'
 
 export type MenuItem = {
   label: string
@@ -35,7 +32,7 @@ export function menuItems(username: string): MenuItem[] {
       path: '/search',
       mobile: 'bottom',
       icon: mdiMagnify,
-      activeIcon: mdiMagnifyExpand,
+      activeIcon: mdiMagnifyFilled,
     },
     {
       label: 'プロフィール',

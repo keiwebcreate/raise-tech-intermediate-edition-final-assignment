@@ -9,18 +9,20 @@ const STARS = [1, 2, 3, 4, 5]
   <fieldset class="stars">
     <legend>星</legend>
     <div class="row">
-      <label v-for="star in STARS" :key="star" class="star">
-        <input
-          type="radio"
-          name="rating"
-          class="d-sr-only"
-          :value="star"
-          :checked="rating === star"
-          @change="rating = star"
-        />
-        <span class="d-sr-only">星{{ star }}</span>
-        <span class="mark" aria-hidden="true">{{ rating && star <= rating ? '★' : '☆' }}</span>
-      </label>
+      <div class="five">
+        <label v-for="star in STARS" :key="star" class="star">
+          <input
+            type="radio"
+            name="rating"
+            class="d-sr-only"
+            :value="star"
+            :checked="rating === star"
+            @change="rating = star"
+          />
+          <span class="d-sr-only">星{{ star }}</span>
+          <span class="mark" aria-hidden="true">{{ rating && star <= rating ? '★' : '☆' }}</span>
+        </label>
+      </div>
       <button
         v-if="rating"
         type="button"
@@ -45,7 +47,10 @@ const STARS = [1, 2, 3, 4, 5]
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+}
+/* 星5つは横1列のまま（320px でも5つ目が次の行に落ちない幅にする） */
+.five {
+  display: flex;
 }
 .star {
   display: flex;
