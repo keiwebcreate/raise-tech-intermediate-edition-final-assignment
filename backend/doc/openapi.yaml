@@ -259,3 +259,1138 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/books":
+    post:
+      summary: create
+      tags:
+      - Api::Book
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                authors:
+                  type: string
+                publisher:
+                  type: string
+                publishedYear:
+                  type: integer
+                isbn:
+                  type: string
+              required:
+              - title
+              - isbn
+      responses:
+        '200':
+          description: 同じ ISBN の本があれば 200 でその本（作らない）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  authors:
+                    type: 'null'
+                  publisher:
+                    type: 'null'
+                  publishedYear:
+                    type: 'null'
+                  isbn13:
+                    type: string
+                  source:
+                    type: string
+                required:
+                - id
+                - title
+                - authors
+                - publisher
+                - publishedYear
+                - isbn13
+                - source
+        '201':
+          description: 手入力の本を作って 201
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  authors:
+                    type: string
+                  publisher:
+                    type: string
+                  publishedYear:
+                    type: integer
+                  isbn13:
+                    type: string
+                  source:
+                    type: string
+                required:
+                - id
+                - title
+                - authors
+                - publisher
+                - publishedYear
+                - isbn13
+                - source
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 入力の誤りは項目ごとの 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/books/import":
+    post:
+      summary: import
+      tags:
+      - Api::Book
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ndlId:
+                  type: string
+                title:
+                  type: string
+              required:
+              - ndlId
+      responses:
+        '200':
+          description: もう取り込んであれば 200
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  authors:
+                    type: string
+                  publisher:
+                    type: string
+                  publishedYear:
+                    type: integer
+                  isbn13:
+                    type: string
+                  source:
+                    type: string
+                required:
+                - id
+                - title
+                - authors
+                - publisher
+                - publishedYear
+                - isbn13
+                - source
+        '201':
+          description: 検索でとっておいた答えから本を作って 201（画面の題名は使わない）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  authors:
+                    type: string
+                  publisher:
+                    type: string
+                  publishedYear:
+                    type: integer
+                  isbn13:
+                    type: string
+                  source:
+                    type: string
+                required:
+                - id
+                - title
+                - authors
+                - publisher
+                - publishedYear
+                - isbn13
+                - source
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 検索から1時間たっていると 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: ndlId がなければ 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/books/search":
+    get:
+      summary: search
+      tags:
+      - Api::Book
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 総件数が残っていれば、次の目印を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ndlId:
+                          type: string
+                        isbn13:
+                          type:
+                          - string
+                          - 'null'
+                        title:
+                          type: string
+                        authors:
+                          type:
+                          - string
+                          - 'null'
+                        publisher:
+                          type:
+                          - string
+                          - 'null'
+                        publishedYear:
+                          type:
+                          - integer
+                          - 'null'
+                        bookId:
+                          type:
+                          - integer
+                          - 'null'
+                        myStatus:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - ndlId
+                      - isbn13
+                      - title
+                      - authors
+                      - publisher
+                      - publishedYear
+                      - bookId
+                      - myStatus
+                  nextCursor:
+                    type:
+                    - string
+                    - 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない cursor は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 言葉が空なら 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+        '503':
+          description: NDL が止まっていると 503
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/books/{id}":
+    get:
+      summary: show
+      tags:
+      - Api::Book
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 記録がなければ、平均は null・人数は 0・myEntry は null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  authors:
+                    type: string
+                  publisher:
+                    type: string
+                  publishedYear:
+                    type: integer
+                  isbn13:
+                    type: 'null'
+                  source:
+                    type: string
+                  ratingAverage:
+                    type:
+                    - number
+                    - 'null'
+                    format: float
+                  ratingCount:
+                    type: integer
+                  statusCounts:
+                    type: object
+                    properties:
+                      read:
+                        type: integer
+                      reading:
+                        type: integer
+                      wantToRead:
+                        type: integer
+                    required:
+                    - read
+                    - reading
+                    - wantToRead
+                  myEntry:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      book:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          title:
+                            type: string
+                          authors:
+                            type: string
+                          publisher:
+                            type: string
+                          publishedYear:
+                            type: integer
+                          isbn13:
+                            type: 'null'
+                          source:
+                            type: string
+                        required:
+                        - id
+                        - title
+                        - authors
+                        - publisher
+                        - publishedYear
+                        - isbn13
+                        - source
+                      status:
+                        type: string
+                      rating:
+                        type: integer
+                      review:
+                        type: string
+                      isPublic:
+                        type: boolean
+                      coverUrl:
+                        type: 'null'
+                      finishedAt:
+                        type: string
+                      createdAt:
+                        type: string
+                      updatedAt:
+                        type: string
+                    required:
+                    - id
+                    - book
+                    - status
+                    - rating
+                    - review
+                    - isPublic
+                    - coverUrl
+                    - finishedAt
+                    - createdAt
+                    - updatedAt
+                required:
+                - id
+                - title
+                - authors
+                - publisher
+                - publishedYear
+                - isbn13
+                - source
+                - ratingAverage
+                - ratingCount
+                - statusCounts
+                - myEntry
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない本は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/books/{id}/reviews":
+    get:
+      summary: reviews
+      tags:
+      - Api::Book
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 続きがあれば nextCursor を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        rating:
+                          type:
+                          - integer
+                          - 'null'
+                        review:
+                          type: string
+                        updatedAt:
+                          type: string
+                      required:
+                      - user
+                      - rating
+                      - review
+                      - updatedAt
+                  nextCursor:
+                    type:
+                    - string
+                    - 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない cursor は 400（ない本でも、先に 400）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない本は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/bookshelf/{book_id}":
+    delete:
+      summary: destroy
+      tags:
+      - Api::Bookshelf
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: 自分の記録を消して 204（本は残る）
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 自分の記録がなければ、他人の記録があっても 404（他人のは消えない）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    put:
+      summary: update
+      tags:
+      - Api::Bookshelf
+      parameters:
+      - name: book_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                isPublic:
+                  type: boolean
+                rating:
+                  type: integer
+                review:
+                  type: string
+              required:
+              - status
+              - isPublic
+              - rating
+      responses:
+        '200':
+          description: もう本棚にある本は、同じ記録を変える
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  book:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
+                  status:
+                    type: string
+                  rating:
+                    type: integer
+                  review:
+                    type:
+                    - string
+                    - 'null'
+                  isPublic:
+                    type: boolean
+                  coverUrl:
+                    type: 'null'
+                  finishedAt:
+                    type: string
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                required:
+                - id
+                - book
+                - status
+                - rating
+                - review
+                - isPublic
+                - coverUrl
+                - finishedAt
+                - createdAt
+                - updatedAt
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない本は 404（入力の誤りより先）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 入力の誤りは項目ごとの 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/users/{username}":
+    get:
+      summary: show
+      tags:
+      - Api::User
+      parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 名前・登録した日・読了した冊数（公開の記録だけ）を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  username:
+                    type: string
+                  displayName:
+                    type: string
+                  iconUrl:
+                    type: 'null'
+                  isMe:
+                    type: boolean
+                  bio:
+                    type: 'null'
+                  joinedAt:
+                    type: string
+                  readCount:
+                    type: integer
+                required:
+                - id
+                - username
+                - displayName
+                - iconUrl
+                - isMe
+                - bio
+                - joinedAt
+                - readCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: いない人は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/users/{username}/bookshelf":
+    get:
+      summary: bookshelf
+      tags:
+      - Api::User
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 続きがあれば nextCursor を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        book:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            title:
+                              type: string
+                            authors:
+                              type: 'null'
+                            publisher:
+                              type: 'null'
+                            publishedYear:
+                              type: 'null'
+                            isbn13:
+                              type: 'null'
+                            source:
+                              type: string
+                          required:
+                          - id
+                          - title
+                          - authors
+                          - publisher
+                          - publishedYear
+                          - isbn13
+                          - source
+                        status:
+                          type: string
+                        rating:
+                          type:
+                          - integer
+                          - 'null'
+                        review:
+                          type:
+                          - string
+                          - 'null'
+                        isPublic:
+                          type: boolean
+                        coverUrl:
+                          type: 'null'
+                        finishedAt:
+                          type:
+                          - string
+                          - 'null'
+                        createdAt:
+                          type: string
+                        updatedAt:
+                          type: string
+                      required:
+                      - id
+                      - book
+                      - status
+                      - rating
+                      - review
+                      - isPublic
+                      - coverUrl
+                      - finishedAt
+                      - createdAt
+                      - updatedAt
+                  nextCursor:
+                    type:
+                    - string
+                    - 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 知らない status は 400（いない人でも、先に 400）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: いない人は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors

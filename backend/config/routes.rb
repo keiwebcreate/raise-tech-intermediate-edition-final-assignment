@@ -16,6 +16,26 @@ Rails.application.routes.draw do
       get "me"
     end
 
+    # 本・本棚（book.md 8章）。id は数字だけに当てる（"12abc" を 12 と読まない）。
+    # search・import は {id} より前に書く
+    scope format: false do
+      scope :books, controller: :books do
+        get "search"
+        post "import"
+        post "/", action: :create
+        get ":id", action: :show, constraints: { id: /\d+/ }
+        get ":id/reviews", action: :reviews, constraints: { id: /\d+/ }
+      end
+      scope :bookshelf, controller: :bookshelf, constraints: { book_id: /\d+/ } do
+        put ":book_id", action: :update
+        delete ":book_id", action: :destroy
+      end
+      scope :users, controller: :users do
+        get ":username", action: :show
+        get ":username/bookshelf", action: :bookshelf
+      end
+    end
+
     # ★いちばん最後に置く。上のどれにも当てはまらない /api の URL は 404 の JSON
     match "*path", to: "errors#not_found", via: :all
   end

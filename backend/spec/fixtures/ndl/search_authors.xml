@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.0">
+  <channel>
+    <openSearch:totalResults>45</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>20</openSearch:itemsPerPage>
+    <item>
+      <dc:title>2人の本</dc:title>
+      <dc:creator>石井, 聖岳, 1976-</dc:creator>
+      <dc:creator>森, 絵都, 1968-</dc:creator>
+      <dc:publisher>出版社A</dc:publisher>
+      <dc:date xsi:type="dcterms:W3CDTF">2020</dc:date>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000009369780</dc:identifier>
+    </item>
+    <item>
+      <dc:title>団体の本</dc:title>
+      <dc:creator>読売新聞社</dc:creator>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000001</dc:identifier>
+    </item>
+    <item>
+      <dc:title>没年の本</dc:title>
+      <dc:creator>夏目, 漱石, 1867-1916</dc:creator>
+      <dc:date xsi:type="dcterms:W3CDTF">0999</dc:date>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000002</dc:identifier>
+    </item>
+    <item>
+      <dc:title>外国の本</dc:title>
+      <dc:creator>Rowling, J. K.</dc:creator>
+      <dc:creator>ドイル, アーサー・コナン, 1859-1930</dc:creator>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000003</dc:identifier>
+    </item>
+    <item>
+      <dc:title>guidだけの本</dc:title>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I000000000004</guid>
+    </item>
+    <item>
+      <dc:title>誤りの ISBN の本</dc:title>
+      <dc:identifier xsi:type="dcndl:ISBN">4-00-000000-1</dc:identifier>
+      <dc:identifier xsi:type="dcndl:ISBN">4-19-894979-4</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000005</dc:identifier>
+    </item>
+    <item>
+      <dc:creator>題名のない本の著者</dc:creator>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000006</dc:identifier>
+    </item>
+    <item>
+      <dc:title>IDのない本</dc:title>
+      <dc:creator>だれか</dc:creator>
+    </item>
+    <item>
+      <dc:title>ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ</dc:title>
+      <dc:creator>長, 題名</dc:creator>
+      <dcndl:volume>下</dcndl:volume>
+      <dc:identifier xsi:type="dcndl:NDLBibID">000000000007</dc:identifier>
+    </item>
+  </channel>
+</rss>

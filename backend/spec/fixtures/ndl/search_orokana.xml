@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:openSearch="http://a9.com/-/spec/opensearchrss/1.0/" xmlns:dcndl="http://ndl.go.jp/dcndl/terms/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.0">
+  <channel>
+    <title>愚かな薔薇 - 国立国会図書館サーチ OpenSearch</title>
+    <openSearch:totalResults>3</openSearch:totalResults>
+    <openSearch:startIndex>1</openSearch:startIndex>
+    <openSearch:itemsPerPage>20</openSearch:itemsPerPage>
+    <item>
+      <title>愚かな薔薇</title>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033816429</guid>
+      <dc:title>愚かな薔薇</dc:title>
+      <dc:creator>恩田, 陸, 1964-</dc:creator>
+      <dcndl:volume>上</dcndl:volume>
+      <dc:publisher>徳間書店</dc:publisher>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dcterms:issued>2024.12</dcterms:issued>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-19-894979-2</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033816429</dc:identifier>
+    </item>
+    <item>
+      <title>愚かな薔薇</title>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I033818691</guid>
+      <dc:title>愚かな薔薇</dc:title>
+      <dc:creator>恩田, 陸, 1964-</dc:creator>
+      <dcndl:volume>下</dcndl:volume>
+      <dc:publisher>徳間書店</dc:publisher>
+      <dc:date xsi:type="dcterms:W3CDTF">2024</dc:date>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-19-894980-8</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">033818691</dc:identifier>
+    </item>
+    <item>
+      <title>愚かな薔薇</title>
+      <category>図書</category>
+      <category>紙</category>
+      <guid isPermaLink="true">https://ndlsearch.ndl.go.jp/books/R100000002-I031864983</guid>
+      <dc:title>愚かな薔薇</dc:title>
+      <dc:creator>恩田, 陸, 1964-</dc:creator>
+      <dc:publisher>徳間書店</dc:publisher>
+      <dc:date xsi:type="dcterms:W3CDTF">2021</dc:date>
+      <dc:identifier xsi:type="dcndl:ISBN">978-4-19-865347-7</dc:identifier>
+      <dc:identifier xsi:type="dcndl:NDLBibID">031864983</dc:identifier>
+    </item>
+  </channel>
+</rss>

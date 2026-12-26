@@ -1,12 +1,14 @@
 # API がエラーを返すときの例外（detailed-design.md 2.5・11.4）
 # 名前ごとにクラスを作らず、この1つに状態コード・code・文言を渡す。ApplicationController がまとめて JSON にする
 class ApiError < StandardError
-  attr_reader :status, :code
+  attr_reader :status, :code, :errors
 
-  def initialize(status:, code:, message:)
+  # errors は項目ごとの誤り [ { field:, message: } ]。field は画面と同じ camelCase の名前
+  def initialize(status:, code:, message:, errors: [])
     super(message)
     @status = status
     @code = code
+    @errors = errors
   end
 
   def self.unauthenticated
@@ -24,7 +26,39 @@ class ApiError < StandardError
         message: "しばらくしてから再度お試しください")
   end
 
+  def self.bad_request
+    new(status: :bad_request, code: "BAD_REQUEST", message: "リクエストが正しくありません")
+  end
+
+  # 1つの項目の入力の誤り。モデルの確かめ（validates）にできないものに使う
+  def self.validation(field:, message:)
+    new(status: :unprocessable_content, code: "VALIDATION_ERROR", message: "入力内容を確認してください",
+        errors: [ { field: field, message: message } ])
+  end
+
   def self.not_found(code: "NOT_FOUND", message: "ページが見つかりません")
     new(status: :not_found, code: code, message: message)
+  end
+
+  def self.book_not_found
+    not_found(code: "BOOK_NOT_FOUND", message: "この本は見つかりません")
+  end
+
+  def self.bookshelf_entry_not_found
+    not_found(code: "BOOKSHELF_ENTRY_NOT_FOUND", message: "この記録は見つかりません")
+  end
+
+  def self.user_not_found
+    not_found(code: "USER_NOT_FOUND", message: "このアカウントは存在しません")
+  end
+
+  def self.book_candidate_expired
+    new(status: :conflict, code: "BOOK_CANDIDATE_EXPIRED",
+        message: "本の情報の期限が切れました。もう一度検索してください")
+  end
+
+  def self.book_search_unavailable
+    new(status: :service_unavailable, code: "BOOK_SEARCH_UNAVAILABLE",
+        message: "今は本を探せません。時間をおいて再度お試しください")
   end
 end
