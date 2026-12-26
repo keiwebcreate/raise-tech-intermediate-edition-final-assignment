@@ -1,4 +1,4 @@
-# サーバー（backend/）の CI：RuboCop・Brakeman・bundler-audit・RSpec（detailed-design.md 8.3・tech-stack.md 3.4）
+# サーバー（backend/）の CI：RuboCop・Brakeman・bundler-audit・RSpec・API の仕様書の確認（detailed-design.md 8.3・tech-stack.md 3.4）
 # main への PR と、main への push（マージ）で毎回動く。backend/ が変わっていなければ、手順を飛ばして合格で終わる
 # （飛ばしても合格になるので、マージに必須のチェックにできる。ジョブの名前 backend がチェックの名前になる）
 # テストの DB は、サービスのコンテナの MySQL 8.4.13（開発と同じ版）。Docker の compose は使わない
@@ -101,6 +101,16 @@ jobs:
           DB_PORT: 3306
           HONTOMO_DATABASE_PASSWORD: ""
         run: bundle exec rspec
+
+      # 仕様書を作り直して、Git に入っているものと比べる（作り直し忘れを防ぐ。detailed-design.md 8.2）
+      - name: API の仕様書の確認（rspec-openapi）
+        if: steps.filter.outputs.backend == 'true'
+        env:
+          RAILS_ENV: test
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          HONTOMO_DATABASE_PASSWORD: ""
+        run: bin/openapi --check
 
       # 失敗したときだけ、カバレッジとテストのログを残す（Actions の画面からダウンロードできる。7日で消える）
       - name: 報告を残す

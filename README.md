@@ -1,0 +1,160 @@
+# ほんとも（Hontomo）
+
+読書の記録を中心にした SNS アプリです。読んだ本を本棚に記録して感想を投稿し、グループを作って、読書会などの小さなイベントを募集できます。
+
+RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを作り続ける）として開発しています。講義の候補の **BookLog（読書記録）** と **MeetHub（勉強会・イベント掲示板）** を組み合わせました。
+
+## 現在の状況（2026-12-26 時点）
+
+**設計と環境構築まで終わり、これから機能を実装します。** 今の画面は、仮のホームと「ページが見つかりません」の画面だけで、API はヘルスチェック（`/up`）だけです。AWS へのデプロイもまだです。
+
+| 工程 | 状況 | 成果物 |
+|---|---|---|
+| 要件定義 | 完了 | [要件定義書](docs/requirements.md) |
+| 基本設計 | 完了 | [機能一覧・機能定義書](docs/features.md)・[画面設計書](docs/screen-design.md)・[DB 設計書](docs/database-design.md)・[技術スタック](docs/tech-stack.md)・[インフラ構成](docs/infrastructure.md) |
+| 詳細設計 | 完了 | [詳細設計書](docs/detailed-design.md)（API の共通の決まりと一覧） |
+| 環境構築 | 完了 | Docker の開発環境・CI・E2E テストの土台・API の仕様書を作るしくみ |
+| 実装・テスト | **これから**（最初は認証） | — |
+| AWS へのデプロイ | これから | — |
+
+## 作る機能
+
+上から順に作ります（どれもまだ実装前です）。
+
+| 順 | 機能 | 主な内容 |
+|---|---|---|
+| 1 | 認証 | 新規登録・ログイン・ログアウト |
+| 2 | 本・本棚 | 国立国会図書館サーチで本を探す／手で入れる。状態（読みたい・読書中・読了）・星・感想・表紙の画像。公開か自分だけかを選ぶ |
+| 3 | 投稿・タイムライン | 280文字＋画像4枚まで。本を付けられる。「すべて」「フォロー中」のタブ |
+| 4 | つながり | コメントと返信・いいね・プロフィール・フォロー |
+| 5 | イベント | 定員・締め切り・キャンセル待ち・**自動の繰り上げ**・変更と中止 |
+| 6 | グループ | 誰でも入れる／承認制。「グループ」のタブ。イベントの複製 |
+| 7 | そのほか | 通知・ユーザー検索・ハッシュタグ・退会 |
+| 8 | 広める・見せる | 動画の投稿・リポスト |
+| 9 | 記事 | 見出しや画像の入った長い文章・下書き |
+
+画面のイメージは [`docs/mockups/`](docs/mockups/) の HTML の見本で見られます（手元に取得して `index.html` を開きます。色は仮です）。
+
+### 設計で特に気をつけたところ
+
+- **定員を超えない**：同時に申し込みがあっても超えないように、DB の行をロックします。ロックの前に普通の読み取りをすると超えることを、実際に MySQL で試して確かめました
+- **見せてはいけないものはサーバーで守る**：承認制グループの投稿・オンラインの URL・「自分だけ」の本棚・下書きは、一覧・検索・通知のどこからも出しません。他人のものは「ない（404）」と同じ扱いにします
+- **ログインの安全**：JWT を HttpOnly の Cookie に入れ、CSRF の対策をします。API だけの Rails では標準の CSRF 対策がそのままでは効かないことを、試して確かめてから設計しました
+
+## 技術スタック
+
+課題の条件で、前のアプリ（React＋Spring Boot＋PostgreSQL など）と違う技術を選んでいます。
+
+| 分類 | 技術 |
+|---|---|
+| 画面 | Vue 3.5・TypeScript 6・Vite 8・Vuetify 4・Pinia・Vue Router・axios |
+| サーバー | Ruby 4.0・Ruby on Rails 8.1（API だけ） |
+| DB | MySQL 8.4 |
+| テスト | RSpec・Vitest・Vue Test Utils・Playwright・axe（アクセシビリティ） |
+| 開発環境 | Docker（MySQL・Rails・S3 の代わりの S3Mock・Swagger UI）・Node.js 26 |
+| CI | GitHub Actions |
+| 本番（予定） | AWS シドニー：CloudFront・S3・ALB・ECS Fargate・RDS（Terraform で作る） |
+
+版の細かい番号と選んだ理由は [技術スタック](docs/tech-stack.md) にあります。
+
+## 本番の構成（予定）
+
+```mermaid
+flowchart LR
+  U[ブラウザ] -->|HTTPS| CF[CloudFront]
+  CF -->|画面| WEB[(S3<br>Vue)]
+  CF -->|/api/*| ALB[ALB]
+  ALB --> RAILS[ECS Fargate<br>Rails]
+  RAILS --> RDS[(RDS MySQL)]
+  RAILS --> FILES[(S3<br>画像・動画)]
+  RAILS --> NDL[国立国会図書館サーチ]
+```
+
+詳しくは [インフラ構成](docs/infrastructure.md) を見てください。
+
+## 開発の進め方
+
+- **テスト駆動開発（TDD）**：サーバーの API・モデル・サービスと画面のロジックは、先にテストを書いて失敗を確かめてから実装します
+- **イシュー → ブランチ → PR**：`main` には直接 push せず、Squash and merge で取り込みます
+- **CI が通らないとマージできない**：`main` の保護で、次の2つを必須にしています
+
+| チェック | 中身 |
+|---|---|
+| `backend` | RuboCop（書き方）・Brakeman（セキュリティ）・bundler-audit（部品の弱点）・RSpec・API の仕様書の作り直し忘れの確認 |
+| `frontend` | 本番の部品の弱点の検査・oxlint・ESLint・Prettier・型チェック・Vitest・ビルド |
+
+- **API の仕様書**：テストから自動で作り（rspec-openapi）、開発中は Swagger UI で見ます。API はまだないので、仕様書のファイルもまだありません
+- **E2E テスト**：今は手元で流します（6種類のブラウザ）。認証の画面ができたら CI に入れます
+- 開発には AI（Claude Code）を使っています
+
+## フォルダ構成
+
+| 場所 | 中身 |
+|---|---|
+| `backend/` | Rails（API） |
+| `frontend/` | Vue（画面） |
+| `e2e/` | E2E テスト（Playwright） |
+| `docs/` | 設計書と画面の見本 |
+| `compose.yaml` | 開発用のコンテナ |
+| `.github/workflows/` | CI |
+
+## 手元で動かす
+
+必要なもの：Docker Desktop・Node.js 26・Git。Ruby と MySQL は入れなくて大丈夫です（コンテナの中で動きます）。
+
+### 1. DB のパスワードを環境変数に入れる
+
+パスワードはファイルに書かず、環境変数 `HONTOMO_DATABASE_PASSWORD` から読みます。好きな値を決めて入れてください（PowerShell の例。そのターミナルの中だけ有効です）。
+
+```powershell
+$env:HONTOMO_DATABASE_PASSWORD = '好きなパスワード'
+```
+
+macOS・Linux は `export HONTOMO_DATABASE_PASSWORD='好きなパスワード'`。
+
+- **2回目からも同じ値を入れてください。** MySQL のパスワードは、最初に起動したときの値で決まります
+- `docker compose` のコマンドは（`stop` も含めて）、この変数を入れたターミナルで流します
+
+### 2. サーバーを起動する
+
+```bash
+docker compose up -d
+docker compose logs -f backend
+```
+
+初回はイメージの作成と部品（gem）の取り込みで数分かかります。ログに `Listening on` が出たら Ctrl+C でログの表示を抜けて、DB を作ります。
+
+```bash
+docker compose exec backend bin/rails db:prepare
+```
+
+`http://127.0.0.1:3001/up` が表示されれば起動しています。
+
+### 3. 画面を起動する
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+`http://localhost:5175` を開きます。
+
+| ポート | 使うもの |
+|---|---|
+| 5175 | 画面（Vite） |
+| 3001 | API（Rails） |
+| 3310 | MySQL |
+| 9091 | S3 の代わり（S3Mock） |
+| 9092 | Swagger UI（仕様書のファイルができるまでは「読み込めない」と表示されます） |
+
+### テストを流す
+
+| 対象 | コマンド |
+|---|---|
+| サーバー（書き方・セキュリティ・テストをまとめて） | `docker compose exec backend bin/ci` |
+| 画面（型・書き方・テスト・ビルド） | `frontend/` で `npm run check` |
+| E2E（Chrome） | `e2e/` で `npm ci` → `npx playwright install chromium` → `npm test`（先に `frontend/` で `npm ci`。開発の画面のサーバーは止める） |
+| E2E（6種類のブラウザ） | `e2e/` で `npx playwright install` → `npm run test:all`（Edge は別に入っている必要があります） |
+
+止めるときは `docker compose stop` です。

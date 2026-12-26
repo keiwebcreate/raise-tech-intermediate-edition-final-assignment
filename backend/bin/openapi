@@ -1,0 +1,33 @@
+#!/usr/bin/env ruby
+# API の仕様書（doc/openapi.yaml）を request spec から作る（detailed-design.md 8.2）
+#   bin/openapi          作り直して doc/openapi.yaml に書く
+#   bin/openapi --check  作り直したものと doc/openapi.yaml を比べ、違えば失敗にする（CI・bin/ci）
+# rspec-openapi は前のファイルに書き足すので、毎回、空の一時フォルダにまっさらから作る
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+Dir.chdir(File.expand_path("..", __dir__))
+saved = "doc/openapi.yaml"
+
+Dir.mktmpdir do |dir|
+  fresh = File.join(dir, "openapi.yaml")
+  # 順番を決めて流す（ランダムな順だと、同じ API の説明文がどのテストのものになるか変わる）
+  env = { "RAILS_ENV" => "test", "OPENAPI" => "1", "OPENAPI_PATH" => fresh }
+  output, status = Open3.capture2e(env, "bundle", "exec", "rspec", "spec/requests", "--order", "defined")
+  puts output
+  abort("request spec が失敗しました") unless status.success?
+  # 仕様書の組み立てに失敗しても、RSpec は成功で終わる。その API が抜けたまま通さない
+  abort("仕様書に書けなかった API があります（上のエラーを見る）") if output.include?("RSpec::OpenAPI got errors")
+
+  if !ARGV.include?("--check")
+    File.exist?(fresh) ? FileUtils.cp(fresh, saved) : FileUtils.rm_f(saved)
+    puts File.exist?(saved) ? "#{saved} を作りました" : "仕様書に載せる API がまだありません"
+  elsif !File.exist?(fresh) && !File.exist?(saved)
+    puts "仕様書に載せる API がまだありません"
+  else
+    old, new = [ saved, fresh ].map { |path| File.exist?(path) ? path : File::NULL }
+    system("diff", "-u", old, new) || abort("#{saved} が古くなっています。bin/openapi で作り直してコミットしてください")
+    puts "#{saved} は最新です"
+  end
+end

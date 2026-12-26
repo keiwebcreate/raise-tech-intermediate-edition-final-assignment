@@ -9,6 +9,8 @@ CI.run do
   step "Security: Brakeman code analysis", "bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error"
   # テストは RSpec（minitest の bin/rails test は使わない。test/ フォルダもない）
   step "Tests: RSpec", "bundle exec rspec"
+  # API の仕様書の作り直し忘れを見つける（detailed-design.md 8.2）
+  step "Docs: OpenAPI", "bin/openapi --check"
   step "Tests: Seeds", "env RAILS_ENV=test bin/rails db:seed:replant"
 
   # Optional: set a green GitHub commit status to unblock PR merge.

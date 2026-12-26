@@ -2,10 +2,10 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.2 |
-| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映 |
+| 版 | 1.3 |
+| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
-| イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2） |
+| イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3） |
 
 ## 1. はじめに
 
@@ -738,17 +738,20 @@ production:
 
 | 項目 | 決まり |
 |---|---|
-| 作り方 | `OPENAPI=1 bundle exec rspec spec/requests` で `backend/doc/openapi.yaml` を作る（rspec-openapi 0.37.1 は **OpenAPI 3.2.0** の形で書き出す） |
+| 作り方 | `docker compose exec backend bin/openapi` で `backend/doc/openapi.yaml` を作る（中で `OPENAPI=1` を付けて `spec/requests` を流す。rspec-openapi 0.37.1 は **OpenAPI 3.2.0** の形で書き出す） |
+| 中身 | **毎回まっさらから作る**（手で書き足さない。共通の形の正は3章）。**例の値は載せない**（テストの id や時刻で、流すたびに変わるため。形だけ載せる） |
 | Git | `backend/doc/openapi.yaml` は **Git に入れる**（PR で API の変化が差分で見える） |
-| CI | CI で作り直し、差分があれば失敗にする（仕様書の作り直し忘れを防ぐ） |
-| 開発中の見方 | `compose.yaml` に **Swagger UI のコンテナ**（`swaggerapi/swagger-ui:v5.36.0`）を足し、`127.0.0.1:9092` で開く（9章 #4 で、OpenAPI 3.2.0 の仕様書を表示できると確かめた） |
+| CI | `bin/openapi --check` で作り直し、差分があれば失敗にする（仕様書の作り直し忘れを防ぐ。`bin/ci` でも流す） |
+| 開発中の見方 | `compose.yaml` に **Swagger UI のコンテナ**（`swaggerapi/swagger-ui:v5.36.0`）を足し、`127.0.0.1:9092` で開く（9章 #4 で、OpenAPI 3.2.0 の仕様書を表示できると確かめた）。**見るだけ**（「Try it out」は出さない。別のオリジンなので API は呼べない） |
 | 本番 | 出さない（Swagger UI は開発のコンテナだけ。Rails には仕様書を配る URL を作らない） |
 
 ### 8.3 CI と E2E（[tech-stack.md](tech-stack.md) 7章の持ち越し）
 
 - CI は環境構築の最初に作る（N-43。変わらず）：Rails（RuboCop・Brakeman・RSpec＋MySQL のサービス）・Vue（本番の部品の弱点の検査〈`npm audit --omit=dev`〉・lint〈oxlint・ESLint〉・整形〈Prettier〉・型チェック・Vitest・ビルド）・仕様書の差分（8.2）
-  - Rails の CI（`ci-backend.yml`・ジョブ名 `backend`・#21）と Vue の CI（`ci-frontend.yml`・ジョブ名 `frontend`・#23）はできた。仕様書の差分の CI は、まだない（環境構築の残り）
+  - Rails の CI（`ci-backend.yml`・ジョブ名 `backend`・#21）と Vue の CI（`ci-frontend.yml`・ジョブ名 `frontend`・#23）はできた。仕様書の差分の確認は `ci-backend.yml` に入れた（#25）
+  - main の保護の必須のチェックは `backend`・`frontend`（#25。最新の main を取り込んでいることまでは求めない）
 - **E2E（Playwright）を CI に入れるのは、認証の画面（A-01〜A-04）ができたとき**。それ以降は PR ごとに流す。CI では MySQL・Rails・Vite を立ててから流す
+  - `e2e/` はできた（#25）。手元では、本番用に作った画面を `vite preview`（5175）で出して流す。Rails と E2E 用の DB の起動は、認証の画面を作るときに足す
 
 ---
 
@@ -990,3 +993,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。10章の28項目はすべて案のとおり。見直しで、一覧の目印の日時をマイクロ秒まで持つ決まり（2.6）・繰り上げの中止の確かめ（5.2）を足した（#17） |
 | 1.1 | 2026-12-21 | 詳細設計の後半。機能定義書14本に API の章を足し、それに合わせて 2.5・2.6・2.7・3章・4.3・7章を直した。API の一覧と対応表（11章）・版1.1 で決めたこと（12章）を足した（#19。2026-12-21 にユーザーの確認を受けて確定） |
 | 1.2 | 2026-12-26 | 画面の環境構築（#23）の反映：8.3 の Vue の CI に、整形のチェックと本番の部品の弱点の検査（`npm audit --omit=dev`）を足し、できた CI を書いた |
+| 1.3 | 2026-12-26 | 環境構築の残り（#25）の反映：8.2 に `bin/openapi`・まっさらから作る・例の値は載せない・見るだけ、8.3 に仕様書の確認・必須のチェック・`e2e/` |

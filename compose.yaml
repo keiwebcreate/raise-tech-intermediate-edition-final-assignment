@@ -1,5 +1,6 @@
 # 開発用の MySQL・S3 の代わり（S3Mock）・Rails（tech-stack.md 2章）
 # 起動：docker compose up -d ／ 停止：docker compose stop ／ Rails のコマンド：docker compose exec backend <コマンド>
+# Swagger UI（API の仕様書を見る画面）は http://127.0.0.1:9092
 # DB のパスワードはファイルに書かず、Windows のユーザー環境変数 HONTOMO_DATABASE_PASSWORD から読む（なければエラーで止まる）
 # ポートはすべて 127.0.0.1 だけに開く（自分の PC からだけつなげる）。ほかのプロジェクトのポートと重ならない番号にしてある
 name: hontomo
@@ -43,6 +44,20 @@ services:
       - "127.0.0.1:9091:9090"
     volumes:
       - s3-data:/s3mockroot
+
+  # API の仕様書（backend/doc/openapi.yaml）を見る画面。開発だけで使い、本番には出さない（detailed-design.md 8.2）
+  # 仕様書がまだないときは「Failed to load API definition」と出る。作るのは docker compose exec backend bin/openapi
+  swagger:
+    image: swaggerapi/swagger-ui:v5.36.0
+    environment:
+      SWAGGER_JSON_URL: /doc/openapi.yaml
+      # 見るだけにする（別のオリジンなので、ここから API は呼べない）
+      SUPPORTED_SUBMIT_METHODS: "[]"
+    ports:
+      - "127.0.0.1:9092:8080"
+    volumes:
+      # ファイルではなくフォルダを渡す（ファイルがないときに Docker が同じ名前のフォルダを作ってしまうのを防ぐ。作り直しもすぐ映る）
+      - ./backend/doc:/usr/share/nginx/html/doc:ro
 
   # Rails（API だけ）。コードは PC の backend/ をそのまま渡すので、書き換えるとすぐ反映される
   backend:
