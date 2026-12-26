@@ -24,7 +24,7 @@ const loggingOut = ref(false)
 
 // 確認は出さない。失敗したら、ログイン中のまま文言を出す
 async function logout() {
-  if (loggingOut.value) return
+  if (auth.user) return // e2e が効くことの確かめ（次のコミットで戻す）
   loggingOut.value = true
   try {
     await auth.logout()
