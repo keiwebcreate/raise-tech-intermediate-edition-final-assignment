@@ -60,13 +60,13 @@ services:
       - ./backend/doc:/usr/share/nginx/html/doc:ro
 
   # Rails（API だけ）。コードは PC の backend/ をそのまま渡すので、書き換えるとすぐ反映される
-  backend:
+  backend: &backend
     build:
       context: ./backend
       dockerfile: Dockerfile.dev
     # gem がなければ入れてから、Puma を起動する。pid ファイルを /tmp に置き、止め方が悪くても次に起動できる
     command: bash -c "bundle check || bundle install && bin/rails server -b 0.0.0.0 -p 3000 --pid /tmp/server.pid"
-    environment:
+    environment: &backend-environment
       DB_HOST: db
       DB_PORT: 3306
       HONTOMO_DATABASE_PASSWORD: ${HONTOMO_DATABASE_PASSWORD:?環境変数 HONTOMO_DATABASE_PASSWORD を設定してください}
@@ -83,6 +83,20 @@ services:
     # debug の gem（binding.break）を使えるようにする
     tty: true
     stdin_open: true
+
+  # E2E テスト用の Rails。開発とは別の DB（hontomo_e2e）と別のポート（3011）を使う。
+  # ふだんの docker compose up -d では起動しない（E2E を流すと Playwright が起動する。e2e/global-setup.ts）。
+  # CSRF とログインの回数の制限を本物どおりに確かめるため、test ではなく development の設定で動かす
+  backend-e2e:
+    <<: *backend
+    profiles: ["e2e"]
+    command: bash -c "bundle check || bundle install && bin/rails db:prepare && bin/rails server -b 0.0.0.0 -p 3000 --pid /tmp/server.pid"
+    environment:
+      <<: *backend-environment
+      DB_NAME: hontomo_e2e
+      SKIP_TEST_DATABASE: "1" # db:prepare でテスト用の DB には触らない
+    ports:
+      - "127.0.0.1:3011:3000"
 
 volumes:
   db-data:

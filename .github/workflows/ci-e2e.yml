@@ -1,0 +1,134 @@
+# E2E テスト（Playwright）の CI：本物のブラウザ（Chrome）で、画面とサーバーを通しに確かめる（detailed-design.md 8.3）
+# main への PR と、main への push（マージ）で毎回動く。backend/・frontend/・e2e/ が変わっていなければ、手順を飛ばして合格で終わる
+# （飛ばしても合格になるので、マージに必須のチェックにできる。ジョブの名前 e2e がチェックの名前になる）
+# 手元は compose.yaml の backend-e2e を使うが、CI は下の手順で Rails を直接 3011 に起動する
+name: CI E2E
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# 変わったファイルを読むだけ
+permissions:
+  contents: read
+  pull-requests: read
+
+# 同じ PR に新しい push が来たら、古い実行は止める。main の実行は止めない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # ci-backend.yml と同じ MySQL。CI の使い捨ての DB なのでパスワードは付けない
+    services:
+      mysql:
+        image: mysql:8.4.13
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    # E2E 用の Rails の設定（compose.yaml の backend-e2e と同じ。CSRF を本物どおりに確かめるため development で動かす）
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: hontomo_e2e
+      SKIP_TEST_DATABASE: "1"
+      HONTOMO_DATABASE_PASSWORD: ""
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # GitHub 公式ではない部品なので、版の印（コミット）で固定する（v4.0.3）
+      - name: 変わったファイルを見る
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        with:
+          filters: |
+            e2e:
+              - 'backend/**'
+              - 'frontend/**'
+              - 'e2e/**'
+              - '.github/workflows/ci-e2e.yml'
+
+      - name: libvips と ffmpeg を入れる
+        if: steps.filter.outputs.e2e == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install --no-install-recommends -y libvips ffmpeg
+
+      # Ruby の版は backend/.ruby-version。GitHub 公式ではない部品なので、版の印（コミット）で固定する（v1.349.0）
+      - name: Ruby を用意する
+        if: steps.filter.outputs.e2e == 'true'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          bundler-cache: true
+          working-directory: backend
+
+      - name: Node.js を用意する
+        if: steps.filter.outputs.e2e == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: e2e/.node-version
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+
+      - name: 画面の部品を入れる
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: E2E の部品を入れる
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: e2e
+        run: npm ci
+
+      - name: E2E の型と整形のチェック
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: e2e
+        run: npm run check
+
+      - name: ブラウザ（Chromium）を入れる
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E 用の DB を作る
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: backend
+        run: bin/rails db:prepare
+
+      # 裏で起動する。起動できたかは、テストの前の準備（e2e/global-setup.ts）が /up で待つ
+      - name: Rails を 3011 で起動する
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: backend
+        run: nohup bin/rails server -b 127.0.0.1 -p 3011 > log/e2e-server.log 2>&1 &
+
+      # 画面は Playwright が作って 5175 に出す（e2e/playwright.config.ts の webServer）
+      - name: テスト（Playwright）
+        if: steps.filter.outputs.e2e == 'true'
+        working-directory: e2e
+        run: npm test
+
+      # 失敗したときだけ、Playwright の報告と Rails のログを残す（Actions の画面からダウンロードできる。7日で消える）
+      - name: 報告を残す
+        if: failure() && steps.filter.outputs.e2e == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-reports
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+            backend/log/
+          retention-days: 7

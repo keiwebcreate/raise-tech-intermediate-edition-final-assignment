@@ -24,7 +24,8 @@ export default defineConfig({
     proxy: {
       // /api は Rails（3001）へ中継する。画面と API は同じオリジンなので CORS は要らない
       // changeOrigin を true にすると Rails の送り元の確かめで 403 になるので false
-      '/api': { target: 'http://127.0.0.1:3001', changeOrigin: false },
+      // E2E では API_TARGET で E2E 用の Rails（3011）へ向ける（e2e/playwright.config.ts）
+      '/api': { target: process.env.API_TARGET ?? 'http://127.0.0.1:3001', changeOrigin: false },
     },
   },
 })

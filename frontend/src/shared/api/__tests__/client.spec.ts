@@ -1,35 +1,88 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/shared/api/client'
+import { api, onSessionExpired } from '@/shared/api/client'
 
-// 本当には送らず、送ろうとした URL とヘッダーだけを覚える、XMLHttpRequest の代わり
-const sent = { url: '', headers: {} as Record<string, string> }
+type Sent = { method: string; url: string; headers: Record<string, string>; body: unknown }
+type Reply = { status: number; body?: unknown } | 'network-error'
 
+// 送られた要求の記録と、要求ごとの返事の決め方（テストごとに差し替える）
+let sent: Sent[] = []
+let reply: (request: Sent) => Reply = () => ({ status: 204 })
+
+// 本当には送らず、要求を覚えて、決めた返事を返す XMLHttpRequest の代わり
 class FakeXhr {
-  status = 204
+  status = 0
   readyState = 4
   statusText = ''
   responseText = ''
   responseURL = ''
   onloadend: (() => void) | null = null
-  open(_method: string, url: string) {
-    sent.url = url
+  onerror: ((event: unknown) => void) | null = null
+  private request: Sent = { method: '', url: '', headers: {}, body: null }
+
+  open(method: string, url: string) {
+    this.request.method = method
+    this.request.url = url
   }
   setRequestHeader(name: string, value: string) {
-    sent.headers[name.toLowerCase()] = value
+    this.request.headers[name.toLowerCase()] = value
   }
   getAllResponseHeaders() {
-    return ''
+    return 'content-type: application/json'
   }
-  send() {
-    queueMicrotask(() => this.onloadend?.())
+  send(body: unknown) {
+    this.request.body = body
+    sent.push(this.request)
+    const result = reply(this.request)
+    queueMicrotask(() => {
+      if (result === 'network-error') {
+        this.onerror?.({})
+        return
+      }
+      this.status = result.status
+      this.responseText = result.body === undefined ? '' : JSON.stringify(result.body)
+      this.onloadend?.()
+    })
+  }
+}
+
+const ok = { status: 200, body: { ok: true } }
+const unauthenticated = {
+  status: 401,
+  body: { code: 'UNAUTHENTICATED', message: 'ログインしてください', errors: [] },
+}
+const csrfInvalid = {
+  status: 403,
+  body: { code: 'CSRF_TOKEN_INVALID', message: '画面を読み込み直してください', errors: [] },
+}
+const serverError = {
+  status: 500,
+  body: { code: 'INTERNAL_ERROR', message: 'サーバーの中の失敗', errors: [] },
+}
+
+const urls = () => sent.map((request) => request.url)
+
+// アクセストークンが切れていて、refresh のあとは通る状態。refresh の返事は引数で変える
+function expiredAccessToken(...refreshReplies: Reply[]) {
+  let loggedIn = false
+  reply = (request) => {
+    if (request.url === '/api/auth/refresh') {
+      const result = refreshReplies.shift() ?? { status: 204 }
+      if (result !== 'network-error' && result.status === 204) loggedIn = true
+      return result
+    }
+    return loggedIn ? ok : unauthenticated
   }
 }
 
 describe('api', () => {
+  const expired = vi.fn<() => void>()
+
   beforeEach(() => {
-    sent.url = ''
-    sent.headers = {}
+    sent = []
+    reply = () => ({ status: 204 })
+    expired.mockClear()
+    onSessionExpired(expired)
     vi.stubGlobal('XMLHttpRequest', FakeXhr)
     document.cookie = 'XSRF-TOKEN=token-1'
   })
@@ -39,7 +92,145 @@ describe('api', () => {
 
   it('Cookie の CSRF トークンを X-CSRF-Token で送る', async () => {
     await api.post('/posts', { body: 'a' })
-    expect(sent.url).toBe('/api/posts')
-    expect(sent.headers['x-csrf-token']).toBe('token-1')
+
+    expect(urls()).toEqual(['/api/posts'])
+    expect(sent[0]?.headers['x-csrf-token']).toBe('token-1')
+  })
+
+  describe('403 CSRF_TOKEN_INVALID', () => {
+    it('新しいトークンで、同じ内容を1回だけ送り直す', async () => {
+      reply = () => {
+        if (sent.length > 1) return ok
+        document.cookie = 'XSRF-TOKEN=token-2' // 403 の返事に、新しい Cookie が付いてくる
+        return csrfInvalid
+      }
+
+      const response = await api.post('/posts', { body: 'a' })
+
+      expect(response.data).toEqual({ ok: true })
+      expect(urls()).toEqual(['/api/posts', '/api/posts'])
+      expect(sent[1]?.headers['x-csrf-token']).toBe('token-2')
+      expect(sent[1]?.body).toBe(sent[0]?.body)
+    })
+
+    it('送り直しても 403 なら、そこで止まる', async () => {
+      reply = () => csrfInvalid
+
+      await expect(api.post('/posts')).rejects.toMatchObject({
+        status: 403,
+        code: 'CSRF_TOKEN_INVALID',
+      })
+      expect(sent).toHaveLength(2)
+    })
+
+    it('ほかの code の 403 は送り直さない', async () => {
+      reply = () => ({ status: 403, body: { code: 'OTHER', message: 'だめ', errors: [] } })
+
+      await expect(api.post('/posts')).rejects.toMatchObject({ code: 'OTHER' })
+      expect(sent).toHaveLength(1)
+    })
+  })
+
+  describe('401', () => {
+    it('refresh してから送り直す', async () => {
+      expiredAccessToken()
+
+      const response = await api.get('/posts')
+
+      expect(response.data).toEqual({ ok: true })
+      expect(urls()).toEqual(['/api/posts', '/api/auth/refresh', '/api/posts'])
+    })
+
+    it('同時に3つ 401 になっても、refresh は1回', async () => {
+      expiredAccessToken()
+
+      await Promise.all([api.get('/a'), api.get('/b'), api.get('/c')])
+
+      expect(urls().filter((url) => url === '/api/auth/refresh')).toHaveLength(1)
+      expect(sent).toHaveLength(7)
+    })
+
+    it('GET /auth/me の 401 は refresh する', async () => {
+      expiredAccessToken()
+
+      await api.get('/auth/me')
+
+      expect(urls()).toEqual(['/api/auth/me', '/api/auth/refresh', '/api/auth/me'])
+    })
+
+    it.each(['/auth/login', '/auth/signup', '/auth/refresh', '/auth/logout'])(
+      '%s の 401 は refresh しない',
+      async (url) => {
+        reply = () => unauthenticated
+
+        await expect(api.post(url)).rejects.toMatchObject({ status: 401 })
+        expect(urls()).toEqual([`/api${url}`])
+      },
+    )
+
+    it('送り直しても 401 なら、もう refresh しない', async () => {
+      reply = (request) => (request.url === '/api/auth/refresh' ? { status: 204 } : unauthenticated)
+
+      await expect(api.get('/posts')).rejects.toMatchObject({ status: 401 })
+      expect(urls()).toEqual(['/api/posts', '/api/auth/refresh', '/api/posts'])
+    })
+
+    it('403 の送り直しのあとに 401 が来ても、refresh して送り直す', async () => {
+      const replies: Reply[] = [csrfInvalid, unauthenticated]
+      reply = (request) =>
+        request.url === '/api/auth/refresh' ? { status: 204 } : (replies.shift() ?? ok)
+
+      const response = await api.post('/posts')
+
+      expect(response.data).toEqual({ ok: true })
+      expect(urls()).toEqual(['/api/posts', '/api/posts', '/api/auth/refresh', '/api/posts'])
+    })
+  })
+
+  describe('refresh の失敗', () => {
+    it('refresh が 401 なら「期限切れ」を1回だけ知らせる', async () => {
+      expiredAccessToken(unauthenticated)
+
+      const results = await Promise.allSettled([api.get('/a'), api.get('/b')])
+
+      expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+      expect(expired).toHaveBeenCalledTimes(1)
+    })
+
+    it('refresh が 500 なら、期限切れにせず、500 の失敗を返す', async () => {
+      expiredAccessToken(serverError)
+
+      await expect(api.get('/posts')).rejects.toMatchObject({ status: 500 })
+      expect(expired).not.toHaveBeenCalled()
+    })
+
+    it('refresh の通信が失敗したら、期限切れにせず、通信の失敗を返す', async () => {
+      expiredAccessToken('network-error')
+
+      await expect(api.get('/posts')).rejects.toMatchObject({
+        status: null,
+        code: 'NETWORK_ERROR',
+      })
+      expect(expired).not.toHaveBeenCalled()
+    })
+
+    it('refresh が 403 なら、refresh を送り直して通る', async () => {
+      expiredAccessToken(csrfInvalid)
+
+      const response = await api.get('/posts')
+
+      expect(response.data).toEqual({ ok: true })
+      expect(urls()).toEqual(['/api/posts', '/api/auth/refresh', '/api/auth/refresh', '/api/posts'])
+    })
+
+    it('refresh が失敗したあとの 401 では、もう一度 refresh できる', async () => {
+      expiredAccessToken(serverError)
+      await expect(api.get('/posts')).rejects.toMatchObject({ status: 500 })
+
+      const response = await api.get('/posts')
+
+      expect(response.data).toEqual({ ok: true })
+      expect(urls().filter((url) => url === '/api/auth/refresh')).toHaveLength(2)
+    })
   })
 })

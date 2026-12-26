@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.4 |
+| 版 | 1.5 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -449,6 +449,9 @@ end
 | 認証の API | POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/csrf`・GET `/api/auth/withdrawal_preview`・POST `/api/auth/withdraw`。細かい形は [authentication.md](features/authentication.md) の API の章 |
 | 401 のとき | 画面は POST `/api/auth/refresh` を**1回だけ**呼んで、元の API をやり直す。同時にいくつも 401 になっても、refresh は**1本にまとめる**（待っている要求は、その結果を使う）。refresh も 401 なら、ログイン画面へ移して「ログインの有効期限が切れました。もう一度ログインしてください」 |
 | refresh しない 401（版1.1） | **POST `/api/auth/login`・`/signup`・`/refresh`・`/logout` の 401 では refresh しない**（ログインの失敗 `INVALID_CREDENTIALS` を refresh でやり直さない・refresh が自分を呼び続けない）。GET `/api/auth/me` の 401 は、ほかの API と同じく refresh する（起動したときにアクセストークンだけ切れていることがあるため） |
+| タブどうしの順番（版1.5） | refresh と logout は、ブラウザの **Web Locks**（名前 `hontomo-auth`）でタブどうしでも1つずつにする。2つのタブが同じリフレッシュトークンを同時に送ると、使い回しとみなされて全部ログアウトするため（[tech-stack.md](tech-stack.md) 6章 #37）。サーバーの使い回しの検知はゆるめない |
+| 起動のとき（版1.5） | 画面は **GET `/api/auth/csrf` → GET `/api/auth/me`** の順に呼び（refresh の POST に CSRF トークンが要る）、済むまで画面を出さない。通信の失敗や 500 のときは、ログイン画面へ移さず「読み込みに失敗しました」と「もう一度読み込む」を出す |
+| 期限切れの文言（版1.5） | 「ログインの有効期限が切れました…」は、**この画面でログイン中だった人にだけ**出す。開いたばかりの人は、だまってログイン画面へ移す。refresh が 401 以外（通信の失敗・500）で失敗したときは、ログアウトの扱いにしない |
 | ログインの失敗の回数（N-23） | `Rails.cache.increment("login_failures:#{接続元の IP}", 1, expires_in: 15.minutes)` で**失敗だけ**を数える。10回を超えたら、正しいパスワードでも 429 `TOO_MANY_LOGIN_ATTEMPTS`（[tech-stack.md](tech-stack.md) 4.3）。接続元の IP は 4.4 の `ClientIp` |
 
 ### 4.4 接続元の IP（[infrastructure.md](infrastructure.md) 5章の持ち越し）
@@ -749,9 +752,11 @@ production:
 
 - CI は環境構築の最初に作る（N-43。変わらず）：Rails（RuboCop・Brakeman・RSpec＋MySQL のサービス）・Vue（本番の部品の弱点の検査〈`npm audit --omit=dev`〉・lint〈oxlint・ESLint〉・整形〈Prettier〉・型チェック・Vitest・ビルド）・仕様書の差分（8.2）
   - Rails の CI（`ci-backend.yml`・ジョブ名 `backend`・#21）と Vue の CI（`ci-frontend.yml`・ジョブ名 `frontend`・#23）はできた。仕様書の差分の確認は `ci-backend.yml` に入れた（#25）
-  - main の保護の必須のチェックは `backend`・`frontend`（#25。最新の main を取り込んでいることまでは求めない）
-- **E2E（Playwright）を CI に入れるのは、認証の画面（A-01〜A-04）ができたとき**。それ以降は PR ごとに流す。CI では MySQL・Rails・Vite を立ててから流す
-  - `e2e/` はできた（#25）。手元では、本番用に作った画面を `vite preview`（5175）で出して流す。Rails と E2E 用の DB の起動は、認証の画面を作るときに足す
+  - main の保護の必須のチェックは `backend`・`frontend`・`e2e`（`e2e` は #29 で足した。最新の main を取り込んでいることまでは求めない）
+- **E2E（Playwright）は、認証の画面ができた #29 から CI に入れた**（`ci-e2e.yml`・ジョブ名 `e2e`）。PR ごとに Chrome で流す。`backend/`・`frontend/`・`e2e/` が変わっていなければ、手順を飛ばして合格にする
+  - 画面は、本番用に作ったものを `vite preview`（5175）で出す。`/api` の中継先は環境変数 `API_TARGET` で **E2E 用の Rails（3011・DB `hontomo_e2e`）** にする
+  - E2E 用の Rails は、CSRF とログインの回数の制限を本物どおりに確かめるため、`test` ではなく `development` の設定で動かす。手元では `compose.yaml` の `backend-e2e` を Playwright が起動して止める。CI では手順の中で直接起動する
+  - DB は消さない。テストのたびに新しい名前で登録する。ログインの失敗の確認は、回数の制限に届かないように Chrome だけで流す
 
 ---
 
@@ -995,3 +1000,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.2 | 2026-12-26 | 画面の環境構築（#23）の反映：8.3 の Vue の CI に、整形のチェックと本番の部品の弱点の検査（`npm audit --omit=dev`）を足し、できた CI を書いた |
 | 1.3 | 2026-12-26 | 環境構築の残り（#25）の反映：8.2 に `bin/openapi`・まっさらから作る・例の値は載せない・見るだけ、8.3 に仕様書の確認・必須のチェック・`e2e/` |
 | 1.4 | 2026-12-26 | 認証のサーバーの実装（#27）の反映：11.4 の 400・401・500 に、サーバーが返す `message` を書いた。NUL 文字の入ったパスワードは、ハッシュ化せずに入力の誤り（登録は 422、ログインは 401）にする（bcrypt が例外を出すため） |
+| 1.5 | 2026-12-26 | 認証の画面と E2E（#29）の反映：4.3 にタブどうしの順番（Web Locks）・起動のときの順番・期限切れの文言を出す相手、8.3 に E2E の CI の形と必須のチェック `e2e` |

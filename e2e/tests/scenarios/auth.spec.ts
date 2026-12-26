@@ -1,0 +1,107 @@
+import { expect, test, type BrowserContext } from '@playwright/test'
+
+import { expectHome, fillLogin, fillSignup, logout, newUser, signUp } from '../../fixtures/user.ts'
+
+// 認証（A-01〜A-04。docs/features/authentication.md）
+const loginHeading = { name: 'ログイン' }
+
+async function cookieNames(context: BrowserContext) {
+  return (await context.cookies()).map((cookie) => cookie.name)
+}
+
+// アクセストークンだけを消す（15分が過ぎたのと同じ状態）
+async function expireAccessToken(context: BrowserContext) {
+  expect(await cookieNames(context)).toContain('access_token')
+  await context.clearCookies({ name: 'access_token' })
+}
+
+test('新規登録すると、そのままホームが出る', async ({ page }) => {
+  await signUp(page)
+
+  await expect(page).toHaveURL('/')
+  await expect(page.getByText('まだ投稿がありません')).toBeVisible()
+})
+
+test('登録済みのメールアドレス・ユーザー名は、欄の下に文言が出る', async ({ page }) => {
+  const user = await signUp(page)
+  await logout(page)
+
+  await page.goto('/signup')
+  await fillSignup(page, user)
+
+  await expect(page.getByText('このメールアドレスは登録済みです')).toBeVisible()
+  await expect(page.getByText('このユーザー名は使われています')).toBeVisible()
+  await expect(page).toHaveURL('/signup')
+})
+
+test('ログアウトするとログイン画面へ。「戻る」でも中は見えない', async ({ page }) => {
+  await signUp(page)
+  await logout(page)
+
+  await page.goBack()
+
+  await expect(page.getByRole('heading', loginHeading)).toBeVisible()
+  await expect(page.getByText('まだ投稿がありません')).toHaveCount(0)
+})
+
+test('ログインすると、開こうとしていた画面へ戻る', async ({ page }) => {
+  const user = await signUp(page)
+  await logout(page)
+
+  await page.goto('/?x=1')
+  await expect(page.getByRole('heading', loginHeading)).toBeVisible()
+  await fillLogin(page, user)
+
+  await expectHome(page)
+  await expect(page).toHaveURL('/?x=1')
+})
+
+test('違うパスワードは、文言が出てパスワードの欄が空になる', async ({ page }, testInfo) => {
+  // 6ブラウザで流すと、15分に10回の失敗の制限に届きうるので、1つだけ
+  test.skip(testInfo.project.name !== 'chromium', 'ログインの失敗は Chrome だけで確かめる')
+  await page.goto('/login')
+
+  await fillLogin(page, newUser(), 'wrong-password-1')
+
+  await expect(page.getByText('メールアドレスまたはパスワードが正しくありません')).toBeVisible()
+  await expect(page.getByLabel('パスワード', { exact: true })).toHaveValue('')
+})
+
+test('アクセストークンが切れても、開き直すとログインが続く', async ({ page, context }) => {
+  await signUp(page)
+  await expireAccessToken(context)
+
+  await page.reload()
+
+  await expectHome(page)
+  expect(await cookieNames(context)).toContain('access_token')
+})
+
+test('Cookie が2つともなくなると、ログイン画面へ', async ({ page, context }) => {
+  await signUp(page)
+  await context.clearCookies({ name: 'access_token' })
+  await context.clearCookies({ name: 'refresh_token' })
+
+  await page.reload()
+
+  await expect(page.getByRole('heading', loginHeading)).toBeVisible()
+  // 開き直した人には、期限切れの文言を出さない
+  await expect(page.getByText('ログインの有効期限が切れました')).toHaveCount(0)
+})
+
+test('2つのタブで同時に開き直しても、ログアウトされない', async ({ page, context }) => {
+  await signUp(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await expectHome(other)
+  await expireAccessToken(context)
+
+  await Promise.all([page.reload(), other.reload()])
+
+  await expectHome(page)
+  await expectHome(other)
+  // 使い回しとみなされて取り消されていないことを、もう一度の更新で確かめる
+  await expireAccessToken(context)
+  await page.reload()
+  await expectHome(page)
+})

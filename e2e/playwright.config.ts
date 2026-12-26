@@ -41,11 +41,15 @@ export default defineConfig({
     { name: 'mobile-chrome', use: { ...devices['Pixel 7'] } },
   ],
 
+  // E2E 用の Rails（3011）を起動して待つ・終わったら止める
+  globalSetup: './global-setup.ts',
+  globalTeardown: './global-teardown.ts',
+
   webServer: {
     // 画面：本番用に作り、vite preview で 5175 に出す（/api の中継は開発サーバーと同じ設定が使われる）
-    // Rails はまだ起動しない。認証の画面を作るときに、E2E 用の DB と一緒に足す（detailed-design.md 8.3）
     command: 'npm run build-only && npx vite preview --port 5175',
     cwd: FRONTEND_DIR,
+    env: { API_TARGET: 'http://127.0.0.1:3011' }, // /api は E2E 用の Rails へ
     url: 'http://localhost:5175',
     reuseExistingServer: false, // 開発サーバーが動いていたら、使わずに止める
     timeout: 120_000,
