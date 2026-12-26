@@ -6,7 +6,7 @@ module Api
     # params に auth: {...} の写しが足されないようにする
     wrap_parameters false
 
-    skip_before_action :authenticate!, only: %i[csrf signup]
+    skip_before_action :authenticate!, only: %i[csrf signup login]
 
     # CSRF のトークンは after_action で付くので、ここでは何もしない
     def csrf
@@ -17,6 +17,12 @@ module Api
       user = UserRegistration.call(**string_params(:email, :password, :username, :display_name))
       start_session(user)
       render json: MeResource.new(user).serialize, status: :created
+    end
+
+    def login
+      user = Login.call(**string_params(:email, :password), ip: ClientIp.from(request))
+      start_session(user)
+      render json: MeResource.new(user).serialize
     end
 
     def me

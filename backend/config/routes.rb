@@ -10,6 +10,7 @@ Rails.application.routes.draw do
     scope :auth, controller: :auth do
       get "csrf"
       post "signup"
+      post "login"
       get "me"
     end
 
