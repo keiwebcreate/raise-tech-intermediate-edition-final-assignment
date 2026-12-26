@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.6 |
+| 版 | 1.7 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築、版1.4 は画面の環境構築で分かったことの反映） |
 
@@ -38,6 +38,7 @@
 | S3 の代わり（S3Mock） | Docker のコンテナ `s3` | **9091**（コンテナの中は 9090） |
 | API の仕様書を見る（Swagger UI） | Docker のコンテナ `swagger`（`swaggerapi/swagger-ui:v5.36.0`） | **9092**（コンテナの中は 8080。詳細設計で足した。[detailed-design.md](detailed-design.md) 8.2） |
 | E2E テスト（Playwright） | PC の Node.js 26 | 画面の 5175 を開く（本番用に作った画面を `vite preview` で出す。開発の Vite が動いていると止まる） |
+| E2E 用の Rails | Docker のコンテナ `backend-e2e`（DB は `hontomo_e2e`。E2E を流すときだけ起動する） | **3011**（コンテナの中は 3000。#29 で足した） |
 
 - コンテナのポートは `127.0.0.1` だけに開く（自分の PC からだけつなげる）
 - **使わない番号**：3306（別のプロジェクトの MySQL）・3307・3308（レシピアプリ）・3399（DB 設計の確認用）、前のアプリの 5173・5174・8080・8081・5432・5433・9090・3000・8000。2026-12-20 に、PC で使用中の番号とほかのプロジェクトの `compose.yaml` を調べ、上の4つが空いていることを確かめた
@@ -241,6 +242,16 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 32 | Solid Cache の `increment` で数えた値を `read` で読む・期限（gem のコードを読んで確かめた） | 数として読め、期限は最初に書いたときのまま（増やしても延びない） |
 | 33 | `rescue_from` で処理した例外が、ログにどう出るかを info 以上の全部で確かめる | **Rails 自身が `rescue_from handled 名前 (例外の文) - 場所` を info（本番でも出る）で書く。** DB のエラーの文にはメールアドレスが入りうる。`config/initializers/rescue_log.rb` で文を外した。壊れた JSON の本文を書く行は debug なので、本番では出ない |
 
+### 認証の画面と E2E で確かめたこと（2026-12-26・#29）
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 34 | `http://localhost` で、Secure を付けない Cookie を6ブラウザ（Chrome・Edge・Firefox・Safari・iPhone と Android の形）が受け取るか | すべて受け取り、ログインが続く（`npm run test:all` が成功） |
+| 35 | Playwright の `webServer.env` で `API_TARGET` を渡し、`vite preview` の中継先を 3011 にする | 渡る（`vite preview` は `server.proxy` の設定を使う） |
+| 36 | Windows で、Playwright の `globalSetup` から `docker compose` を呼んで E2E 用の Rails を起動する | 起動できる（`--force-recreate` で作り直すと、ログインの失敗の回数も 0 に戻る） |
+| 37 | 2つのタブで、アクセストークンがない状態から同時に開き直す | Web Locks で更新を1つずつにすると、6回とも両方ログインが続く。**Web Locks を外すと6回とも失敗**（使い回しとみなされ、全部ログアウト） |
+| 38 | Vuetify の初期の薄い文字（入力欄の項目名・`text-medium-emphasis`）を axe で調べる | 白の上でコントラスト 4.5:1 に届かない。テーマの `medium-emphasis-opacity` を 0.72 にすると通る |
+
 ---
 
 ## 7. 環境構築でやること（この文書から出る作業）
@@ -324,3 +335,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.4 | 2026-12-26 | 画面の環境構築（#23）で分かったことを反映：3.1 の版を入った版に直す（vue-tsc 3.4.5・Vite 8.4.6・Vue Router 5.7.7・Vuetify 4.4.2・axios 1.23.0・oxlint 1.97.0・Prettier 3.10.2）、6章に #17〜#23、7章の済んだ手順、`vue/no-v-html` と `check:*`（8章 #11） |
 | 1.5 | 2026-12-26 | E2E・仕様書の環境構築（#25）で分かったことを反映：6章に #24〜#30、SimpleCov 1.4.0、`e2e/` の TypeScript 6.0.3、E2E は `vite preview`、7章の手順を済みにした |
 | 1.6 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数 `HONTOMO_JWT_SECRET`（4.1）、6章に #31〜#33（trilogy の文字コード・Solid Cache の回数・`rescue_from` のログ） |
+| 1.7 | 2026-12-26 | 認証の画面と E2E（#29）の反映：E2E 用の Rails（ポート 3011・DB `hontomo_e2e`）、6章に #34〜#38 |

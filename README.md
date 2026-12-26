@@ -6,7 +6,7 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 
 ## 現在の状況（2026-12-26 時点）
 
-**最初の機能の認証を実装中です。** 認証の API（新規登録・ログイン・ログアウト・ログインの更新）はできました。今の画面は仮のホームと「ページが見つかりません」の画面だけで、ログインの画面はこれから作ります。AWS へのデプロイもまだです。
+**最初の機能の認証ができました。** 画面から新規登録・ログイン・ログアウトができ、ログインしていない人はログインの画面へ移ります。ホームはまだ仮の中身です。次は本・本棚の機能を作ります。AWS へのデプロイはまだです。
 
 | 工程 | 状況 | 成果物 |
 |---|---|---|
@@ -14,12 +14,12 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 | 基本設計 | 完了 | [機能一覧・機能定義書](docs/features.md)・[画面設計書](docs/screen-design.md)・[DB 設計書](docs/database-design.md)・[技術スタック](docs/tech-stack.md)・[インフラ構成](docs/infrastructure.md) |
 | 詳細設計 | 完了 | [詳細設計書](docs/detailed-design.md)（API の共通の決まりと一覧） |
 | 環境構築 | 完了 | Docker の開発環境・CI・E2E テストの土台・API の仕様書を作るしくみ |
-| 実装・テスト | **実装中**（認証の API まで） | [API の仕様書](backend/doc/openapi.yaml) |
+| 実装・テスト | **実装中**（認証まで） | [API の仕様書](backend/doc/openapi.yaml) |
 | AWS へのデプロイ | これから | — |
 
 ## 作る機能
 
-上から順に作ります（認証はサーバーまで。ほかはまだ実装前です）。
+上から順に作ります（1 の認証まで済み。ほかはまだ実装前です）。
 
 | 順 | 機能 | 主な内容 |
 |---|---|---|
@@ -76,15 +76,16 @@ flowchart LR
 
 - **テスト駆動開発（TDD）**：サーバーの API・モデル・サービスと画面のロジックは、先にテストを書いて失敗を確かめてから実装します
 - **イシュー → ブランチ → PR**：`main` には直接 push せず、Squash and merge で取り込みます
-- **CI が通らないとマージできない**：`main` の保護で、次の2つを必須にしています
+- **CI が通らないとマージできない**：`main` の保護で、次の3つを必須にしています
 
 | チェック | 中身 |
 |---|---|
 | `backend` | RuboCop（書き方）・Brakeman（セキュリティ）・bundler-audit（部品の弱点）・RSpec・API の仕様書の作り直し忘れの確認 |
 | `frontend` | 本番の部品の弱点の検査・oxlint・ESLint・Prettier・型チェック・Vitest・ビルド |
+| `e2e` | 本物のブラウザ（Chrome）で、登録・ログイン・ログアウトなどの操作と、アクセシビリティ・320px の横幅を確かめる（Playwright） |
 
 - **API の仕様書**：テストから自動で作り（rspec-openapi）、[`backend/doc/openapi.yaml`](backend/doc/openapi.yaml) に入れています。開発中は Swagger UI で見ます
-- **E2E テスト**：今は手元で流します（6種類のブラウザ）。認証の画面ができたら CI に入れます
+- **E2E テスト**：CI では Chrome で、手元では6種類のブラウザでも流します
 - 開発には AI（Claude Code）を使っています
 
 ## フォルダ構成
@@ -154,7 +155,7 @@ npm run dev
 |---|---|
 | サーバー（書き方・セキュリティ・テストをまとめて） | `docker compose exec backend bin/ci` |
 | 画面（型・書き方・テスト・ビルド） | `frontend/` で `npm run check` |
-| E2E（Chrome） | `e2e/` で `npm ci` → `npx playwright install chromium` → `npm test`（先に `frontend/` で `npm ci`。開発の画面のサーバーは止める） |
+| E2E（Chrome） | `e2e/` で `npm ci` → `npx playwright install chromium` → `npm test`（先に `frontend/` で `npm ci`。開発の画面のサーバーは止める。E2E 用の Rails〈ポート 3011〉は自動で起動するので、`HONTOMO_DATABASE_PASSWORD` を入れたターミナルで流す） |
 | E2E（6種類のブラウザ） | `e2e/` で `npx playwright install` → `npm run test:all`（Edge は別に入っている必要があります） |
 
 止めるときは `docker compose stop` です。
