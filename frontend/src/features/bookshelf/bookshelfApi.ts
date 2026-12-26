@@ -40,8 +40,11 @@ export async function fetchShelf(
   status: ShelfFilter,
   cursor: string | null,
 ): Promise<CursorPage<BookshelfEntry>> {
-  const { data } = await api.get<CursorPage<BookshelfEntry>>(`/users/${username}/bookshelf`, {
-    params: cursor === null ? { status } : { status, cursor },
-  })
+  const { data } = await api.get<CursorPage<BookshelfEntry>>(
+    `/users/${encodeURIComponent(username)}/bookshelf`,
+    {
+      params: cursor === null ? { status } : { status, cursor },
+    },
+  )
   return data
 }

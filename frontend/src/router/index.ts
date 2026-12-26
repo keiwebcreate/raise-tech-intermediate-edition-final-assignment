@@ -35,6 +35,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/books/BookPage.vue'),
     meta: { title: '本', back: true },
   },
+  {
+    // 見出しは、読んだ名前を画面が入れる（shared/layout/pageTitleStore.ts）
+    path: '/users/:username',
+    name: 'profile',
+    component: () => import('@/features/users/ProfilePage.vue'),
+    meta: { back: true },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',
