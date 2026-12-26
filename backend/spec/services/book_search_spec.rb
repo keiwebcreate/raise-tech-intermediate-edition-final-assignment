@@ -2,8 +2,10 @@ require "rails_helper"
 
 # 本を探す（book.md 5.1・8章、detailed-design.md 7.2）。本物の NDL は呼ばない
 RSpec.describe BookSearch, :memory_cache do
+  let(:me) { create(:user) }
+
   def search(q: "愚かな薔薇", by: nil, cursor: nil)
-    described_class.call(query: q, by: by, cursor: cursor)
+    described_class.call(query: q, by: by, cursor: cursor, user: me)
   end
 
   def cursor_at(start)
@@ -130,6 +132,22 @@ RSpec.describe BookSearch, :memory_cache do
       book = create(:book, source: "ndl", ndl_id: "031864983")
 
       expect(search.items.map(&:book_id)).to eq([ nil, nil, book.id ])
+    end
+  end
+
+  describe "自分の本棚の状態" do
+    before { stub_ndl }
+
+    it "本棚にある本は myStatus を付ける（他人の記録は付けない）" do
+      mine = create(:book, isbn13: "9784198949792")
+      other_book = create(:book, isbn13: "9784198949808")
+      create(:bookshelf_entry, user: me, book: mine, status: "read", is_public: false)
+      create(:bookshelf_entry, book: other_book)
+
+      items = search.items
+
+      expect(items.map(&:my_status)).to eq([ "read", nil, nil ])
+      expect(items.map(&:book_id)).to eq([ mine.id, other_book.id, nil ])
     end
   end
 

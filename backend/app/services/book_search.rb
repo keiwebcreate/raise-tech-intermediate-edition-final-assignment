@@ -1,4 +1,4 @@
-# 本を探す（book.md 5.1・8章、detailed-design.md 7.2）。NDL サーチの答えをキャッシュし、取り込み済みかを付ける
+# 本を探す（book.md 5.1・8章、detailed-design.md 7.2）。NDL サーチの答えをキャッシュし、取り込み済みかと自分の状態を付ける
 class BookSearch
   # API の by の値 → NDL の問い合わせの項目
   FIELDS = { "title" => :title, "author" => :creator }.freeze
@@ -7,12 +7,12 @@ class BookSearch
   MAX_POSITION = 500
   CACHE_TTL = 1.hour
 
-  Candidate = Data.define(:ndl_id, :isbn13, :title, :authors, :publisher, :published_year, :book_id)
+  Candidate = Data.define(:ndl_id, :isbn13, :title, :authors, :publisher, :published_year, :book_id, :my_status)
   Result = Data.define(:items, :next_cursor)
 
   class << self
     # query・by・cursor は問い合わせの値のまま受ける。入力の確かめは 400（形）→ 422（言葉）の順
-    def call(query:, by:, cursor:)
+    def call(query:, by:, cursor:, user:)
       field = FIELDS.fetch(by.nil? ? "title" : by) { raise ApiError.bad_request }
       start = start_position(cursor)
       term = normalize(query)
@@ -25,7 +25,7 @@ class BookSearch
       next_start = start + NdlSearchClient::PER_PAGE
       # 捨てた行があるので、返した件数ではなく総件数で続きを決める
       next_cursor = PageCursor.encode(i: next_start) if next_start <= [ found[:total], MAX_POSITION ].min
-      Result.new(items: candidates(found[:items]), next_cursor: next_cursor)
+      Result.new(items: candidates(found[:items], user), next_cursor: next_cursor)
     end
 
     # 取り込みが使う。検索のときにとっておいた1件（期限が切れていたら nil）
@@ -77,16 +77,19 @@ class BookSearch
       "ndl:item:#{ndl_id}"
     end
 
-    # 取り込み済みの本には bookId を付ける。まとめて1回で引き、ISBN → NDL の ID の順に当てる（BookImporter と同じ）
-    def candidates(items)
+    # 取り込み済みの本には bookId、自分の本棚にあれば myStatus を付ける。
+    # まとめて引き、ISBN → NDL の ID の順に当てる（BookImporter と同じ）
+    def candidates(items, user)
       books = Book.where(ndl_id: items.map { |item| item[:ndl_id] })
                   .or(Book.where(isbn13: items.filter_map { |item| item[:isbn13] }))
                   .pluck(:id, :ndl_id, :isbn13)
       by_ndl_id = books.filter_map { |id, ndl_id, _| [ ndl_id, id ] if ndl_id }.to_h
       by_isbn = books.filter_map { |id, _, isbn13| [ isbn13, id ] if isbn13 }.to_h
 
+      statuses = BookshelfEntry.where(user_id: user.id, book_id: books.map(&:first)).pluck(:book_id, :status).to_h
       items.map do |item|
-        Candidate.new(**item, book_id: by_isbn[item[:isbn13]] || by_ndl_id[item[:ndl_id]])
+        book_id = by_isbn[item[:isbn13]] || by_ndl_id[item[:ndl_id]]
+        Candidate.new(**item, book_id: book_id, my_status: statuses[book_id])
       end
     end
   end
