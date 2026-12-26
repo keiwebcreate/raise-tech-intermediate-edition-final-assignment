@@ -14,6 +14,10 @@ default: &default
   encoding: utf8mb4
   # 照合順序は utf8mb4_0900_bin（MySQL の初期の ai_ci は「は＝ば」「あ＝ア」になるので使わない。database-design.md 1章）
   collation: utf8mb4_0900_bin
+  # trilogy（2.13.3）は 0900_bin の番号を知らないので、そのままだと読んだ文字列がバイト列になる。
+  # 返事の文字コードだけを指定し直す（照合順序は上のまま。spec/db/collation_spec.rb が見張る）
+  variables:
+    character_set_results: utf8mb4
   max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
   # 開発・テストは root（テストの DB を作る権限が要る）。本番は下の production で hontomo にする
   username: root

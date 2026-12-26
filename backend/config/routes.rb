@@ -5,6 +5,18 @@ Rails.application.routes.draw do
   # Can be used by load balancers and uptime monitors to verify that the app is live.
   get "up" => "rails/health#show", as: :rails_health_check
 
-  # Defines the root path route ("/")
-  # root "posts#index"
+  namespace :api do
+    # 認証（authentication.md 8章）
+    scope :auth, controller: :auth do
+      get "csrf"
+      post "signup"
+      post "login"
+      post "logout"
+      post "refresh"
+      get "me"
+    end
+
+    # ★いちばん最後に置く。上のどれにも当てはまらない /api の URL は 404 の JSON
+    match "*path", to: "errors#not_found", via: :all
+  end
 end

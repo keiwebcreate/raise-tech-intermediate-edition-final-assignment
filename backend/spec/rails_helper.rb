@@ -42,6 +42,9 @@ RSpec.configure do |config|
   # テストのデータは FactoryBot で作る（create(:user) のように書ける）
   config.include FactoryBot::Syntax::Methods
 
+  # 時刻を進める（travel・freeze_time）。期限のテストで使う
+  config.include ActiveSupport::Testing::TimeHelpers
+
   # Remove this line if you're not using ActiveRecord or ActiveRecord fixtures
   config.fixture_paths = [
     Rails.root.join('spec/fixtures')

@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.2 |
+| 版 | 1.3 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -171,7 +171,7 @@ flowchart LR
 | 画像・動画用の S3 の CORS | 動画を画面から直接送るため、CloudFront の住所（`https://xxxx.cloudfront.net`）からの PUT を許す。CORS はブラウザに通信を許す決まりで、誰に許すかの確認ではないので、非公開の設定と期限付きの URL と組み合わせる |
 | タスク実行ロール | ECS が使う権限：ECR からイメージを取る・CloudWatch Logs に送る・Parameter Store の値を読む（`ssm:GetParameters`） |
 | タスクロール | Rails が使う権限：画像・動画用の S3 で、必要なものの読み取り・保存・コピー・削除。画面用の S3 には書けない |
-| 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。`rails new` に `--name hontomo` を付けたときに、Rails が作る `database.yml` が読む名前。7.1）・JWT の鍵（32バイト以上）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
+| 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。`rails new` に `--name hontomo` を付けたときに、Rails が作る `database.yml` が読む名前。7.1）・JWT の鍵（`HONTOMO_JWT_SECRET`。32バイト以上。本番はないか短いと Rails が起動しない）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
 | 暗号化 | RDS・S3 は保存するデータを暗号化する。利用者 → CloudFront、CloudFront → S3、利用者 → 画像・動画用の S3、Rails → RDS は暗号化した通信。CloudFront → ALB → Fargate は2章のとおり暗号化しない |
 | Terraform の state | 何を作ったかの記録（`terraform.tfstate`）。`terraform/` に置き、Git に入れない。CloudFront → ALB の秘密のヘッダーの値は state に残るので、PC の外に出さない |
 
@@ -346,3 +346,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。11章の20項目は案のとおり。destroy のときは DB のスナップショットを残さない（ユーザーの決定。7.4）。tech-stack.md 1.1・requirements.md 1.6 もこの文書に合わせた（#15） |
 | 1.1 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。接続元の IP の読み方（`ClientIp`・環境変数 `TRUST_CLOUDFRONT=1`）とセキュリティのヘッダーの分け方を詳細設計書を指すようにし、openBD をやめた（ユーザーの決定）ので外へ出る通信から外し、S3 に本の表紙を足した（#17） |
 | 1.2 | 2026-12-21 | サーバーの環境構築（#21）の反映。4章の本番の Dockerfile に、`libvips`・`libssl-dev`・証明書のフォルダを先に作ること・`BUNDLE_WITHOUT="development:test"` を足した（実際に `docker build` して、ffprobe・libvips・`rails` ユーザーで証明書が読めることを確かめた） |
+| 1.3 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数の名前を `HONTOMO_JWT_SECRET` にした（本番は必須） |

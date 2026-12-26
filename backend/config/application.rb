@@ -40,5 +40,11 @@ module Hontomo
     # Middleware like session, flash, cookies can be added back manually.
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
+
+    # API だけの形には Cookie の仕組みがないので足す（ログインと CSRF の Cookie。detailed-design.md 4.1）
+    config.middleware.use ActionDispatch::Cookies
+
+    # 本番だけ TRUST_CLOUDFRONT=1 にして、CloudFront が付ける接続元のヘッダーを読む（detailed-design.md 4.4）
+    config.x.trust_cloudfront_viewer_address = ENV["TRUST_CLOUDFRONT"] == "1"
   end
 end

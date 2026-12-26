@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.2 |
+| 版 | 1.3 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | データベース | **MySQL 8.4.13**（開発は Docker、本番は RDS。[tech-stack.md](tech-stack.md) 3.3）。この文書の動きも MySQL 8.4.13 で確かめた |
@@ -43,6 +43,7 @@
 | 一意制約は NULL をいくつでも許す | NULL の行は重なりとみなされない | ISBN のない本（`books.isbn13` が NULL）が何冊あってもよい。通知の重なりを防ぐ鍵（`notifications.dedupe_key`）も、要らない通知は NULL にする |
 | `groups` は予約語 | そのまま `CREATE TABLE groups` と書くとエラー（確かめた）。`` `groups` `` と囲めば作れる | Rails は名前を自動で囲むので、`groups` のままにする。SQL を手で書くときは必ず囲む |
 | 分離レベルの初期値は REPEATABLE READ | トランザクションの中で最初に読んだ時点の「写し」を読み続ける。ロックの前に読むと、ほかの人の申し込みが数に入らない | 定員の数え方で気をつける（6章） |
+| trilogy（MySQL につなぐ部品）が `utf8mb4_0900_bin` を知らない | 接続の照合順序がこれだと、読んだ文字列が文字ではなくバイト列になる（確かめた。[tech-stack.md](tech-stack.md) 6章 #31） | 照合順序は変えず、`database.yml` で返事の文字コード（`character_set_results`）だけを指定し直す |
 
 ### 1.2 そろえた形（正規化）で持つ列
 
@@ -90,7 +91,7 @@ erDiagram
   refresh_tokens {
     bigint id PK
     bigint user_id FK
-    char token_hash UK "SHA-256"
+    varchar token_hash UK "SHA-256"
     datetime expires_at
     datetime revoked_at "NULL可"
   }
@@ -316,7 +317,7 @@ SNS アプリと同じ。ログインを続けるための「引換券」（[aut
 |---|---|---|---|
 | id | bigint | × | 主キー |
 | user_id | bigint | × | 持ち主（`users.id`） |
-| token_hash | char(64) | × | トークンの SHA-256 のハッシュ（16進数64文字）。**一意**。トークンそのものは保存しない |
+| token_hash | varchar(64) | × | トークンの SHA-256 のハッシュ（16進数64文字）。**一意**。トークンそのものは保存しない（Rails の `schema.rb` は `char` を書き残せないので `varchar`） |
 | expires_at | datetime(6) | × | 期限（発行から7日） |
 | revoked_at | datetime(6) | ○ | 使えなくした日時（取り替え・ログアウト・使い回しの検知）。NULL なら有効 |
 | created_at | datetime(6) | × | 発行した日時 |
@@ -945,3 +946,4 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 | 1.0 | 2026-12-20 | ユーザーの確認を受けて確定。画像は Active Storage を使わない（ユーザーの決定）。10章の26項目はすべて案のとおり。見直しで 6.1（ロックのあとの読み取りはロック付き・まとめて小さい順にロック）と 7.2（中止の通知を2回送らない）を直した（#11） |
 | 1.1 | 2026-12-20 | 技術スタックで MySQL を 8.4.13 に決めたので、前書きの版と 10章 #26 の行き先（tech-stack.md）を書いた（#13） |
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めたので、`books.cover_image_url` をなくし、`books.source` を足して `ndl_id` を NULL 可にし、`bookshelf_entries.cover_image_key`・S3 のキー `covers/`・消すときの順番を足した。古い通知・期限切れのトークンを消す時刻、タイムラインの SQL、ロックの書き方、消すクラス、S3 の片付けは詳細設計書を指すようにした（#17） |
+| 1.3 | 2026-12-26 | 認証の実装（#27）の反映：`refresh_tokens.token_hash` を `varchar(64)` に（Rails の `schema.rb` は `char` を書き残せない）。1.1 に、trilogy が `utf8mb4_0900_bin` を知らないことと対処を足した |

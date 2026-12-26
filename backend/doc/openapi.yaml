@@ -1,0 +1,261 @@
+---
+openapi: 3.2.0
+info:
+  title: ほんとも API
+  version: 1.0.0
+servers: []
+paths:
+  "/api/auth/csrf":
+    get:
+      summary: csrf
+      tags:
+      - Api::Auth
+      responses:
+        '204':
+          description: ログインしていなくても 204 で、画面が読める Cookie XSRF-TOKEN が付く
+  "/api/auth/login":
+    post:
+      summary: login
+      tags:
+      - Api::Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+              required:
+              - email
+              - password
+      responses:
+        '200':
+          description: 200 と自分の情報を返して、ログインの Cookie を付ける
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  username:
+                    type: string
+                  displayName:
+                    type: string
+                  iconUrl:
+                    type: 'null'
+                  email:
+                    type: string
+                required:
+                - id
+                - username
+                - displayName
+                - iconUrl
+                - email
+        '401':
+          description: パスワードが違うと 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '429':
+          description: 失敗が10回あると、正しいパスワードでも 429
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/auth/logout":
+    post:
+      summary: logout
+      tags:
+      - Api::Auth
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '204':
+          description: 204 で、リフレッシュトークンを使えなくして Cookie を消す
+  "/api/auth/me":
+    get:
+      summary: me
+      tags:
+      - Api::Auth
+      responses:
+        '200':
+          description: 200 と自分の情報を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  username:
+                    type: string
+                  displayName:
+                    type: string
+                  iconUrl:
+                    type: 'null'
+                  email:
+                    type: string
+                required:
+                - id
+                - username
+                - displayName
+                - iconUrl
+                - email
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/auth/refresh":
+    post:
+      summary: refresh
+      tags:
+      - Api::Auth
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '204':
+          description: 204 で、2つの Cookie を新しくする
+        '401':
+          description: リフレッシュトークンがなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/auth/signup":
+    post:
+      summary: signup
+      tags:
+      - Api::Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+                username:
+                  type: string
+                displayName:
+                  type: string
+              required:
+              - email
+              - password
+              - username
+              - displayName
+      responses:
+        '201':
+          description: 201 と自分の情報を返し、登録する
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  username:
+                    type: string
+                  displayName:
+                    type: string
+                  iconUrl:
+                    type: 'null'
+                  email:
+                    type: string
+                required:
+                - id
+                - username
+                - displayName
+                - iconUrl
+                - email
+        '422':
+          description: 入力の誤りは 422 で、項目ごとの文言を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
