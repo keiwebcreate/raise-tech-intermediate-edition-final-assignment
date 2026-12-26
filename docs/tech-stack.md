@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.4 |
+| 版 | 1.5 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築、版1.4 は画面の環境構築で分かったことの反映） |
 
@@ -37,7 +37,7 @@
 | MySQL 8.4.13 | Docker のコンテナ `db` | **3310**（コンテナの中は 3306） |
 | S3 の代わり（S3Mock） | Docker のコンテナ `s3` | **9091**（コンテナの中は 9090） |
 | API の仕様書を見る（Swagger UI） | Docker のコンテナ `swagger`（`swaggerapi/swagger-ui:v5.36.0`） | **9092**（コンテナの中は 8080。詳細設計で足した。[detailed-design.md](detailed-design.md) 8.2） |
-| E2E テスト（Playwright） | PC の Node.js 26 | 画面の 5175 を開く |
+| E2E テスト（Playwright） | PC の Node.js 26 | 画面の 5175 を開く（本番用に作った画面を `vite preview` で出す。開発の Vite が動いていると止まる） |
 
 - コンテナのポートは `127.0.0.1` だけに開く（自分の PC からだけつなげる）
 - **使わない番号**：3306（別のプロジェクトの MySQL）・3307・3308（レシピアプリ）・3399（DB 設計の確認用）、前のアプリの 5173・5174・8080・8081・5432・5433・9090・3000・8000。2026-12-20 に、PC で使用中の番号とほかのプロジェクトの `compose.yaml` を調べ、上の4つが空いていることを確かめた
@@ -72,7 +72,7 @@
 | jsdom | **31.3.0** | テストで使うブラウザの代わり（SNS アプリと同じ） |
 | ESLint・oxlint | **10.17.0**・**1.97.0** | コードのチェック。create-vue の設定に、`v-html` の禁止（`vue/no-v-html`。N-27）と、直さずに調べるだけの `check:*` を足した（ESLint を選ぶと oxlint も入り、速い oxlint が先に見て、Vue の決まりは ESLint〈eslint-plugin-vue 10.13.0・@vue/eslint-config-typescript 14.9.0〉が見る）。oxlint は、ESLint とつなぐ eslint-plugin-oxlint と版をそろえる |
 | Prettier | **3.10.2** | 書き方をそろえる（create-vue が指定する版） |
-| Playwright（`@playwright/test`） | **1.66.1** | E2E テスト（講義・SNS アプリと同じ道具）。フォルダは `e2e/`（画面とは別の npm のまとまり） |
+| Playwright（`@playwright/test`） | **1.66.1** | E2E テスト（講義・SNS アプリと同じ道具）。フォルダは `e2e/`（画面とは別の npm のまとまり。TypeScript は画面と同じ 6.0.3） |
 | @axe-core/playwright | **4.14.1** | E2E テストの中で、アクセシビリティの違反を調べる |
 
 ### 3.2 サーバー（バックエンド）
@@ -98,7 +98,7 @@
 | factory_bot_rails | **6.5.1** | テストのデータを作る |
 | WebMock | **5.1.1** | テストで外部の API を本当には呼ばず、決まった答えを返す |
 | Prosopite | **2.6.1** | N+1 問題（一覧で1件ずつ SQL が走る）を見つけたらテストを失敗にする |
-| SimpleCov | **1.3.2** | サーバーのカバレッジ（目標の数字は決めない） |
+| SimpleCov | **1.4.0** | サーバーのカバレッジ（目標の数字は決めない） |
 | rspec-openapi | **0.37.1** | API の仕様書（OpenAPI）を、API のテスト（request spec）から作る。SNS アプリの Swagger の代わり。開発の Swagger UI のコンテナで見る（[detailed-design.md](detailed-design.md) 8.2） |
 | RuboCop（rubocop-rails-omakase） | **1.1.0** | コードのチェック（Rails が入れる設定のまま） |
 | Brakeman | **8.1.1** | Rails のセキュリティの検査（Rails が入れる） |
@@ -221,15 +221,27 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 
 RDS に TLS でつなぐことは、まだ試していない。デプロイで確かめる。
 
+### E2E・API の仕様書の環境構築で確かめたこと（2026-12-26・#25）
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 24 | 仕様書を毎回まっさらから作り（`bin/openapi`）、例の値を載せない（`enable_example = false`） | 乱数の id と今の時刻を返す使い捨ての API でも、2回作って同じ中身になった。`rspec-openapi` は前のファイルに書き足す作りなので、空の一時フォルダに書き出して比べる |
+| 25 | 使い捨ての API を足し、仕様書を作らずに PR へ push する | CI の「API の仕様書の確認」で赤になり、マージが `BLOCKED` になった。仕様書を足すと緑（`CLEAN`）。確かめた分は `git revert` で戻した |
+| 26 | Swagger UI で仕様書を開く（`SUPPORTED_SUBMIT_METHODS: "[]"`） | OpenAPI 3.2.0 の仕様書が表示され、「Try it out」のボタンは出ない |
+| 27 | `spec/requests` だけを流す `bin/openapi` のあとのカバレッジ | 報告が request spec だけの数字で上書きされるので、仕様書を作るとき（`OPENAPI=1`）は SimpleCov を動かさない |
+| 28 | `vite preview` で、開発サーバーの設定を引き継ぐか | `/api` の中継と `127.0.0.1` だけで待つことを引き継いだ |
+| 29 | `localhost:5175/api/no_such` を `Accept` を付けずに呼ぶ | 開発中の Rails は HTML のエラー画面（404）を返す。`Accept: application/json` を付けると JSON の 404 |
+| 30 | 手元の `bin/ci` は通るのに、CI の bundler-audit が失敗する | **手元の `bin/bundler-audit` は、弱点の一覧を更新しない。** `bin/bundler-audit check --update` で最新にする。2026-12-25 の一覧で bootsnap・rdoc・simplecov が引っかかり、1.27.1・8.2.0・1.4.0 に上げた |
+
 ---
 
 ## 7. 環境構築でやること（この文書から出る作業）
 
-環境構築は3つのイシュー・PR に分けて進める（ユーザーの決定。CI はそれぞれに付ける）：**① サーバー（手順 1・3・4・6 のサーバーの分。#21・済み）** → **② 画面（手順 2・5・6 の画面の分。#23・済み）** → ③ E2E・仕様書の差分の CI・Swagger UI・main の保護に必須のチェック・スキル（手順 6・7 の残り）。
+環境構築は3つのイシュー・PR に分けて進める（ユーザーの決定。CI はそれぞれに付ける）：**① サーバー（手順 1・3・4・6 のサーバーの分。#21・済み）** → **② 画面（手順 2・5・6 の画面の分。#23・済み）** → **③ E2E・仕様書の差分の CI・Swagger UI・main の保護に必須のチェック・スキル（手順 6・7 の残り。#25・済み）**。
 
 1. **（済み・#21）いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
 2. **（済み・#23）** fnm に Node.js 26 を入れる
-3. **（済み・#21）** ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る。DB のパスワードは Windows のユーザー環境変数 `HONTOMO_DATABASE_PASSWORD`（本番の `database.yml` が読む名前と同じ）から読む。Swagger UI（9092）は、最初の API の仕様書ができる ③ で足す
+3. **（済み・#21）** ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る。DB のパスワードは Windows のユーザー環境変数 `HONTOMO_DATABASE_PASSWORD`（本番の `database.yml` が読む名前と同じ）から読む。Swagger UI（9092）は ③（#25）で足した
 4. **（済み・#21）** `backend/` をコンテナの中で `rails new backend --name hontomo --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
    - **`--name hontomo`** を付ける。付けないとアプリの名前がフォルダの名前 `backend` になり、DB の名前が `backend_production`・パスワードの環境変数が `BACKEND_DATABASE_PASSWORD` になる（[infrastructure.md](infrastructure.md) 7.1・12章 #9）
    - **`--skip-bundle` は付けない**。付けると Solid Cache・Solid Queue の準備が作られない（infrastructure.md 12章 #8）
@@ -238,8 +250,8 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
    - `bin/ci`（RuboCop・bundler-audit・Brakeman・テスト）のテストは、minitest の `bin/rails test` から `bundle exec rspec` に替えた。開発では `docker compose exec backend bin/ci` でまとめて流せる
 5. **（済み・#23）** `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
    - **作り方の工夫（#23）**：スクラッチパッドで作ってから `frontend/` に写した（ひな形の `.gitattributes`・`README.md`・`favicon.ico`・見本の `stores/`・`__tests__/` は写さない）。TypeScript は `~6.0.3` に固定
-6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。**画面の CI も済み（#23。`.github/workflows/ci-frontend.yml`。ジョブの名前は `frontend`）**。必須のチェックを足すのは ③
-7. `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
+6. **（済み・#21・#23・#25）CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。**画面の CI も済み（#23。`.github/workflows/ci-frontend.yml`。ジョブの名前は `frontend`）**。**必須のチェック（`backend`・`frontend`）と、仕様書の作り直し忘れの確認は ③（#25）で足した**
+7. **（済み・#25）** `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
 
 ---
 
@@ -302,3 +314,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。4.2 に「`store: :cookie` だけでは API だけの形で確かめが動かない」ことと補う形を、4.3・5章・7章・8章 #21 の持ち越しに決まった所を書いた。openBD をやめた（#17） |
 | 1.3 | 2026-12-21 | サーバーの環境構築（#21）で分かったことを反映：6章に #9〜#16（`libssl-dev`・libvips・ruby-vips は自分で足す・Nokogiri を先に読む・RDS の証明書の権限・`BUNDLE_WITHOUT`・CI の赤と緑）、3.2 の注意（image_processing・Nokogiri）、Prosopite 2.6.1、7章に環境構築を3つに分けることと済んだ手順 |
 | 1.4 | 2026-12-26 | 画面の環境構築（#23）で分かったことを反映：3.1 の版を入った版に直す（vue-tsc 3.4.5・Vite 8.4.6・Vue Router 5.7.7・Vuetify 4.4.2・axios 1.23.0・oxlint 1.97.0・Prettier 3.10.2）、6章に #17〜#23、7章の済んだ手順、`vue/no-v-html` と `check:*`（8章 #11） |
+| 1.5 | 2026-12-26 | E2E・仕様書の環境構築（#25）で分かったことを反映：6章に #24〜#30、SimpleCov 1.4.0、`e2e/` の TypeScript 6.0.3、E2E は `vite preview`、7章の手順を済みにした |
