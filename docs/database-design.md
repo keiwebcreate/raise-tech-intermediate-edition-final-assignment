@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.3 |
+| 版 | 1.4 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | データベース | **MySQL 8.4.13**（開発は Docker、本番は RDS。[tech-stack.md](tech-stack.md) 3.3）。この文書の動きも MySQL 8.4.13 で確かめた |
@@ -104,7 +104,7 @@ erDiagram
     bigint id PK
     varchar source "ndl/manual"
     varchar ndl_id UK "NDLサーチのID・手入力はNULL"
-    char isbn13 UK "NULL可"
+    varchar isbn13 UK "NULL可"
     varchar title
     varchar authors
   }
@@ -348,7 +348,7 @@ SNS アプリと同じ。
 | id | bigint | × | 主キー（本のページの URL `/books/{本ID}`） |
 | source | varchar(10) | × | `ndl`（NDL サーチから取り込んだ）・`manual`（手で入れた）のどちらか（CHECK 制約）。詳細設計で足した |
 | ndl_id | varchar(255) | ○ | NDL サーチでの本の ID。**一意**（ISBN のない本はこれで区別する。要件 6.1 #15）。手で入れた本は NULL（CHECK 制約：`(source = 'ndl') = (ndl_id IS NOT NULL)`） |
-| isbn13 | char(13) | ○ | 13けたの ISBN（10けたは13けたにして入れる）。**一意**（同じ ISBN の本は1冊だけ）。ISBN のない本は NULL |
+| isbn13 | varchar(13) | ○ | 13けたの ISBN（10けたは13けたにして入れる）。**一意**（同じ ISBN の本は1冊だけ）。ISBN のない本は NULL |
 | title | varchar(500) | × | 題名 |
 | authors | varchar(500) | ○ | 著者。複数なら「、」でつないだ1つの文字 |
 | publisher | varchar(255) | ○ | 出版社 |
@@ -359,7 +359,8 @@ SNS アプリと同じ。
 - 取り込むときは、先に ISBN（なければ `ndl_id`）で探し、あればそれを使う。同時に取り込まれたら、一意制約のエラーを受けて、できた方を使う（book.md 5.2）。手で入れるときも、ISBN があれば先に探し、あればそれを使う
 - **表紙の画像は本に持たない**。画面は題名入りの色カードを出し、表紙は利用者が自分の本棚の記録に付ける（3.5 の `cover_image_key`。詳細設計で openBD をやめた。[detailed-design.md](detailed-design.md) 7.1）
 - ISBN のない手入力の本は、同じ題名でも重なってよい（見分けようがないため。要件 6.1 #15 の例外）
-- 題名・著者の長さは NDL の書誌に合わせて長めにとった（実際の長さは、実装の前に NDL の API 仕様書で確かめる。book.md 3.3）
+- 題名・著者の長さは NDL の書誌に合わせて長めにとった。NDL の値が列より長いときは、列の長さに切る（題名は巻を残す）
+- `isbn13` は `char` ではなく `varchar(13)`（Rails の `schema.rb` が `char` を書き残せないため。`refresh_tokens.token_hash` と同じ）
 
 ### 3.5 `bookshelf_entries`（本棚の記録）
 
@@ -947,3 +948,4 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 | 1.1 | 2026-12-20 | 技術スタックで MySQL を 8.4.13 に決めたので、前書きの版と 10章 #26 の行き先（tech-stack.md）を書いた（#13） |
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めたので、`books.cover_image_url` をなくし、`books.source` を足して `ndl_id` を NULL 可にし、`bookshelf_entries.cover_image_key`・S3 のキー `covers/`・消すときの順番を足した。古い通知・期限切れのトークンを消す時刻、タイムラインの SQL、ロックの書き方、消すクラス、S3 の片付けは詳細設計書を指すようにした（#17） |
 | 1.3 | 2026-12-26 | 認証の実装（#27）の反映：`refresh_tokens.token_hash` を `varchar(64)` に（Rails の `schema.rb` は `char` を書き残せない）。1.1 に、trilogy が `utf8mb4_0900_bin` を知らないことと対処を足した |
+| 1.4 | 2026-12-26 | 本・本棚の実装（#31）の反映：`books.isbn13` を `varchar(13)` に。長すぎる NDL の値の扱い（3.4） |

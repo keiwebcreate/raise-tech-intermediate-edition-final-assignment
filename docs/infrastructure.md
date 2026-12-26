@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.3 |
+| 版 | 1.4 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -146,6 +146,7 @@ flowchart LR
 - セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails が付ける（分け方の表と CSP の案は [detailed-design.md](detailed-design.md) 4.5。CSP の細かい値はデプロイのときに確かめる）
 - **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails では、**自分の小さな部品 `ClientIp` で読む**（信頼する中継の設定は、CloudFront の拠点の住所が多く変わるので使わない）。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする（詳細設計で試して決めた。[detailed-design.md](detailed-design.md) 4.4）
 - 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
+- **時間切れ**：いちばん長い API は本の検索で、NDL サーチの答えを20秒まで待つ（つなぐ3秒を合わせておおむね23秒。[detailed-design.md](detailed-design.md) 7.2）。CloudFront のオリジンの応答の待ち時間（初期30秒）も、ALB のアイドルタイムアウト（初期60秒）もこれより長いので、**どちらも初期のままにする**。NDL を待つ時間を長くするときは、ここを見直す（2026-12-26 に公式の文書で確かめた：[CloudFront の上限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html)・[ALB の属性](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)）
 
 ---
 
@@ -347,3 +348,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 1.1 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。接続元の IP の読み方（`ClientIp`・環境変数 `TRUST_CLOUDFRONT=1`）とセキュリティのヘッダーの分け方を詳細設計書を指すようにし、openBD をやめた（ユーザーの決定）ので外へ出る通信から外し、S3 に本の表紙を足した（#17） |
 | 1.2 | 2026-12-21 | サーバーの環境構築（#21）の反映。4章の本番の Dockerfile に、`libvips`・`libssl-dev`・証明書のフォルダを先に作ること・`BUNDLE_WITHOUT="development:test"` を足した（実際に `docker build` して、ffprobe・libvips・`rails` ユーザーで証明書が読めることを確かめた） |
 | 1.3 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数の名前を `HONTOMO_JWT_SECRET` にした（本番は必須） |
+| 1.4 | 2026-12-26 | 本・本棚の実装（#31）の反映：5章に時間切れ（本の検索は約23秒。CloudFront の30秒・ALB の60秒は初期のまま） |
