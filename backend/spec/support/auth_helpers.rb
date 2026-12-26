@@ -16,9 +16,9 @@ module AuthHelpers
     set_cookie_line(name).to_s.split(";").drop(1).map { |part| part.strip.downcase }
   end
 
-  # 消す指示が付いているか
+  # 消す指示（値が空で max-age=0）が付いているか
   def cookie_cleared?(name)
-    set_cookie_value(name).nil? && set_cookie_attributes(name).include?("max-age=0")
+    set_cookie_value(name).to_s.empty? && set_cookie_attributes(name).include?("max-age=0")
   end
 
   # Cookie を明示して送る（時刻を進めるテストでは、テストの Cookie 入れが期限切れとして送らなくなるため）

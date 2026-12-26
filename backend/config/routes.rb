@@ -11,6 +11,8 @@ Rails.application.routes.draw do
       get "csrf"
       post "signup"
       post "login"
+      post "logout"
+      post "refresh"
       get "me"
     end
 

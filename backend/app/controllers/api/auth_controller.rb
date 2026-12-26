@@ -6,7 +6,7 @@ module Api
     # params に auth: {...} の写しが足されないようにする
     wrap_parameters false
 
-    skip_before_action :authenticate!, only: %i[csrf signup login]
+    skip_before_action :authenticate!, only: %i[csrf signup login logout refresh]
 
     # CSRF のトークンは after_action で付くので、ここでは何もしない
     def csrf
@@ -23,6 +23,25 @@ module Api
       user = Login.call(**string_params(:email, :password), ip: ClientIp.from(request))
       start_session(user)
       render json: MeResource.new(user).serialize
+    end
+
+    # アクセストークンが切れていても、Cookie がなくても 204（画面を必ずログアウトの状態にできるように）
+    def logout
+      RefreshToken.revoke(cookies[AuthCookies::REFRESH_COOKIE])
+      clear_auth_cookies
+      reset_csrf_token(request)
+      head :no_content
+    end
+
+    def refresh
+      user, refresh_token = RefreshToken.rotate(cookies[AuthCookies::REFRESH_COOKIE])
+      unless user
+        # ★先に Cookie を消してから 401 にする
+        clear_auth_cookies
+        raise ApiError.unauthenticated
+      end
+      set_auth_cookies(user, refresh_token)
+      head :no_content
     end
 
     def me
