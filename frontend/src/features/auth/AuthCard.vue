@@ -36,6 +36,7 @@ defineProps<{ title: string }>()
   flex: 0 0 48px;
   align-items: center;
   justify-content: center;
+  margin: 0; /* 縦書きの段落は、左右に余白が付くので消す */
   background: rgb(var(--v-theme-primary));
   color: rgb(var(--v-theme-on-primary));
   font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
@@ -51,7 +52,7 @@ defineProps<{ title: string }>()
 }
 
 .title {
-  margin-bottom: 20px;
+  margin: 0 0 20px;
   font-size: 1.25rem;
   font-weight: 700;
 }

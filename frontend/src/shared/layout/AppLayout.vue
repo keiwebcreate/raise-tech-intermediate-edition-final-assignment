@@ -86,7 +86,13 @@ async function logout() {
 
     <div class="column">
       <header v-if="isMobile || route.meta.title" class="top">
-        <button v-if="isMobile" type="button" aria-label="メニューを開く" @click="drawer = true">
+        <button
+          v-if="isMobile"
+          type="button"
+          class="open-drawer"
+          aria-label="メニューを開く"
+          @click="drawer = true"
+        >
           <v-icon :icon="mdiAccountCircle" size="32" />
         </button>
         <h1 v-if="route.meta.title">{{ route.meta.title }}</h1>
@@ -106,7 +112,7 @@ async function logout() {
       </RouterLink>
     </nav>
 
-    <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary>
+    <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary aria-label="アカウント">
       <div class="profile">
         <v-icon :icon="mdiAccountCircle" size="48" />
         <p class="display-name">{{ auth.user?.displayName }}</p>
@@ -156,6 +162,7 @@ async function logout() {
   padding: 16px 8px;
 }
 .brand {
+  margin: 0;
   padding: 0 12px 8px;
   color: rgb(var(--v-theme-primary));
   font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
@@ -182,6 +189,20 @@ async function logout() {
 .item.router-link-exact-active {
   color: rgb(var(--v-theme-primary));
   font-weight: 700;
+}
+/* ブラウザ初期の、灰色の四角いボタンの見た目を消す */
+.account,
+.open-drawer {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.open-drawer {
+  display: flex;
+  padding: 4px;
+  border-radius: 50%;
 }
 .account {
   margin-top: auto; /* いちばん下に置く */
@@ -214,6 +235,7 @@ async function logout() {
   background: rgb(var(--v-theme-surface));
 }
 .top h1 {
+  margin: 0;
   font-size: 1.25rem;
   font-weight: 700;
 }

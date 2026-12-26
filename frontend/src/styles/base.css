@@ -1,0 +1,17 @@
+/* 全画面に共通の文字とリンクの色。外部のフォントは読み込まず、端末のフォントを使う。
+   Windows の Yu Gothic UI は、かなが細く詰まるので使わない */
+:root {
+  --v-font-body: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Meiryo', sans-serif;
+  --v-font-heading: var(--v-font-body);
+}
+
+body,
+.v-application {
+  font-family: var(--v-font-body);
+  overflow-wrap: anywhere;
+}
+
+/* ボタンの形のリンクは、ボタンの色のままにする */
+.v-application a:not(.v-btn) {
+  color: rgb(var(--v-theme-primary));
+}

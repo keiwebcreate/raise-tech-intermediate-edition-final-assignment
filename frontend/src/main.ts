@@ -5,6 +5,7 @@ import App from './App.vue'
 import { installAuthGuard } from './features/auth/guard'
 import { createAppVuetify } from './plugins/vuetify'
 import router from './router'
+import './styles/base.css' // Vuetify の見た目より後に読む
 
 const app = createApp(App)
 const pinia = createPinia() // 状態の管理
