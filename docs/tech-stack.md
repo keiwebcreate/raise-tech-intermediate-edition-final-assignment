@@ -2,16 +2,16 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.3 |
+| 版 | 1.4 |
 | 作成日 | 2026-12-20 |
-| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築で分かったことの反映） |
+| 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築、版1.4 は画面の環境構築で分かったことの反映） |
 
 ---
 
 ## 1. 方針
 
 - 課題の条件で、前のアプリと違う技術にする：画面は **Vue 3＋TypeScript**（SPA）、サーバーは **Ruby on Rails**（API だけ）、DB は **MySQL**（[requirements.md](requirements.md) 4章）
-- バージョンは **2026-12-20 に調べた最新の安定版**にする。試験版（Ruby 4.1 の preview、Vue 3.6 の RC、TypeScript 7 用の tsgo）は使わない
+- バージョンは **2026-12-20 に調べた最新の安定版**にする。試験版（Ruby 4.1 の preview、Vue 3.6 の RC、TypeScript 7 用の tsgo）は使わない。画面の版は、環境構築（2026-12-26・#23）で `frontend/package-lock.json` に入った版に直した（oxlint・Prettier は create-vue が指定する版。3.1）
 - 技術スタックについての講義のスクショはまだない。届いたら、その指定を優先してこの文書を直す
 - 組み合わせて動くかは、使い捨てのひな形を実際に動かして確かめた（6章）
 
@@ -58,20 +58,20 @@
 |---|---|---|
 | Vue | **3.5.48** | 画面を作るライブラリ。部品は `<script setup lang="ts">` で書く |
 | TypeScript | **6.0.3** | 型（データの形）を確かめられる JavaScript。**7 は vue-tsc が動かないので使わない**（6章） |
-| vue-tsc | **3.4.3** | `.vue` のファイルまで型を確かめる道具（`npm run type-check`） |
-| Vite | **8.4.4** | 開発用のサーバーと、本番用のファイルを作る道具。Vue 用の部品は @vitejs/plugin-vue 6.1.2 |
+| vue-tsc | **3.4.5** | `.vue` のファイルまで型を確かめる道具（`npm run type-check`） |
+| Vite | **8.4.6** | 開発用のサーバーと、本番用のファイルを作る道具。Vue 用の部品は @vitejs/plugin-vue 6.1.2 |
 | create-vue | 3.20261210.1 | Vue 公式のひな形を作る道具（TypeScript・Router・Pinia・Vitest・ESLint・Prettier を選ぶ） |
-| Vue Router | **5.7.6** | URL ごとに画面を切り替える |
+| Vue Router | **5.7.7** | URL ごとに画面を切り替える |
 | Pinia | **4.1.1** | 状態管理（ログイン中のユーザー・通知の未読数など、いくつもの画面で使うデータを1か所に持つ） |
-| Vuetify | **4.4.1** | 部品集（ボタン・入力欄・タブ・モーダル・メニュー・通知の帯・日付の入力など）。vite-plugin-vuetify 2.1.3 で、使った部品だけを読み込む。文言は Vuetify の日本語（`ja`） |
+| Vuetify | **4.4.2** | 部品集（ボタン・入力欄・タブ・モーダル・メニュー・通知の帯・日付の入力など）。vite-plugin-vuetify 2.1.3 で、使った部品だけを読み込む。文言は Vuetify の日本語（`ja`） |
 | @mdi/js | **7.4.47** | アイコン（Material Design Icons の SVG）。使ったアイコンだけが本番のファイルに入る |
-| axios | **1.22.0** | サーバーとの通信（SNS アプリと同じ道具）。読める Cookie の CSRF トークンを、送信のときにヘッダーに自動で付ける（Cookie とヘッダーの名前は設定で Rails に合わせる。4.2） |
-| Node.js | **26**（26.15.1） | Vite・npm を動かす。26 は 2026-10-28 から LTS（長く使える版）で、24 はすでに保守の段階。`frontend/.node-version`。fnm に 26 を入れる（環境構築） |
+| axios | **1.23.0** | サーバーとの通信（SNS アプリと同じ道具）。読める Cookie の CSRF トークンを、送信のときにヘッダーに自動で付ける（Cookie とヘッダーの名前は設定で Rails に合わせる。4.2） |
+| Node.js | **26**（26.15.1） | Vite・npm を動かす。26 は 2026-10-28 から LTS（長く使える版）で、24 はすでに保守の段階。`frontend/.node-version`。fnm に 26.15.1 を入れた（#23） |
 | Vitest | **5.1.2** | 画面のロジックのテスト。カバレッジは @vitest/coverage-v8 5.1.2（目標の数字は決めない）。Vuetify の部品をテストで描くには、`vitest.config.ts` に `server: { deps: { inline: ['vuetify'] } }` が要る（6章 #7） |
 | Vue Test Utils | **2.6.0** | 部品を描いて、押す・打つ操作をして、画面に出たものを確かめる（Vue 公式） |
 | jsdom | **31.3.0** | テストで使うブラウザの代わり（SNS アプリと同じ） |
-| ESLint・oxlint | **10.17.0**・**1.98.0** | コードのチェック。create-vue の設定のまま（ESLint を選ぶと oxlint も入り、速い oxlint が先に見て、Vue の決まりは ESLint〈eslint-plugin-vue 10.13.0・@vue/eslint-config-typescript 14.9.0〉が見る） |
-| Prettier | **3.10.3** | 書き方をそろえる |
+| ESLint・oxlint | **10.17.0**・**1.97.0** | コードのチェック。create-vue の設定に、`v-html` の禁止（`vue/no-v-html`。N-27）と、直さずに調べるだけの `check:*` を足した（ESLint を選ぶと oxlint も入り、速い oxlint が先に見て、Vue の決まりは ESLint〈eslint-plugin-vue 10.13.0・@vue/eslint-config-typescript 14.9.0〉が見る）。oxlint は、ESLint とつなぐ eslint-plugin-oxlint と版をそろえる |
+| Prettier | **3.10.2** | 書き方をそろえる（create-vue が指定する版） |
 | Playwright（`@playwright/test`） | **1.66.1** | E2E テスト（講義・SNS アプリと同じ道具）。フォルダは `e2e/`（画面とは別の npm のまとまり） |
 | @axe-core/playwright | **4.14.1** | E2E テストの中で、アクセシビリティの違反を調べる |
 
@@ -205,16 +205,30 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 - `db/schema.rb` は、migration がまだないのでできていない（`db:test:prepare` は「schema.rb がない」と断るが、`db:prepare` は通る。CI は `db:prepare`）。最初のテーブルを作るときにできる
 - `git push` が「workflow の権限がない」と断られることがある（Git の認証〈Git Credential Manager〉の権限に `workflow` がない）。`gh` の認証には `workflow` の権限があるので、`.github/workflows/` を変えるときは `git -c credential.helper= -c "credential.helper=!gh auth git-credential" push` で送る
 
+### 画面の環境構築で確かめたこと（2026-12-26・#23）
+
+`frontend/` を実際に作り、Windows の Node.js 26.15.1・Linux のコンテナ（`node:26-slim`）・CI で確かめた。
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 17 | create-vue のひな形の `npm run lint` | `--fix` 付きで、**誤りを黙って直して合格にする**。CI には使えないので、直さずに調べるだけの `check:oxlint`・`check:eslint`・`check:format` を足した。手元でまとめて流すのは `npm run check`（型・`check:*`・テスト・ビルドを同時に流す） |
+| 18 | わざと誤りを入れる | 型の誤りは type-check、`any` と `v-html` は ESLint、整形の乱れは Prettier が止めた。`v-html` を禁止するルールは、ひな形には入っていないので足した |
+| 19 | `npm audit` | 中程度が5件。すべてテスト用の @vue/test-utils が連れてくる部品で、本番に入る部品は0件。`npm audit fix --force` は test-utils を古い版に下げるので流さない。CI は `npm audit --omit=dev`（本番に入る部品だけ。新しい弱点が公表されると、画面と関係ない PR でも赤になることがある） |
+| 20 | Windows で作った `package-lock.json` を、Linux のコンテナで `npm ci` → `npm run check` | すべて通った（Linux 用の部品も `package-lock.json` に入っている） |
+| 21 | Vite の proxy（`changeOrigin: false`）を通して `localhost:5175/api/no_such` を呼ぶ | **Rails の JSON の 404**（`No route matches`）が返った |
+| 22 | 画面を遅れて読み込む形（`() => import(...)`）で、リンクを押したあとの移動を Vitest で確かめる | `flushPromises` だけでは移動が終わる前に確かめて失敗した。`vi.waitFor` で待つと通る |
+| 23 | CI で、共通の API の関数から `xsrfHeaderName` の行をわざと消す | 画面の CI が「テスト（Vitest）」で赤になった。行を戻すと緑に戻った |
+
 RDS に TLS でつなぐことは、まだ試していない。デプロイで確かめる。
 
 ---
 
 ## 7. 環境構築でやること（この文書から出る作業）
 
-環境構築は3つのイシュー・PR に分けて進める（ユーザーの決定。CI はそれぞれに付ける）：**① サーバー（手順 1・3・4・6 のサーバーの分。#21・済み）** → ② 画面（手順 5・6 の画面の分）→ ③ E2E・仕様書の差分の CI・Swagger UI・main の保護に必須のチェック・スキル（手順 6・7 の残り）。
+環境構築は3つのイシュー・PR に分けて進める（ユーザーの決定。CI はそれぞれに付ける）：**① サーバー（手順 1・3・4・6 のサーバーの分。#21・済み）** → **② 画面（手順 2・5・6 の画面の分。#23・済み）** → ③ E2E・仕様書の差分の CI・Swagger UI・main の保護に必須のチェック・スキル（手順 6・7 の残り）。
 
 1. **（済み・#21）いちばん先に** ルートに `.gitattributes`（`* text=auto eol=lf`）を置く。この PC の Git は改行を CRLF に変える設定なので、置かないと `backend/bin/rails` などが CRLF になり、Linux のコンテナで動かなくなる（コミットのときに「LF will be replaced by CRLF」と出た）
-2. fnm に Node.js 26 を入れる
+2. **（済み・#23）** fnm に Node.js 26 を入れる
 3. **（済み・#21）** ルートに `compose.yaml`（`db`：MySQL 8.4.13・`s3`：S3Mock 5.2.3・`backend`：Rails）を作る。DB のパスワードは Windows のユーザー環境変数 `HONTOMO_DATABASE_PASSWORD`（本番の `database.yml` が読む名前と同じ）から読む。Swagger UI（9092）は、最初の API の仕様書ができる ③ で足す
 4. **（済み・#21）** `backend/` をコンテナの中で `rails new backend --name hontomo --api -d trilogy --skip-active-storage --skip-action-cable --skip-kamal` で作り（Active Storage は DB 設計で使わないと決めた。Action Cable を外すと Solid Cable も入らない）、`Dockerfile.dev` を足す。RSpec などの部品を入れる
    - **`--name hontomo`** を付ける。付けないとアプリの名前がフォルダの名前 `backend` になり、DB の名前が `backend_production`・パスワードの環境変数が `BACKEND_DATABASE_PASSWORD` になる（[infrastructure.md](infrastructure.md) 7.1・12章 #9）
@@ -222,8 +236,9 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
    - 本番用の `Dockerfile` を直す：Thruster をやめて最後の行を引数なしの `./bin/rails server` に、`EXPOSE 3000`、`ffmpeg`（ffprobe）と RDS の CA 証明書を足す（infrastructure.md 4章）。**実際には、`libssl-dev`・`libvips` も要り、証明書のフォルダは先に `RUN mkdir` で作る**（6章 #9・#10・#13）
    - **作り方の工夫（#21）**：`rails new` は中で `git init` をするので、スクラッチパッドで作ってから `backend/` に写した（`.git`・`.github`・`test/`・`bin/thrust`・`config/master.key`・`config/credentials.yml.enc` は写さない。秘密は環境変数で渡し、credentials は使わない）。この PC の Git は実行の権限（x）を覚えないので、`git update-index --chmod=+x backend/bin/*` で 100755 にした
    - `bin/ci`（RuboCop・bundler-audit・Brakeman・テスト）のテストは、minitest の `bin/rails test` から `bundle exec rspec` に替えた。開発では `docker compose exec backend bin/ci` でまとめて流せる
-5. `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
-6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。画面の CI は ②、必須のチェックを足すのは ③
+5. **（済み・#23）** `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
+   - **作り方の工夫（#23）**：スクラッチパッドで作ってから `frontend/` に写した（ひな形の `.gitattributes`・`README.md`・`favicon.ico`・見本の `stores/`・`__tests__/` は写さない）。TypeScript は `~6.0.3` に固定
+6. **CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。**画面の CI も済み（#23。`.github/workflows/ci-frontend.yml`。ジョブの名前は `frontend`）**。必須のチェックを足すのは ③
 7. `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
 
 ---
@@ -240,7 +255,7 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 8. 状態管理は **Pinia**、ルーターは **Vue Router**（どちらも Vue 公式）
 9. 通信は **axios**（CSRF のヘッダーを自動で付けられる）
 10. アイコンは **@mdi/js**（使うものだけ入る SVG）
-11. 画面のコードのチェックは create-vue の設定のまま（ESLint＋oxlint＋Prettier）
+11. 画面のコードのチェックは create-vue の設定のまま（ESLint＋oxlint＋Prettier）。環境構築で、`v-html` の禁止（`vue/no-v-html`）と、直さずに調べる `check:*` を足した（版1.4）
 12. MySQL につなぐ部品は **trilogy**（Rails 8.1 の選択肢。C の部品が要らない）
 13. JSON を作るのは **Alba**（返す項目をクラスに書く）
 14. JWT は **ruby-jwt**（HS256。鍵は32バイト以上）
@@ -286,3 +301,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.1 | 2026-12-20 | インフラ構成（infrastructure.md）で決まったことを反映：Thruster は本番でも使わない・Solid Queue は Puma の中（どちらもユーザーの決定）・Terraform 1.17.3／aws プロバイダー 6.75.0・接続元の IP は `CloudFront-Viewer-Address`・DB 3つは `db:prepare` で作る。7章の手順 4 に `--name hontomo`・`--skip-bundle` を付けないこと・本番の Dockerfile の直しを足した（#15） |
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。4.2 に「`store: :cookie` だけでは API だけの形で確かめが動かない」ことと補う形を、4.3・5章・7章・8章 #21 の持ち越しに決まった所を書いた。openBD をやめた（#17） |
 | 1.3 | 2026-12-21 | サーバーの環境構築（#21）で分かったことを反映：6章に #9〜#16（`libssl-dev`・libvips・ruby-vips は自分で足す・Nokogiri を先に読む・RDS の証明書の権限・`BUNDLE_WITHOUT`・CI の赤と緑）、3.2 の注意（image_processing・Nokogiri）、Prosopite 2.6.1、7章に環境構築を3つに分けることと済んだ手順 |
+| 1.4 | 2026-12-26 | 画面の環境構築（#23）で分かったことを反映：3.1 の版を入った版に直す（vue-tsc 3.4.5・Vite 8.4.6・Vue Router 5.7.7・Vuetify 4.4.2・axios 1.23.0・oxlint 1.97.0・Prettier 3.10.2）、6章に #17〜#23、7章の済んだ手順、`vue/no-v-html` と `check:*`（8章 #11） |
