@@ -21,6 +21,9 @@ export default defineConfigWithVueTs(
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
 
+  // v-html は使わない（N-27。本文などをそのまま HTML として出すと XSS になる）
+  { name: 'app/rules', files: ['**/*.vue'], rules: { 'vue/no-v-html': 'error' } },
+
   {
     ...pluginVitest.configs.recommended,
     files: ['src/**/__tests__/*'],

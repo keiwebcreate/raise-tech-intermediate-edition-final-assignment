@@ -7,13 +7,19 @@
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",
     "preview": "vite preview",
-    "test:unit": "vitest",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "check:oxlint": "oxlint .",
+    "check:eslint": "eslint . --max-warnings=0",
+    "check:format": "prettier --check .",
+    "format": "prettier --write .",
+    "check": "run-p --aggregate-output --continue-on-error type-check check:* test build-only"
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
