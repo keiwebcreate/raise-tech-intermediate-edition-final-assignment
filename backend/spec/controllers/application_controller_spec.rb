@@ -26,16 +26,25 @@ RSpec.describe ApplicationController, type: :controller do
   end
 
   describe "エラーの形" do
-    it "思っていなかった例外は 500 で、例外の文は返事にもログにも出さない" do
-      messages = []
-      allow(Rails.logger).to receive(:error) { |message| messages << message }
+    # 本番のログレベル（info）で出るものを全部集める（Rails 自身が出す行も含む）
+    def capture_info_log
+      io = StringIO.new
+      logger = ActiveSupport::Logger.new(io, level: :info)
+      Rails.logger.broadcast_to(logger)
+      yield
+      io.string.force_encoding(Encoding::UTF_8)
+    ensure
+      Rails.logger.stop_broadcasting_to(logger)
+    end
 
-      get :index, params: { kind: "boom" }
+    it "思っていなかった例外は 500 で、例外の文は返事にもログにも出さない" do
+      log = capture_info_log { get :index, params: { kind: "boom" } }
 
       expect(response).to have_http_status(:internal_server_error)
       expect(body).to eq("code" => "INTERNAL_ERROR", "message" => "エラーが起きました。時間をおいて再度お試しください", "errors" => [])
-      expect(messages.join).to include("RuntimeError", "application_controller_spec.rb")
-      expect(messages.join + response.body).not_to include("taro@example.com")
+      # 名前と場所は残る
+      expect(log).to include("rescue_from handled RuntimeError", "application_controller_spec.rb")
+      expect(log + response.body).not_to include("taro@example.com")
     end
 
     it "足りない値は 400" do

@@ -239,6 +239,7 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 |---|---|---|
 | 31 | 接続の照合順序が `utf8mb4_0900_bin` のまま、trilogy 2.13.3 で文字列を読む | **UTF-8 ではなくバイト列（ASCII-8BIT）になり、日本語を JSON にできず 500**。trilogy が知っている照合順序の番号は 255 までで、`0900_bin` は 309（最新版でも同じ）。`database.yml` に `variables: { character_set_results: utf8mb4 }` を足すと UTF-8 になり、接続と DB の照合順序は `0900_bin` のまま |
 | 32 | Solid Cache の `increment` で数えた値を `read` で読む・期限（gem のコードを読んで確かめた） | 数として読め、期限は最初に書いたときのまま（増やしても延びない） |
+| 33 | `rescue_from` で処理した例外が、ログにどう出るかを info 以上の全部で確かめる | **Rails 自身が `rescue_from handled 名前 (例外の文) - 場所` を info（本番でも出る）で書く。** DB のエラーの文にはメールアドレスが入りうる。`config/initializers/rescue_log.rb` で文を外した。壊れた JSON の本文を書く行は debug なので、本番では出ない |
 
 ---
 
@@ -322,4 +323,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.3 | 2026-12-21 | サーバーの環境構築（#21）で分かったことを反映：6章に #9〜#16（`libssl-dev`・libvips・ruby-vips は自分で足す・Nokogiri を先に読む・RDS の証明書の権限・`BUNDLE_WITHOUT`・CI の赤と緑）、3.2 の注意（image_processing・Nokogiri）、Prosopite 2.6.1、7章に環境構築を3つに分けることと済んだ手順 |
 | 1.4 | 2026-12-26 | 画面の環境構築（#23）で分かったことを反映：3.1 の版を入った版に直す（vue-tsc 3.4.5・Vite 8.4.6・Vue Router 5.7.7・Vuetify 4.4.2・axios 1.23.0・oxlint 1.97.0・Prettier 3.10.2）、6章に #17〜#23、7章の済んだ手順、`vue/no-v-html` と `check:*`（8章 #11） |
 | 1.5 | 2026-12-26 | E2E・仕様書の環境構築（#25）で分かったことを反映：6章に #24〜#30、SimpleCov 1.4.0、`e2e/` の TypeScript 6.0.3、E2E は `vite preview`、7章の手順を済みにした |
-| 1.6 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数 `HONTOMO_JWT_SECRET`（4.1）、6章に #31・#32（trilogy の文字コード・Solid Cache の回数） |
+| 1.6 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数 `HONTOMO_JWT_SECRET`（4.1）、6章に #31〜#33（trilogy の文字コード・Solid Cache の回数・`rescue_from` のログ） |
