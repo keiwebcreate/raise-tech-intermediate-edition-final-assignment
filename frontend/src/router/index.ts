@@ -2,12 +2,26 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 // テストでも同じ一覧を使えるよう、別に出す
 export const routes: RouteRecordRaw[] = [
+  // meta.access を書かない画面は、ログインしている人だけが開ける（features/auth/guard.ts）
   { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/features/auth/LoginPage.vue'),
+    meta: { access: 'guest' },
+  },
+  {
+    path: '/signup',
+    name: 'signup',
+    component: () => import('@/features/auth/SignupPage.vue'),
+    meta: { access: 'guest' },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/pages/NotFoundPage.vue'),
+    meta: { access: 'public' },
   },
 ]
 
