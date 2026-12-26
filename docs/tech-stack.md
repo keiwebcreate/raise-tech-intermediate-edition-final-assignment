@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.5 |
+| 版 | 1.6 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築、版1.4 は画面の環境構築で分かったことの反映） |
 
@@ -144,7 +144,7 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 ### 4.1 JWT
 
 - 決まり（アクセストークン15分＋リフレッシュトークン7日・HttpOnly の Cookie・SameSite=Lax）は [authentication.md](features/authentication.md) 7章のとおり
-- JWT は ruby-jwt で作る。署名は HS256、鍵は32バイト以上で、環境変数で渡す（本番は Parameter Store）
+- JWT は ruby-jwt で作る。署名は HS256、鍵は32バイト以上で、環境変数 `HONTOMO_JWT_SECRET` で渡す（本番は Parameter Store。開発・テスト・CI は `secret_key_base` から自動で作るので、PC の設定はいらない）
 - Rails の API だけの形には Cookie の仕組みが入っていないので、`ActionDispatch::Cookies` と `ActionController::Cookies` を足す
 
 ### 4.2 CSRF の対策（authentication.md 7.2。ユーザーの決定）
@@ -233,6 +233,13 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 29 | `localhost:5175/api/no_such` を `Accept` を付けずに呼ぶ | 開発中の Rails は HTML のエラー画面（404）を返す。`Accept: application/json` を付けると JSON の 404 |
 | 30 | 手元の `bin/ci` は通るのに、CI の bundler-audit が失敗する | **手元の `bin/bundler-audit` は、弱点の一覧を更新しない。** `bin/bundler-audit check --update` で最新にする。2026-12-25 の一覧で bootsnap・rdoc・simplecov が引っかかり、1.27.1・8.2.0・1.4.0 に上げた |
 
+### 認証の実装で確かめたこと（2026-12-26・#27）
+
+| # | 試したこと | 結果 |
+|---|---|---|
+| 31 | 接続の照合順序が `utf8mb4_0900_bin` のまま、trilogy 2.13.3 で文字列を読む | **UTF-8 ではなくバイト列（ASCII-8BIT）になり、日本語を JSON にできず 500**。trilogy が知っている照合順序の番号は 255 までで、`0900_bin` は 309（最新版でも同じ）。`database.yml` に `variables: { character_set_results: utf8mb4 }` を足すと UTF-8 になり、接続と DB の照合順序は `0900_bin` のまま |
+| 32 | Solid Cache の `increment` で数えた値を `read` で読む・期限（gem のコードを読んで確かめた） | 数として読め、期限は最初に書いたときのまま（増やしても延びない） |
+
 ---
 
 ## 7. 環境構築でやること（この文書から出る作業）
@@ -315,3 +322,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.3 | 2026-12-21 | サーバーの環境構築（#21）で分かったことを反映：6章に #9〜#16（`libssl-dev`・libvips・ruby-vips は自分で足す・Nokogiri を先に読む・RDS の証明書の権限・`BUNDLE_WITHOUT`・CI の赤と緑）、3.2 の注意（image_processing・Nokogiri）、Prosopite 2.6.1、7章に環境構築を3つに分けることと済んだ手順 |
 | 1.4 | 2026-12-26 | 画面の環境構築（#23）で分かったことを反映：3.1 の版を入った版に直す（vue-tsc 3.4.5・Vite 8.4.6・Vue Router 5.7.7・Vuetify 4.4.2・axios 1.23.0・oxlint 1.97.0・Prettier 3.10.2）、6章に #17〜#23、7章の済んだ手順、`vue/no-v-html` と `check:*`（8章 #11） |
 | 1.5 | 2026-12-26 | E2E・仕様書の環境構築（#25）で分かったことを反映：6章に #24〜#30、SimpleCov 1.4.0、`e2e/` の TypeScript 6.0.3、E2E は `vite preview`、7章の手順を済みにした |
+| 1.6 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数 `HONTOMO_JWT_SECRET`（4.1）、6章に #31・#32（trilogy の文字コード・Solid Cache の回数） |
