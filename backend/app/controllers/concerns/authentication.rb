@@ -1,0 +1,20 @@
+# ログインの確かめ（authentication.md 4.4）。すべての API に効く。
+# 公開する API だけ skip_before_action :authenticate!, only: [ ... ] で外す
+module Authentication
+  extend ActiveSupport::Concern
+
+  included do
+    before_action :authenticate!
+  end
+
+  private
+
+  attr_reader :current_user
+
+  # Cookie のアクセストークンが正しく、その人がまだいれば通す（退会した人のトークンは断る）
+  def authenticate!
+    user_id = AccessToken.user_id_from(cookies["access_token"])
+    @current_user = user_id && User.find_by(id: user_id)
+    raise ApiError.unauthenticated unless @current_user
+  end
+end
