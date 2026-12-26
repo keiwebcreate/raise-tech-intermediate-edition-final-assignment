@@ -1,0 +1,87 @@
+# 画面（frontend/）の CI：本番の部品の弱点・oxlint・ESLint・Prettier・型・テスト・ビルド（detailed-design.md 8.3・tech-stack.md 3.4）
+# main への PR と、main への push（マージ）で毎回動く。frontend/ が変わっていなければ、手順を飛ばして合格で終わる
+# （飛ばしても合格になるので、マージに必須のチェックにできる。ジョブの名前 frontend がチェックの名前になる）
+# 手元の `npm run check` は全部を同時に流す。CI は、どこで落ちたか分かるよう1つずつ分けて流す
+name: CI 画面
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# 変わったファイルを読むだけ
+permissions:
+  contents: read
+  pull-requests: read
+
+# 同じ PR に新しい push が来たら、古い実行は止める。main の実行は止めない
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 変わったファイルを見る（push のときは git で比べるので、先に checkout する）。
+      # GitHub 公式ではない部品なので、版の印（コミット）で固定する（v4.0.3）
+      - name: 変わったファイルを見る
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d
+        with:
+          filters: |
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/ci-frontend.yml'
+
+      # Node の版は frontend/.node-version。部品は次の実行に残す（cache: npm）
+      - name: Node.js を用意する
+        if: steps.filter.outputs.frontend == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # package-lock.json のとおりに入れる（版が勝手に変わらない）
+      - name: 部品を入れる
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm ci
+
+      # 本番に入る部品だけを調べる。テスト用の部品の弱点では赤にしない
+      # 新しい弱点が公表されると、画面と関係ない PR でも赤になることがある
+      - name: 部品の弱点の検査（npm audit）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm audit --omit=dev
+
+      - name: 書き方のチェック（oxlint）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm run check:oxlint
+
+      - name: 書き方のチェック（ESLint）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm run check:eslint
+
+      - name: 整形のチェック（Prettier）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm run check:format
+
+      - name: 型のチェック（vue-tsc）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm run type-check
+
+      - name: テスト（Vitest）
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm test
+
+      - name: ビルド
+        if: steps.filter.outputs.frontend == 'true'
+        run: npm run build-only
