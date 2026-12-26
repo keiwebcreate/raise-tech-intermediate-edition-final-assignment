@@ -13,7 +13,6 @@ RSpec.describe NdlSearchClient do
   describe "送り方" do
     {
       title: { "title" => "愚かな薔薇" },
-      creator: { "creator" => "恩田 陸" },
       isbn: { "isbn" => "9784198949792" }
     }.each do |field, params|
       it "#{field} で探すときは、本だけに絞って20件ずつ送る" do

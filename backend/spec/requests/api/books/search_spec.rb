@@ -54,12 +54,6 @@ RSpec.describe "本の API：検索", :memory_cache, type: :request do
       expect(response).to have_http_status(:bad_request)
     end
 
-    it "知らない by は 400", openapi: false do
-      get "/api/books/search", params: { q: "a", by: "publisher" }
-
-      expect(response).to have_http_status(:bad_request)
-    end
-
     it "q が配列なら 400", openapi: false do
       get "/api/books/search", params: { q: [ "a" ] }
 

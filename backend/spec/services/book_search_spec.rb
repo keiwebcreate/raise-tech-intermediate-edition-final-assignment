@@ -4,8 +4,8 @@ require "rails_helper"
 RSpec.describe BookSearch, :memory_cache do
   let(:me) { create(:user) }
 
-  def search(q: "愚かな薔薇", by: nil, cursor: nil)
-    described_class.call(query: q, by: by, cursor: cursor, user: me)
+  def search(q: "愚かな薔薇", cursor: nil)
+    described_class.call(query: q, cursor: cursor, user: me)
   end
 
   def cursor_at(start)
@@ -23,28 +23,22 @@ RSpec.describe BookSearch, :memory_cache do
   describe "探し方" do
     before { stub_ndl }
 
-    it "初期は題名で探す" do
+    it "言葉は題名で探す（著者では探さない。NDL の著者の検索は30〜60秒かかる）" do
       search
 
       expect(requested("title" => "愚かな薔薇")).to have_been_made
     end
 
-    it "by=author は著者で探す" do
-      search(q: "恩田 陸", by: "author")
-
-      expect(requested("creator" => "恩田 陸")).to have_been_made
-    end
-
-    it "ISBN の形なら、by に関係なく13けたにして探す" do
-      search(q: "4-19-894979-4", by: "author")
+    it "ISBN の形なら、13けたにして ISBN で探す" do
+      search(q: "4-19-894979-4")
 
       expect(requested("isbn" => "9784198949792")).to have_been_made
     end
 
     it "前後と間の空白（全角も）はそろえる" do
-      search(q: "　恩田　　陸 ", by: "author")
+      search(q: "　夜の　　ピクニック ")
 
-      expect(requested("creator" => "恩田 陸")).to have_been_made
+      expect(requested("title" => "夜の ピクニック")).to have_been_made
     end
 
     it "言葉がそろうと同じ検索になる（全角の英数字）" do
@@ -56,10 +50,6 @@ RSpec.describe BookSearch, :memory_cache do
   end
 
   describe "入力の確かめ" do
-    it "知らない by は 400（言葉が空でも、先に 400）" do
-      expect_code("BAD_REQUEST") { search(q: "", by: "publisher") }
-    end
-
     it "読めない cursor は 400" do
       expect_code("BAD_REQUEST") { search(cursor: "%%%") }
     end

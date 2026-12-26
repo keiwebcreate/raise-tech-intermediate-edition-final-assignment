@@ -4,7 +4,7 @@ module Api
     wrap_parameters false
 
     def search
-      result = BookSearch.call(query: params[:q], by: params[:by], cursor: params[:cursor], user: current_user)
+      result = BookSearch.call(query: params[:q], cursor: params[:cursor], user: current_user)
       render json: { items: BookCandidateResource.new(result.items).to_h, nextCursor: result.next_cursor }
     end
 

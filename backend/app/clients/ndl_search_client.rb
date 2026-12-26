@@ -23,7 +23,7 @@ class NdlSearchClient
   VOLUME_MAX_LENGTH = 100
 
   class << self
-    # field は :title（題名）・:creator（著者）・:isbn。start は何件目から（1から数える）。
+    # field は :title（題名）・:isbn。start は何件目から（1から数える）。
     # 返り値は { total:, items: [ { ndl_id:, isbn13:, title:, authors:, publisher:, published_year: } ] }
     def search(field:, term:, start:)
       raise ApiError.book_search_unavailable unless SLOTS.try_acquire

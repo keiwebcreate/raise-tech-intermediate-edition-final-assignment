@@ -1,7 +1,5 @@
 # 本を探す（book.md 5.1・8章、detailed-design.md 7.2）。NDL サーチの答えをキャッシュし、取り込み済みかと自分の状態を付ける
 class BookSearch
-  # API の by の値 → NDL の問い合わせの項目
-  FIELDS = { "title" => :title, "author" => :creator }.freeze
   MAX_QUERY_LENGTH = 100
   # NDL は501件目から取れない
   MAX_POSITION = 500
@@ -11,11 +9,13 @@ class BookSearch
   Result = Data.define(:items, :next_cursor)
 
   class << self
-    # query・by・cursor は問い合わせの値のまま受ける。入力の確かめは 400（形）→ 422（言葉）の順
-    def call(query:, by:, cursor:, user:)
-      field = FIELDS.fetch(by.nil? ? "title" : by) { raise ApiError.bad_request }
+    # query・cursor は問い合わせの値のまま受ける。入力の確かめは 400（形）→ 422（言葉）の順。
+    # 言葉が ISBN の形なら ISBN で、そうでなければ題名で探す。
+    # 著者では探さない（NDL の著者の検索は30〜60秒かかり、20秒で打ち切ると失敗が多い。tech-stack.md 6章）
+    def call(query:, cursor:, user:)
       start = start_position(cursor)
       term = normalize(query)
+      field = :title
       if Isbn.shaped?(term)
         field = :isbn
         term = Isbn.normalize(term) || Isbn.clean(term)
