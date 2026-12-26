@@ -22,6 +22,19 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/auth/SignupPage.vue'),
     meta: { access: 'guest' },
   },
+  {
+    path: '/search',
+    name: 'search',
+    component: () => import('@/features/books/SearchPage.vue'),
+    meta: { title: '検索' },
+  },
+  // 数字だけを本の ID とする（12abc を 12 と読まない）
+  {
+    path: '/books/:id(\\d+)',
+    name: 'book',
+    component: () => import('@/features/books/BookPage.vue'),
+    meta: { title: '本', back: true },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',
