@@ -9,6 +9,7 @@ declare module 'vue-router' {
     // 書かなければ「ログインしている人だけ」。guest はログインしていない人だけ、public は誰でも
     access?: 'guest' | 'public'
     title?: string // 画面の上の帯に出す見出し
+    back?: boolean // 上の帯に「←」（戻る）を出す
   }
 }
 

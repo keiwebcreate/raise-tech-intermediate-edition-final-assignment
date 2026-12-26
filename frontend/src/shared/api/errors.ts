@@ -45,7 +45,9 @@ export function toApiError(error: unknown): ApiError {
   for (const { field, message } of body.errors ?? []) {
     fieldErrors[field] ??= message
   }
-  // 500 台の文言は画面に出さない（detailed-design.md 2.5）
-  const message = status >= 500 ? NETWORK_ERROR_MESSAGE : body.message
+  // 500 台の文言は画面に出さない（detailed-design.md 2.5）。
+  // 本の検索が止まっているときの 503 だけは、決まった文言なので、そのまま出す
+  const hidden = status >= 500 && body.code !== 'BOOK_SEARCH_UNAVAILABLE'
+  const message = hidden ? NETWORK_ERROR_MESSAGE : body.message
   return new ApiError(status, body.code, message, fieldErrors)
 }

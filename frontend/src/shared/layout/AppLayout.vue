@@ -1,16 +1,35 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiLogout } from '@mdi/js'
-import { computed, ref } from 'vue'
+import { mdiAccountCircle, mdiArrowLeft, mdiLogout } from '@mdi/js'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import { toApiError } from '@/shared/api/errors'
+import { useSnackbarStore } from '@/shared/snackbarStore'
 import { menuItems } from './menuItems'
+import { usePageTitleStore } from './pageTitleStore'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+const snackbar = useSnackbarStore()
+const pageTitle = usePageTitleStore()
+
+const items = computed(() => menuItems(auth.user?.username ?? ''))
+const bottomItems = computed(() => items.value.filter((item) => item.mobile === 'bottom'))
+const drawerItems = computed(() => items.value.filter((item) => item.mobile === 'drawer'))
+
+// 画面が決めた見出しがあれば、それを出す
+const title = computed(() =>
+  pageTitle.current?.path === route.path ? pageTitle.current.title : route.meta.title,
+)
+
+// 前の画面がなければ（URL を直接開いたとき）、ホームへ
+async function goBack() {
+  if (router.options.history.state.back) router.back()
+  else await router.push('/')
+}
 
 // 幅の区切りは screen-design.md 3.1（Vuetify の区切りとは数字が違う）
 const { width } = useDisplay()
@@ -18,9 +37,13 @@ const isMobile = computed(() => width.value < 768)
 const isDesktop = computed(() => width.value >= 1024)
 
 const drawer = ref(false) // M-08（スマホの引き出し）
-const failure = ref('')
-const showFailure = ref(false)
 const loggingOut = ref(false)
+
+// 画面を移ったら、引き出しは閉じる
+watch(
+  () => route.fullPath,
+  () => (drawer.value = false),
+)
 
 // 確認は出さない。失敗したら、ログイン中のまま文言を出す
 async function logout() {
@@ -30,8 +53,7 @@ async function logout() {
     await auth.logout()
     await router.push('/login')
   } catch (error) {
-    failure.value = toApiError(error).message
-    showFailure.value = true
+    snackbar.show(toApiError(error).message)
   } finally {
     loggingOut.value = false
   }
@@ -44,13 +66,13 @@ async function logout() {
       <p v-if="isDesktop" class="brand">ほんとも</p>
       <nav aria-label="メニュー">
         <RouterLink
-          v-for="item in menuItems"
-          :key="item.to"
+          v-for="item in items"
+          :key="item.path"
           :to="item.to"
           class="item"
           :aria-label="isDesktop ? undefined : item.label"
         >
-          <v-icon :icon="route.path === item.to ? item.activeIcon : item.icon" />
+          <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
           <span v-if="isDesktop">{{ item.label }}</span>
         </RouterLink>
       </nav>
@@ -85,9 +107,12 @@ async function logout() {
     </div>
 
     <div class="column">
-      <header v-if="isMobile || route.meta.title" class="top">
+      <header v-if="isMobile || title || route.meta.back" class="top">
+        <button v-if="route.meta.back" type="button" class="back" aria-label="戻る" @click="goBack">
+          <v-icon :icon="mdiArrowLeft" />
+        </button>
         <button
-          v-if="isMobile"
+          v-else-if="isMobile"
           type="button"
           class="open-drawer"
           aria-label="メニューを開く"
@@ -95,20 +120,20 @@ async function logout() {
         >
           <v-icon :icon="mdiAccountCircle" size="32" />
         </button>
-        <h1 v-if="route.meta.title">{{ route.meta.title }}</h1>
+        <h1 v-if="title">{{ title }}</h1>
       </header>
       <slot />
     </div>
 
     <nav v-if="isMobile" class="bottom" aria-label="メニュー" data-test="bottom-menu">
       <RouterLink
-        v-for="item in menuItems"
-        :key="item.to"
+        v-for="item in bottomItems"
+        :key="item.path"
         :to="item.to"
         class="item"
         :aria-label="item.label"
       >
-        <v-icon :icon="route.path === item.to ? item.activeIcon : item.icon" />
+        <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
       </RouterLink>
     </nav>
 
@@ -118,6 +143,12 @@ async function logout() {
         <p class="display-name">{{ auth.user?.displayName }}</p>
         <p class="text-medium-emphasis">@{{ auth.user?.username }}</p>
       </div>
+      <nav aria-label="アカウントのメニュー" class="drawer-items">
+        <RouterLink v-for="item in drawerItems" :key="item.path" :to="item.to" class="item">
+          <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
+          <span>{{ item.label }}</span>
+        </RouterLink>
+      </nav>
       <template #append>
         <v-btn
           variant="text"
@@ -132,7 +163,7 @@ async function logout() {
       </template>
     </v-navigation-drawer>
 
-    <v-snackbar v-model="showFailure">{{ failure }}</v-snackbar>
+    <v-snackbar v-model="snackbar.visible">{{ snackbar.message }}</v-snackbar>
   </div>
 </template>
 
@@ -192,6 +223,7 @@ async function logout() {
 }
 /* ブラウザ初期の、灰色の四角いボタンの見た目を消す */
 .account,
+.back,
 .open-drawer {
   border: 0;
   background: transparent;
@@ -199,6 +231,7 @@ async function logout() {
   font: inherit;
   cursor: pointer;
 }
+.back,
 .open-drawer {
   display: flex;
   padding: 4px;
@@ -256,6 +289,12 @@ async function logout() {
   min-width: 64px;
 }
 
+.drawer-items {
+  padding: 0 8px;
+}
+.drawer-items .item {
+  justify-content: flex-start;
+}
 .profile {
   padding: 16px;
   overflow-wrap: anywhere;

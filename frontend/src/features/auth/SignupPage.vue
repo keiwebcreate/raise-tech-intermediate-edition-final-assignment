@@ -2,9 +2,9 @@
 import { reactive } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import AuthCard from './AuthCard.vue'
 import { useAuthStore } from './authStore'
-import { ignoreComposingEnter, useAuthForm } from './useAuthForm'
 import { validateSignup } from './validation'
 
 const auth = useAuthStore()
@@ -16,7 +16,7 @@ const input = reactive({
   password: '',
   passwordConfirmation: '',
 })
-const { errors, message, submitting, submit } = useAuthForm()
+const { errors, message, submitting, submit } = useForm()
 
 function onSubmit() {
   return submit(validateSignup(input), async () => {
