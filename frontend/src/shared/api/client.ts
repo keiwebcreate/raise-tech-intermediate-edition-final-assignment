@@ -102,16 +102,12 @@ api.interceptors.response.use(
     const canRefresh = !NO_REFRESH_URLS.includes(config.url ?? '')
     if (response.status === 401 && canRefresh && !config.retriedAfterRefresh) {
       config.retriedAfterRefresh = true
-      try {
-        await refreshSession()
-      } catch (refreshError) {
-        if (isStale(config)) return discardResponse()
-        // refresh が 401 なら元の失敗を、通信の失敗や 500 ならその失敗を返す
-        const failure = toApiError(refreshError)
-        throw failure.status === 401 ? toApiError(error) : failure
-      }
+      const refreshFailure = await refreshSession().then(() => null, toApiError)
+      // 待つ間に人が替わっていたら、送り直す前にやめる（前の人の書き込みを送らない）
       if (isStale(config)) return discardResponse()
-      return api.request(config)
+      if (!refreshFailure) return api.request(config)
+      // refresh が 401 なら元の失敗を、通信の失敗や 500 ならその失敗を返す
+      throw refreshFailure.status === 401 ? toApiError(error) : refreshFailure
     }
 
     throw toApiError(error)

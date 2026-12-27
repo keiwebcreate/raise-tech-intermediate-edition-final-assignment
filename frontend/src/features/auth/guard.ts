@@ -13,6 +13,14 @@ declare module 'vue-router' {
   }
 }
 
+// ログインのあとに戻る URL。次に入る人に見せないように、検索の言葉（q）だけを外す
+function redirectPath(to: RouteLocationNormalized, router: Router): string {
+  if (!('q' in to.query)) return to.fullPath
+  const query = { ...to.query }
+  delete query.q
+  return router.resolve({ path: to.path, query, hash: to.hash }).fullPath
+}
+
 // その画面を開けないときの、移る先
 function redirectFor(
   to: RouteLocationNormalized,
@@ -21,12 +29,7 @@ function redirectFor(
 ): RouteLocationRaw | null {
   const { access } = to.meta
   if (access === undefined && !loggedIn) {
-    let redirect = to.fullPath
-    if ('q' in to.query) {
-      const query = { ...to.query }
-      delete query.q
-      redirect = router.resolve({ path: to.path, query, hash: to.hash }).fullPath
-    }
+    const redirect = redirectPath(to, router)
     return { path: '/login', query: redirect === '/' ? {} : { redirect } }
   }
   if (access === 'guest' && loggedIn) return { path: '/' }

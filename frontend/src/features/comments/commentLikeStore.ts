@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
+import { likeFailureMessage } from '@/features/likes/likeFailureMessage'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { createToggleStates } from '@/shared/toggleStates'
@@ -19,12 +20,9 @@ export const useCommentLikeStore = defineStore('commentLike', () => {
     },
     onError(id, error) {
       const failure = toApiError(error)
-      const gone = failure.code === 'COMMENT_NOT_FOUND'
-      snackbar.show(
-        gone || failure.code === 'USER_CHANGED' ? failure.message : 'いいねに失敗しました',
-      )
+      snackbar.show(likeFailureMessage(failure))
       // 消されていたコメントは、一覧から外す
-      if (gone) emitCommentEvent({ type: 'gone', id })
+      if (failure.code === 'COMMENT_NOT_FOUND') emitCommentEvent({ type: 'gone', id })
     },
   })
 
