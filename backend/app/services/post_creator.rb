@@ -18,6 +18,7 @@ class PostCreator
       Post.transaction do
         post.save!
         PostMediaChange.replace(post, keys) if keys.present?
+        HashtagRecorder.call(post: post, text: post.content) # 行をつかむ時間を短くするため、最後
       end
     end
     post

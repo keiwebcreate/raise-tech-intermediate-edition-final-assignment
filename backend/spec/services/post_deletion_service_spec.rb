@@ -66,4 +66,12 @@ RSpec.describe PostDeletionService do
   it "ない投稿は POST_NOT_FOUND" do
     expect(post_error { delete_post(0) }).to eq("POST_NOT_FOUND")
   end
+
+  it "ハッシュタグの付いた投稿を消せる。hashtags の行は残る" do
+    post = create(:post, user: user, content: "#読書")
+    Post.transaction { HashtagRecorder.call(post: post, text: post.content) }
+
+    expect { delete_post(post.id) }.to change(PostHashtag, :count).by(-1)
+    expect(Hashtag.count).to eq(1)
+  end
 end

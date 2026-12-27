@@ -160,4 +160,29 @@ RSpec.describe PostCreator do
       expect(post_error { create_post(book_id: 0, content: "") }).to eq("BOOK_NOT_FOUND")
     end
   end
+
+  describe "ハッシュタグ" do
+    def names_of(post)
+      PostHashtag.where(post_id: post.id).joins(:hashtag).pluck("hashtags.name")
+    end
+
+    it "本文のハッシュタグを記録する" do
+      post = create_post(content: "読了 #読書会")
+
+      expect(names_of(post)).to eq([ "読書会" ])
+    end
+
+    it "入力の誤りなら何も残らない" do
+      expect(post_error { create_post(content: "#読書会", type: "video") }).to be_present
+
+      expect([ Post.count, Hashtag.count ]).to eq([ 0, 0 ])
+    end
+
+    it "記録に失敗したら、投稿も残らない" do
+      allow(HashtagRecorder).to receive(:call).and_raise(ActiveRecord::Deadlocked)
+
+      expect { create_post(content: "#読書会") }.to raise_error(ActiveRecord::Deadlocked)
+      expect(Post.count).to eq(0)
+    end
+  end
 end

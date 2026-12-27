@@ -214,4 +214,41 @@ RSpec.describe PostEditor do
       expect(post_error { edit({}, post_id: 0) }).to eq("POST_NOT_FOUND")
     end
   end
+
+  describe "ハッシュタグ" do
+    def names_of(post)
+      PostHashtag.where(post_id: post.id).joins(:hashtag).pluck("hashtags.name")
+    end
+
+    it "本文を直すと記録し直す" do
+      edit({ content: "#読書" })
+      edit({ content: "#映画" })
+
+      expect(names_of(post)).to eq([ "映画" ])
+    end
+
+    it "本文を変えなければ記録しない（本だけ変える・同じ本文を送る）" do
+      post
+      expect(HashtagRecorder).not_to receive(:call)
+
+      edit({ book_id: nil })
+      edit({ content: "はじめの本文" })
+    end
+
+    it "入力の誤りなら何も変わらない" do
+      edit({ content: "#読書" })
+
+      expect(post_error { edit({ content: "#映画 #{'あ' * 280}" }) }).to be_present
+
+      expect(names_of(post)).to eq([ "読書" ])
+    end
+
+    it "記録に失敗したら、本文も変わらない" do
+      post
+      allow(HashtagRecorder).to receive(:call).and_raise(ActiveRecord::Deadlocked)
+
+      expect { edit({ content: "#映画" }) }.to raise_error(ActiveRecord::Deadlocked)
+      expect(post.reload.content).to eq("はじめの本文")
+    end
+  end
 end
