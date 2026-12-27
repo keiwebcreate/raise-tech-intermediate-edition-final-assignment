@@ -22,9 +22,13 @@ export function statusText(event: EventSummary): string {
   }
 }
 
-export function countText({ status, capacity, participantCount }: EventSummary): string {
-  const count = `参加 ${participantCount}/${capacity}人`
-  return status === 'open' ? `（${count}）` : count
+// 「参加 3/6人」。参加者のボタンの名前でも使う
+export const attendanceText = ({ capacity, participantCount }: EventSummary): string =>
+  `参加 ${participantCount}/${capacity}人`
+
+export function countText(event: EventSummary): string {
+  const count = attendanceText(event)
+  return event.status === 'open' ? `（${count}）` : count
 }
 
 export function roleText({ myRole, myWaitingNumber }: EventSummary): string {

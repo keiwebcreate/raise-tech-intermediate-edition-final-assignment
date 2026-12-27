@@ -8,7 +8,7 @@ import UserAvatar from '@/features/users/UserAvatar.vue'
 import { formatDeadline, formatEventPeriod } from '@/shared/date'
 import EventActions from './EventActions.vue'
 import type { EventDetail, EventSummary } from './eventsApi'
-import { countText, roleText, statusText } from './eventStatus'
+import { attendanceText, countText, roleText, statusText } from './eventStatus'
 import ParticipantsDialog from './ParticipantsDialog.vue'
 
 // 投稿の中のイベントのカード（event.md 4.2）。detail は投稿の詳細（S-04）の形
@@ -89,7 +89,7 @@ watch(listOpen, async (open) => {
         ref="people"
         type="button"
         class="people"
-        :aria-label="`参加者の一覧（${event.participantCount}人）`"
+        :aria-label="`${attendanceText(event)}、参加者の一覧を開く`"
         data-test="event-participants"
         @click="listOpen = true"
       >
