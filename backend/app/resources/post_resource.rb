@@ -1,4 +1,5 @@
-# Post（detailed-design.md 3.3）。項目は、その機能ができたものだけ返す。params は current_user と stats（PostStats）
+# Post（detailed-design.md 3.3）。項目は、その機能ができたものだけ返す。
+# params は current_user・stats（PostStats）・event_stats（EventStats）
 class PostResource
   include Alba::Resource
 
@@ -12,6 +13,7 @@ class PostResource
   attribute(:media) do |post|
     post.media.map { |medium| { type: medium.media_type, key: medium.s3_key, url: MediaStorage.url(medium.s3_key) } }
   end
+  attribute(:event) { |post| post.event && EventSummaryResource.new(post.event, params: params).to_h }
   attributes :created_at, :edited_at
   attribute(:mine) { |post| post.user_id == params[:current_user].id }
   # グループの管理者の削除は、グループを作るときに足す

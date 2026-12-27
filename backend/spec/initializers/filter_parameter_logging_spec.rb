@@ -31,4 +31,21 @@ RSpec.describe "ログに出さない項目" do
       expect(filtered).to eq("content" => "[FILTERED]", "parentCommentId" => 1)
     end
   end
+
+  # オンラインの URL は参加者だけに見せるので、ログにも残さない
+  context "イベントを開くときに送られた値のとき" do
+    let(:params) { { "type" => "event", "event" => { "title" => "読書会", "onlineUrl" => "https://example.com/room" } } }
+
+    it "入れ子の URL を隠す" do
+      expect(filtered["event"]).to eq("title" => "読書会", "onlineUrl" => "[FILTERED]")
+    end
+  end
+
+  context "モデルの属性のとき（SQL のログや inspect）" do
+    let(:params) { { "online_url" => "https://example.com/room", "venue" => "会場" } }
+
+    it "URL を隠す" do
+      expect(filtered).to eq("online_url" => "[FILTERED]", "venue" => "会場")
+    end
+  end
 end

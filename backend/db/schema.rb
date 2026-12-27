@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000040) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000050) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -70,6 +70,40 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000040) do
     t.index ["root_comment_id", "created_at", "id"], name: "index_comments_on_root_comment_id_and_created_at_and_id"
     t.index ["user_id"], name: "index_comments_on_user_id"
     t.check_constraint "(`parent_comment_id` is null) = (`root_comment_id` is null)", name: "comments_parent_and_root"
+  end
+
+  create_table "event_participations", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "event_id", null: false
+    t.bigint "user_id", null: false
+    t.string "status", limit: 20, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["event_id", "status", "created_at", "id"], name: "idx_on_event_id_status_created_at_id_a7814fac5d"
+    t.index ["event_id", "user_id"], name: "index_event_participations_on_event_id_and_user_id", unique: true
+    t.index ["user_id", "status"], name: "index_event_participations_on_user_id_and_status"
+    t.check_constraint "`status` in (_utf8mb4'participating',_utf8mb4'waiting')", name: "event_participations_status"
+  end
+
+  create_table "events", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.string "title", limit: 50, null: false
+    t.datetime "starts_at", null: false
+    t.datetime "ends_at", null: false
+    t.string "location_type", limit: 10, null: false
+    t.string "venue", limit: 100
+    t.string "online_url", limit: 500
+    t.integer "capacity", limit: 2, null: false
+    t.datetime "deadline_at", null: false
+    t.datetime "canceled_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["post_id"], name: "index_events_on_post_id", unique: true
+    t.index ["starts_at"], name: "index_events_on_starts_at"
+    t.check_constraint "((`location_type` = _utf8mb4'venue') and (`venue` is not null) and (`online_url` is null)) or ((`location_type` = _utf8mb4'online') and (`online_url` is not null) and (`venue` is null))", name: "events_location"
+    t.check_constraint "`capacity` between 2 and 100", name: "events_capacity"
+    t.check_constraint "`deadline_at` <= `starts_at`", name: "events_deadline_before_start"
+    t.check_constraint "`ends_at` > `starts_at`", name: "events_ends_after_start"
+    t.check_constraint "`online_url` like _utf8mb4'https://%'", name: "events_online_url_https"
   end
 
   create_table "follows", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
@@ -168,6 +202,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000040) do
   add_foreign_key "comments", "comments", column: "root_comment_id", on_delete: :cascade
   add_foreign_key "comments", "posts", on_delete: :cascade
   add_foreign_key "comments", "users", on_delete: :cascade
+  add_foreign_key "event_participations", "events", on_delete: :cascade
+  add_foreign_key "event_participations", "users", on_delete: :cascade
+  add_foreign_key "events", "posts", on_delete: :cascade
   add_foreign_key "follows", "users", column: "follower_id", on_delete: :cascade
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
   add_foreign_key "post_hashtags", "hashtags"

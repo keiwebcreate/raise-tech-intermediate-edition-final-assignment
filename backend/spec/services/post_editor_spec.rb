@@ -62,6 +62,22 @@ RSpec.describe PostEditor do
     end
   end
 
+  it "event があれば、まだ変えられないので 422 で、何も変えない" do
+    [ { "title" => "新しい題名" }, {}, "a", false ].each do |value|
+      expect(post_error { edit({ content: "直した本文", event: value }) })
+        .to eq(event: [ "イベントの内容は、まだ変えられません" ]), "event: #{value.inspect}"
+    end
+    expect(post.reload).to have_attributes(content: "はじめの本文", edited_at: nil)
+  end
+
+  it "イベントの投稿も、本文は直せる。event が null なら送っていないのと同じ" do
+    event = create(:event, post: create(:post, user: user, post_type: "event"))
+
+    edited = edit({ content: "直した説明", event: nil }, post_id: event.post_id)
+
+    expect(edited.reload).to have_attributes(content: "直した説明", post_type: "event")
+  end
+
   it "type と groupId は送っても無視する" do
     edited = edit({ type: "article", group_id: 1 })
 
