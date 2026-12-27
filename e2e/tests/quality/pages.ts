@@ -1,17 +1,25 @@
 import type { Page } from '@playwright/test'
 
-import { addManualBook, candidate, mockSearch, newTitle, saveRecord } from '../../fixtures/books.ts'
+import {
+  addManualBook,
+  attachCover,
+  candidate,
+  mockSearch,
+  newTitle,
+  saveRecord,
+} from '../../fixtures/books.ts'
 import { signUp } from '../../fixtures/user.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
 export type TargetPage = { name: string; open: (page: Page) => Promise<void> }
 
-// 長い題名と感想を持つ記録を1つ作り、本の ID と利用者を返す（はみ出しも確かめられるように）
+// 長い題名と感想と表紙を持つ記録を1つ作り、本の ID と利用者を返す（はみ出しも確かめられるように）
 async function withRecord(page: Page) {
   const user = await signUp(page)
   const title = newTitle('とても長い題名の本ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ')
   const book = await addManualBook(page, title)
+  await attachCover(page)
   await saveRecord(page, {
     status: '読了',
     stars: 4,

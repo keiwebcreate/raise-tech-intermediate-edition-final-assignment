@@ -38,6 +38,14 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
+      # 画像の置き場（S3）の代わり。compose.yaml の s3 と同じ版
+      s3:
+        image: adobe/s3mock:5.2.3
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: hontomo-dev
+          COM_ADOBE_TESTING_S3MOCK_STORE_REGION: ap-southeast-2
+        ports:
+          - 9091:9090
 
     # E2E 用の Rails の設定（compose.yaml の backend-e2e と同じ。CSRF を本物どおりに確かめるため development で動かす）
     env:
@@ -46,6 +54,11 @@ jobs:
       DB_NAME: hontomo_e2e
       SKIP_TEST_DATABASE: "1"
       HONTOMO_DATABASE_PASSWORD: ""
+      # 画像の置き場。CI は Rails を直接動かすので、ブラウザ向けと同じ住所
+      S3_BUCKET: hontomo-dev
+      AWS_REGION: ap-southeast-2
+      S3_ENDPOINT: http://127.0.0.1:9091
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:9091
 
     steps:
       - uses: actions/checkout@v7
