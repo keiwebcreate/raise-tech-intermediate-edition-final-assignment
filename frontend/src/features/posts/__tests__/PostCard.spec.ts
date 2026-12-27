@@ -14,9 +14,17 @@ import { body, click } from '../../../shared/__tests__/mountScreen'
 import { post } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 import { eventDetail, eventSummary } from '../../events/__tests__/fixtures'
+import * as eventsApi from '@/features/events/eventsApi'
+import { useAuthStore } from '@/features/auth/authStore'
+import { postDetail } from './fixtures'
+import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
+vi.mock('@/features/events/eventsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/events/eventsApi')>()),
+  cancelEvent: vi.fn<(postId: number) => Promise<eventsApi.EventDetail>>(),
+}))
 
 describe('PostCard（投稿1件）', () => {
   let scope: EffectScope | undefined
@@ -60,10 +68,11 @@ describe('PostCard（投稿1件）', () => {
       expect(event.find(`a[href="/books/${book.id}"]`).exists()).toBe(true)
     })
 
-    it('自分のイベントでは編集を出さず、削除を出す', async () => {
+    it('自分の募集中イベントでは編集・中止する・削除を出す', async () => {
       await mountPart(PostCard, { post: post({ type: 'event', event: eventSummary() }) })
       await click('[data-test="menu"]')
-      expect(body().find('[data-test="edit"]').exists()).toBe(false)
+      expect(body().get('[data-test="edit"]').text()).toBe('編集')
+      expect(body().get('[data-test="call-off"]').text()).toBe('中止する')
       expect(body().get('[data-test="delete"]').text()).toBe('削除')
     })
 
@@ -97,6 +106,298 @@ describe('PostCard（投稿1件）', () => {
       await flushPromises()
       expect(wrapper.emitted('event-change')).toEqual([[result]])
       expect(wrapper.emitted('event-stale')).toEqual([[]])
+    })
+  })
+
+  describe('イベントの管理（#92）', () => {
+    const target = () => post({ type: 'event', event: eventSummary() })
+    const detail = () =>
+      postDetail({
+        type: 'event',
+        event: eventDetail({ myRole: 'host', onlineUrl: 'https://secret.example/host' }),
+      })
+    async function openAction(action: 'edit' | 'call-off' | 'delete', detailed = false) {
+      const mounted = await mountPart(PostCard, { post: target(), detail: detailed })
+      const collected = collectPostEvents()
+      scope = collected.scope
+      await click('[data-test="menu"]')
+      await click(`[data-test="${action}"]`)
+      return { ...mounted, events: collected.events }
+    }
+
+    it.each([
+      ['open', ['edit', 'call-off', 'delete']],
+      ['full', ['edit', 'call-off', 'delete']],
+      ['closed', ['edit', 'call-off', 'delete']],
+      ['ongoing', ['call-off', 'delete']],
+      ['ended', ['delete']],
+      ['canceled', ['delete']],
+    ] as const)('%s のメニューを順番どおり出す', async (status, expected) => {
+      await mountPart(PostCard, { post: post({ type: 'event', event: eventSummary({ status }) }) })
+      await click('[data-test="menu"]')
+      expect(
+        body()
+          .findAll('.v-list-item[data-test]')
+          .map((item) => item.attributes('data-test')),
+      ).toEqual(expected)
+    })
+
+    it('ほかの人のイベントは canDelete でも削除だけ', async () => {
+      await mountPart(PostCard, {
+        post: post({ type: 'event', mine: false, canDelete: true, event: eventSummary() }),
+      })
+      await click('[data-test="menu"]')
+      expect(
+        body()
+          .findAll('.v-list-item[data-test]')
+          .map((item) => item.attributes('data-test')),
+      ).toEqual(['delete'])
+    })
+
+    it('ふつうの投稿は中止を出さず、読み直さず編集を開く', async () => {
+      const { pinia } = await mountPart(PostCard, { post: post() })
+      await click('[data-test="menu"]')
+      expect(body().find('[data-test="call-off"]').exists()).toBe(false)
+      await click('[data-test="edit"]')
+      expect(postsApi.fetchPost).not.toHaveBeenCalled()
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'edit', post: post() })
+    })
+
+    it('一覧のオンラインイベントは詳細を読んで URL ごと編集へ渡す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(detail())
+      const { pinia, router } = await openAction('edit')
+      expect(postsApi.fetchPost).toHaveBeenCalledExactlyOnceWith(1)
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'edit', post: detail() })
+      expect(router.currentRoute.value.path).toBe('/search')
+    })
+
+    it('編集を2回押しても読むのは1回で、返事までは開かない', async () => {
+      let finish!: (value: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const { wrapper, pinia } = await mountPart(PostCard, { post: target() })
+      await click('[data-test="menu"]')
+      const edit = body().get('[data-test="edit"]')
+      await edit.trigger('click')
+      await edit.trigger('click')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(1)
+      expect(useComposerStore(pinia).target).toBeNull()
+      expect(wrapper.exists()).toBe(true)
+      finish(detail())
+      await flushPromises()
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'edit', post: detail() })
+    })
+
+    it.each([
+      ['canceled', 'このイベントは中止されました'],
+      ['ongoing', '開始したイベントは取り消し・変更できません'],
+      ['ended', '開始したイベントは取り消し・変更できません'],
+    ] as const)(
+      '編集前の読み直しで %s なら開かず、安全な updated を知らせる',
+      async (status, message) => {
+        vi.mocked(postsApi.fetchPost).mockResolvedValue(
+          postDetail({
+            ...detail(),
+            event: eventDetail({
+              status,
+              onlineUrl: 'https://secret.example/host',
+              participantsPreview: [post().author],
+            }),
+          }),
+        )
+        const { pinia, events } = await openAction('edit')
+        expect(useComposerStore(pinia).target).toBeNull()
+        expect(useSnackbarStore(pinia).message).toBe(message)
+        expect(events).toHaveLength(1)
+        expect(events[0]).toMatchObject({ type: 'updated', post: { event: { status } } })
+        if (events[0]?.type !== 'updated') throw new Error('updated が必要')
+        expect(events[0].post.event).not.toHaveProperty('onlineUrl')
+        expect(events[0].post.event).not.toHaveProperty('participantsPreview')
+      },
+    )
+
+    it.each(['本人でない', 'event がない'])(
+      '読み直した投稿が%sなら開かず、知らせない',
+      async (kind) => {
+        vi.mocked(postsApi.fetchPost).mockResolvedValue(
+          kind === '本人でない' ? postDetail({ ...detail(), mine: false }) : postDetail(),
+        )
+        const { pinia, events } = await openAction('edit')
+        expect(useComposerStore(pinia).target).toBeNull()
+        expect(useSnackbarStore(pinia).message).toBe('読み込みに失敗しました')
+        expect(events).toEqual([])
+      },
+    )
+
+    it.each([
+      [
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+        'この投稿は見つかりません',
+        true,
+      ],
+      [new ApiError(500, 'INTERNAL_ERROR', '失敗'), '読み込みに失敗しました', false],
+      [new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE), '読み込みに失敗しました', false],
+    ] as const)('編集前の取得失敗 %s', async (error, message, deleted) => {
+      vi.mocked(postsApi.fetchPost).mockRejectedValue(error)
+      const { pinia, events } = await openAction('edit')
+      expect(useComposerStore(pinia).target).toBeNull()
+      expect(useSnackbarStore(pinia).message).toBe(message)
+      expect(events).toEqual(deleted ? [{ type: 'deleted', id: 1 }] : [])
+    })
+
+    it.each(['unmount', 'account'])(
+      '編集の待機中に %s なら返事を使わず文言も出さない',
+      async (change) => {
+        let finish!: (value: postsApi.PostDetail) => void
+        vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+        )
+        const { wrapper, pinia, events } = await openAction('edit')
+        if (change === 'unmount') wrapper.unmount()
+        else {
+          const auth = useAuthStore(pinia)
+          auth.user = { ...auth.user!, id: 99 }
+        }
+        const previousMessage = useSnackbarStore(pinia).message
+        finish(detail())
+        await flushPromises()
+        expect(useComposerStore(pinia).target).toBeNull()
+        expect(events).toEqual([])
+        expect(useSnackbarStore(pinia).message).toBe(previousMessage)
+      },
+    )
+
+    it('中止の確認は指定文と赤い中止する・戻るで、戻れば送らない', async () => {
+      const { wrapper } = await openAction('call-off')
+      const dialog = wrapper
+        .findAllComponents(ConfirmDialog)
+        .find((item) => item.props('modelValue'))!
+      expect(dialog.props()).toMatchObject({
+        message: 'このイベントを中止しますか？ 中止は取り消せません',
+        confirmLabel: '中止する',
+        cancelLabel: '戻る',
+        danger: true,
+      })
+      expect(body().get('[data-test="confirm"]').text()).toBe('中止する')
+      expect(body().get('[data-test="cancel"]').text()).toBe('戻る')
+      await click('[data-test="cancel"]')
+      expect(eventsApi.cancelEvent).not.toHaveBeenCalled()
+    })
+
+    it('中止を2回押しても1回だけ送り、返事から URL と参加者を落として一覧へ知らせる', async () => {
+      let finish!: (value: eventsApi.EventDetail) => void
+      vi.mocked(eventsApi.cancelEvent).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const { pinia, events, wrapper } = await openAction('call-off')
+      const confirm = body().get('[data-test="confirm"]')
+      await confirm.trigger('click')
+      await confirm.trigger('click')
+      await flushPromises()
+      expect(eventsApi.cancelEvent).toHaveBeenCalledExactlyOnceWith(1)
+      const canceled = eventDetail({
+        status: 'canceled',
+        myRole: 'host',
+        onlineUrl: 'https://secret.example/host',
+        participantsPreview: [post().author],
+      })
+      finish(canceled)
+      await flushPromises()
+      expect(useSnackbarStore(pinia).message).toBe('イベントを中止しました')
+      expect(events).toEqual([
+        {
+          type: 'updated',
+          post: { ...target(), event: { ...eventSummary(), status: 'canceled', myRole: 'host' } },
+        },
+      ])
+      if (events[0]?.type !== 'updated') throw new Error('updated が必要')
+      expect(events[0].post.event).not.toHaveProperty('onlineUrl')
+      expect(events[0].post.event).not.toHaveProperty('participantsPreview')
+      await wrapper.setProps({ post: events[0].post })
+      expect(wrapper.get('[data-test="event-status"]').text()).toBe('中止')
+      expect(wrapper.html()).not.toContain(canceled.onlineUrl)
+    })
+
+    const failures = [
+      [409, 'EVENT_CANCELED', 'このイベントは中止されました', true, false],
+      [409, 'EVENT_ENDED', '終了したイベントは中止できません', true, false],
+      [
+        409,
+        'USER_CHANGED',
+        '別のアカウントに切り替わっています。ページを読み込み直してください',
+        false,
+        false,
+      ],
+      [404, 'POST_NOT_FOUND', 'この投稿は見つかりません', false, true],
+      [500, 'INTERNAL_ERROR', '保存に失敗しました。時間をおいて再度お試しください', true, false],
+      [null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE, true, false],
+    ] as const
+    it.each(
+      failures.flatMap(([status, code, message, stale, deleted]) =>
+        [false, true].map((detailed) => ({ status, code, message, stale, deleted, detailed })),
+      ),
+    )(
+      '中止失敗 $code / 詳細=$detailed の文言と読み直し',
+      async ({ status, code, message, stale, deleted, detailed }) => {
+        vi.mocked(eventsApi.cancelEvent).mockRejectedValue(
+          new ApiError(status, code, status === 500 ? 'サーバーの失敗' : message),
+        )
+        const { wrapper, pinia, events } = await openAction('call-off', detailed)
+        await click('[data-test="confirm"]')
+        expect(useSnackbarStore(pinia).message).toBe(message)
+        expect(wrapper.emitted('event-stale') ?? []).toHaveLength(detailed && stale ? 1 : 0)
+        expect(events).toEqual(deleted ? [{ type: 'deleted', id: 1 }] : [])
+      },
+    )
+
+    it.each(['open', 'full', 'closed', 'ongoing', 'ended', 'canceled'] as const)(
+      '削除確認：%s',
+      async (status) => {
+        await mountPart(PostCard, {
+          post: post({ type: 'event', event: eventSummary({ status }) }),
+        })
+        await click('[data-test="menu"]')
+        await click('[data-test="delete"]')
+        expect(body().text()).toContain(
+          ['ended', 'canceled'].includes(status)
+            ? 'この投稿を削除しますか？ コメントといいねも消えます'
+            : 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます',
+        )
+        expect(body().text()).not.toContain('通知します')
+      },
+    )
+
+    it('中止の確認を閉じるとメニューへフォーカスを戻す', async () => {
+      const { wrapper } = await openAction('call-off')
+      await click('[data-test="cancel"]')
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(wrapper.get('[data-test="menu"]').element),
+      )
+    })
+
+    it('中止の送信中にほかへフォーカスを移したら完了後も動かさない', async () => {
+      let finish!: (value: eventsApi.EventDetail) => void
+      vi.mocked(eventsApi.cancelEvent).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      await openAction('call-off')
+      await click('[data-test="confirm"]')
+      const elsewhere = document.createElement('button')
+      document.body.append(elsewhere)
+      elsewhere.focus()
+      finish(eventDetail({ status: 'canceled' }))
+      await flushPromises()
+      expect(document.activeElement).toBe(elsewhere)
     })
   })
 

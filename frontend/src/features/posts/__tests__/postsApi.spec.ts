@@ -28,6 +28,12 @@ describe('投稿の API で送る項目', () => {
     vi.mocked(api.patch).mockResolvedValue({ data: {} })
   })
 
+  it('直す：イベントは変わった項目だけ送れる', async () => {
+    await updatePost(92, { content: '説明', event: { capacity: 7 } })
+    expect(api.patch).toHaveBeenCalledWith('/posts/92', { content: '説明', event: { capacity: 7 } })
+    expect(JSON.parse(sent(api.patch)!)).toEqual({ content: '説明', event: { capacity: 7 } })
+  })
+
   it('イベントがあれば種類を event にして、イベント・本・画像・番号をそのまま送る', async () => {
     const input = {
       content: '説明',

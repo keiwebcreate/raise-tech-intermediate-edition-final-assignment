@@ -6,6 +6,13 @@ import { mountPart } from '../../posts/__tests__/mountPosts'
 import { book } from '../../books/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
+import { body, click } from '../../../shared/__tests__/mountScreen'
+import * as eventsApi from '../eventsApi'
+
+vi.mock('../eventsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../eventsApi')>()),
+  fetchParticipants: vi.fn<(postId: number) => Promise<eventsApi.EventParticipants>>(),
+}))
 
 describe('EventCard', () => {
   beforeEach(() => {
@@ -87,7 +94,7 @@ describe('EventCard', () => {
     expect(wrapper.html()).not.toContain('https://secret.example/a')
   })
 
-  it('詳細は締め切りと参加者を出し、人数と参加者は押せない', async () => {
+  it('詳細は締め切りと参加者を出し、人数とアイコンを1つのボタンにする', async () => {
     const { wrapper } = await mountPart(EventCard, {
       postId: 1,
       event: eventDetail({ participantsPreview: [post().author] }),
@@ -99,23 +106,50 @@ describe('EventCard', () => {
       wrapper.get('[data-test="event-participants"]').text() +
         wrapper.get('[data-test="event-participants"]').html(),
     ).toContain('たろう')
-    for (const name of ['count', 'participants']) {
-      const node = wrapper.get(`[data-test="event-${name}"]`)
-      expect(['BUTTON', 'A']).not.toContain(node.element.tagName)
-      expect(node.find('button').exists()).toBe(false)
-    }
+    const button = wrapper.get('[data-test="event-participants"]')
+    expect(button.element.tagName).toBe('BUTTON')
+    expect(button.attributes('type')).toBe('button')
+    expect(button.attributes('aria-label')).toBe('参加者の一覧（3人）')
+    expect(button.find('[data-test="event-count"]').exists()).toBe(true)
+    expect(button.find('ul').exists()).toBe(false)
+    expect(button.get('[title="たろう"]').element.closest('[aria-hidden="true"]')).not.toBeNull()
     expect(wrapper.find('[data-test="event-actions"]').exists()).toBe(true)
   })
 
-  it('詳細でも URL がなく、参加者0人なら両方出さない', async () => {
+  it('詳細で URL がなく参加者0人でも参加者ボタンは押せる', async () => {
     const { wrapper } = await mountPart(EventCard, {
       postId: 1,
-      event: eventDetail(),
+      event: eventDetail({ participantCount: 0 }),
       detail: true,
       book: null,
     })
     expect(wrapper.find('[data-test="event-url"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="event-participants"]').exists()).toBe(false)
+    const button = wrapper.get('[data-test="event-participants"]')
+    expect(button.element.tagName).toBe('BUTTON')
+    expect(button.attributes('aria-label')).toBe('参加者の一覧（0人）')
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
+
+  it('詳細の参加者ボタンで一覧を開き、閉じるとフォーカスを戻す', async () => {
+    vi.mocked(eventsApi.fetchParticipants).mockResolvedValue({
+      host: { ...post().author, isMe: true, following: false, followedBy: false, bio: null },
+      participants: [],
+      waitingCount: 0,
+    })
+    const { wrapper } = await mountPart(EventCard, {
+      postId: 92,
+      event: eventDetail(),
+      detail: true,
+      book: null,
+    })
+    const button = wrapper.get<HTMLButtonElement>('[data-test="event-participants"]')
+    button.element.focus()
+    await button.trigger('click')
+    await flushPromises()
+    expect(eventsApi.fetchParticipants).toHaveBeenCalledWith(92)
+    expect(body().get('[role="dialog"]').attributes('aria-label')).toBe('参加者の一覧')
+    await click('[data-test="close-participants"]')
+    expect(document.activeElement).toBe(button.element)
   })
 
   it('https の URL は安全な別タブのリンクと参加者限定の説明にする', async () => {

@@ -11,10 +11,10 @@ import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { book } from '../../books/__tests__/fixtures'
-import { post } from './fixtures'
+import { post, postDetail } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 import { fillEvent } from '../../events/__tests__/fillEvent'
-import { eventInput } from '../../events/__tests__/fixtures'
+import { eventInput, eventDetail, eventSummary } from '../../events/__tests__/fixtures'
 
 vi.mock('@/features/posts/postsApi')
 
@@ -33,6 +33,177 @@ describe('PostForm（投稿の入力欄）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('イベントの編集（#92）', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'))
+      vi.mocked(postsApi.updatePost).mockResolvedValue(
+        post({ type: 'event', event: eventSummary() }),
+      )
+    })
+    afterEach(() => vi.useRealTimers())
+
+    const editing = () =>
+      postDetail({
+        type: 'event',
+        event: eventDetail({ onlineUrl: 'https://meet.example/reading' }),
+      })
+
+    it('kind が normal でも詳細から全項目を初期表示し、editing を渡す', async () => {
+      const { wrapper, textarea, button, dirty } = await setup({ post: editing(), kind: 'normal' })
+      expect(textarea.attributes('aria-label')).toBe('説明')
+      expect(button.text()).toBe('保存する')
+      expect(wrapper.getComponent({ name: 'EventFields' }).props('editing')).toBe(true)
+      for (const [name, value] of Object.entries({
+        title: '1月の読書会',
+        startsAt: '2027-01-10',
+        endsAt: '2027-01-10',
+        deadlineAt: '2027-01-09',
+        capacity: '6',
+        onlineUrl: 'https://meet.example/reading',
+      })) {
+        expect(wrapper.get<HTMLInputElement>(`input[name="event.${name}"]`).element.value).toBe(
+          value,
+        )
+      }
+      expect(
+        wrapper.findAllComponents({ name: 'VSelect' }).map((select) => select.props('modelValue')),
+      ).toEqual(['14', '00', '16', '00', '23', '55'])
+      expect(dirty()).toBe(false)
+    })
+
+    it('イベントの項目だけ変えて戻すと dirty も戻る', async () => {
+      const { wrapper, dirty } = await setup({ post: editing() })
+      const capacity = wrapper.get('input[name="event.capacity"]')
+      await capacity.setValue('7')
+      expect(dirty()).toBe(true)
+      await capacity.setValue('6')
+      expect(dirty()).toBe(false)
+    })
+
+    it('定員だけ変えたら定員だけ送り、成功の文と言葉を知らせる', async () => {
+      const saved = post({ type: 'event', event: eventSummary({ capacity: 7 }) })
+      vi.mocked(postsApi.updatePost).mockResolvedValue(saved)
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { wrapper, submit, pinia } = await setup({ post: editing() })
+      await wrapper.get('input[name="event.capacity"]').setValue('7')
+      await submit()
+      expect(postsApi.updatePost).toHaveBeenCalledExactlyOnceWith(1, {
+        content: editing().content,
+        event: { capacity: 7 },
+      })
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+      expect(collected.events).toEqual([{ type: 'updated', post: saved }])
+      expect(useSnackbarStore(pinia).message).toBe('投稿を更新しました')
+      expect(wrapper.emitted('done')).toHaveLength(1)
+    })
+
+    it.each([false, true])(
+      '何も変えない・正規化だけ=%s なら event のキーを送らない',
+      async (normalize) => {
+        const { wrapper, submit } = await setup({ post: editing() })
+        // 欄の存在を先に確認し、未実装のフォームが event を送らないだけで通るのを防ぐ。
+        const capacity = wrapper.get('input[name="event.capacity"]')
+        if (normalize) await capacity.setValue('６')
+        await submit()
+        expect(postsApi.updatePost).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(postsApi.updatePost).mock.calls[0]?.[1]).not.toHaveProperty('event')
+      },
+    )
+
+    it('過ぎた締め切りを変えず会場だけ直して保存できる', async () => {
+      const target = postDetail({
+        type: 'event',
+        event: eventDetail({
+          locationType: 'venue',
+          venue: '元の会場',
+          deadlineAt: '2026-12-26T05:00:00Z',
+        }),
+      })
+      const { wrapper, submit } = await setup({ post: target })
+      await wrapper.get('input[name="event.venue"]').setValue('新しい会場')
+      await submit()
+      expect(postsApi.updatePost).toHaveBeenCalledWith(1, {
+        content: target.content,
+        event: { venue: '新しい会場' },
+      })
+    })
+
+    it('会場に切り替えると URL を送らず、種類と会場だけ送る', async () => {
+      const { wrapper, submit } = await setup({ post: editing() })
+      await wrapper.get('input[name="event.locationType"][value="venue"]').setValue()
+      await wrapper.get('input[name="event.venue"]').setValue('渋谷のカフェ')
+      await submit()
+      expect(postsApi.updatePost).toHaveBeenCalledWith(1, {
+        content: editing().content,
+        event: { locationType: 'venue', venue: '渋谷のカフェ' },
+      })
+    })
+
+    it('入力の誤りは送信せず欄の下に出す', async () => {
+      const { wrapper, submit } = await setup({ post: editing() })
+      await wrapper.get('input[name="event.title"]').setValue('')
+      await submit()
+      expect(postsApi.updatePost).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('題名を入力してください')
+    })
+
+    it('定員の409は欄に結び付き、入力をすべて残す', async () => {
+      const message = '定員は今の参加者の数（3人）より少なくできません'
+      vi.mocked(postsApi.updatePost).mockRejectedValue(
+        new ApiError(409, 'CAPACITY_BELOW_PARTICIPANTS', message, { 'event.capacity': message }),
+      )
+      const { wrapper, textarea, submit } = await setup({ post: editing() })
+      const capacity = wrapper.get<HTMLInputElement>('input[name="event.capacity"]')
+      await capacity.setValue('2')
+      await submit()
+      const ids = capacity.attributes('aria-describedby')?.split(' ') ?? []
+      expect(ids.map((id) => document.getElementById(id)?.textContent).join(' ')).toContain(message)
+      expect(wrapper.find('.v-alert').exists()).toBe(false)
+      expect(capacity.element.value).toBe('2')
+      expect((textarea.element as HTMLTextAreaElement).value).toBe(editing().content)
+      expect(wrapper.get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/reading',
+      )
+      expect(wrapper.emitted('done')).toBeUndefined()
+    })
+
+    it.each([
+      ['EVENT_STARTED', '開始したイベントは取り消し・変更できません'],
+      ['EVENT_CANCELED', 'このイベントは中止されました'],
+      ['USER_CHANGED', '別のアカウントに切り替わっています。ページを読み込み直してください'],
+    ])('%s は入力を残して上に出す', async (code, message) => {
+      vi.mocked(postsApi.updatePost).mockRejectedValue(new ApiError(409, code, message))
+      const { wrapper, textarea, submit } = await setup({ post: editing() })
+      await wrapper.get('input[name="event.capacity"]').setValue('7')
+      await textarea.setValue('書きかけの説明')
+      await submit()
+      const alert = wrapper.get('.v-alert')
+      expect(alert.text()).toContain(message)
+      expect(
+        alert.element.compareDocumentPosition(textarea.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('書きかけの説明')
+      expect(wrapper.get<HTMLInputElement>('input[name="event.capacity"]').element.value).toBe('7')
+      expect(wrapper.get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/reading',
+      )
+      expect(wrapper.emitted('done')).toBeUndefined()
+    })
+
+    it('一覧の形の event なら kind が event でも欄を出さず event も送らない', async () => {
+      const { wrapper, submit } = await setup({
+        post: post({ type: 'event', event: eventSummary() }),
+        kind: 'event',
+      })
+      expect(wrapper.find('input[name="event.title"]').exists()).toBe(false)
+      await submit()
+      expect(postsApi.updatePost).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(postsApi.updatePost).mock.calls[0]?.[1]).not.toHaveProperty('event')
+    })
+  })
 
   describe('イベントの入力（#83）', () => {
     beforeEach(() => {
