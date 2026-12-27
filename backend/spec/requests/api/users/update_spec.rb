@@ -7,8 +7,8 @@ RSpec.describe "ユーザーの API：プロフィールを直す", type: :reque
 
   before { sign_in(user) }
 
-  def update(params)
-    patch "/api/users/me", params: params, as: :json
+  def update(params = nil, headers: {}, **fields)
+    patch "/api/users/me", params: params || fields, headers: headers, as: :json
   end
 
   def expect_errors(*errors)
@@ -135,10 +135,40 @@ RSpec.describe "ユーザーの API：プロフィールを直す", type: :reque
     expect(other.reload.display_name).to eq("太郎")
   end
 
+  it "画面とログイン中の利用者が違えば 409 で、プロフィールを変えない" do
+    other = create(:user)
+
+    update({ displayName: "新しい名前" }, headers: { "X-User-Id" => other.id.to_s })
+
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body).to eq(
+      "code" => "USER_CHANGED",
+      "message" => "別のアカウントに切り替わっています。ページを読み込み直してください",
+      "errors" => []
+    )
+    expect(user.reload.display_name).to eq("もとの名前")
+  end
+
+  [ "", "abc" ].each do |id|
+    it "利用者ヘッダーが #{id.inspect} なら 409 で、プロフィールを変えない", openapi: false do
+      update({ displayName: "新しい名前" }, headers: { "X-User-Id" => id })
+
+      expect(response).to have_http_status(:conflict)
+      expect(user.reload.display_name).to eq("もとの名前")
+    end
+  end
+
+  it "画面とログイン中の利用者が同じなら、プロフィールを変える", openapi: false do
+    update({ displayName: "新しい名前" }, headers: { "X-User-Id" => user.id.to_s })
+
+    expect(response).to have_http_status(:ok)
+    expect(user.reload.display_name).to eq("新しい名前")
+  end
+
   it "ログインしていなければ 401" do
     cookies.delete("access_token")
 
-    update(displayName: "新しい名前")
+    update({ displayName: "新しい名前" }, headers: { "X-User-Id" => user.id.to_s })
 
     expect(response).to have_http_status(:unauthorized)
     expect(user.reload.display_name).to eq("もとの名前")

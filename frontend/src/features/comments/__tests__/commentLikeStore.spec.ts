@@ -60,10 +60,14 @@ describe('commentLikeStore（コメントのいいねの状態をそろえる係
   })
 
   it.each([
-    [new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE)],
-    [new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE)],
-    [new ApiError(429, 'TOO_MANY_REQUESTS', '時間をおいてください')],
-  ])('失敗（%o）は元に戻して「いいねに失敗しました」', async (error) => {
+    [new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE), 'いいねに失敗しました'],
+    [new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE), 'いいねに失敗しました'],
+    [new ApiError(429, 'TOO_MANY_REQUESTS', '時間をおいてください'), 'いいねに失敗しました'],
+    [
+      new ApiError(409, 'USER_CHANGED', 'ページを読み込み直してください'),
+      'ページを読み込み直してください',
+    ],
+  ])('失敗（%o）は元に戻してメッセージを出す', async (error, message) => {
     likeComment.mockRejectedValue(error)
     const store = useCommentLikeStore()
 
@@ -72,7 +76,7 @@ describe('commentLikeStore（コメントのいいねの状態をそろえる係
 
     expect(store.isLiked(comment())).toBe(false)
     expect(store.likeCount(comment())).toBe(0)
-    expect(useSnackbarStore().message).toBe('いいねに失敗しました')
+    expect(useSnackbarStore().message).toBe(message)
     expect(events).toEqual([])
   })
 

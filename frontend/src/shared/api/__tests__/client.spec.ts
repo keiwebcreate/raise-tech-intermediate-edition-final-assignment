@@ -1,6 +1,7 @@
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, onSessionExpired } from '@/shared/api/client'
+import { api, identifyUser, onSessionExpired } from '@/shared/api/client'
 
 type Sent = { method: string; url: string; headers: Record<string, string>; body: unknown }
 type Reply = { status: number; body?: unknown } | 'network-error'
@@ -77,8 +78,11 @@ function expiredAccessToken(...refreshReplies: Reply[]) {
 
 describe('api', () => {
   const expired = vi.fn<() => void>()
+  let userId: number | null
 
   beforeEach(() => {
+    userId = null
+    identifyUser(() => userId)
     sent = []
     reply = () => ({ status: 204 })
     expired.mockClear()
@@ -95,6 +99,105 @@ describe('api', () => {
 
     expect(urls()).toEqual(['/api/posts'])
     expect(sent[0]?.headers['x-csrf-token']).toBe('token-1')
+  })
+
+  describe('アカウントの切り替え', () => {
+    it('ログイン中の書き込みだけに X-User-Id を付ける', async () => {
+      await api.post('/posts')
+      userId = 1
+      await api.get('/posts')
+      await api.head('/posts')
+      await api.patch('/users/me')
+      await api.delete('/posts/1')
+      await api.post('/auth/logout')
+
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        '1',
+        '1',
+        undefined,
+      ])
+    })
+
+    it.each([ok, serverError, unauthenticated, csrfInvalid, 'network-error'] as const)(
+      '別の人に切り替わったら返事を渡さず、送り直しもしない (%j)',
+      async (result) => {
+        userId = 1
+        reply = () => {
+          userId = 2
+          return result
+        }
+        const settled = vi.fn<() => void>()
+
+        void api.post('/posts').then(settled, settled)
+        await flushPromises()
+
+        expect(settled).not.toHaveBeenCalled()
+        expect(urls()).toEqual(['/api/posts'])
+        expect(expired).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([ok, unauthenticated, serverError])(
+      'refresh を待つ間に人が替わっても、返事を渡さず新しい人をログアウトしない (%j)',
+      async (result) => {
+        userId = 1
+        reply = (request) => {
+          if (request.url !== '/api/auth/refresh') return unauthenticated
+          userId = 2
+          return result
+        }
+        const settled = vi.fn<() => void>()
+
+        void api.get('/posts').then(settled, settled)
+        await flushPromises()
+
+        expect(settled).not.toHaveBeenCalled()
+        expect(urls()).toEqual(['/api/posts', '/api/auth/refresh'])
+        expect(expired).not.toHaveBeenCalled()
+      },
+    )
+
+    it('同じ人なら CSRF と refresh のあとも最初の ID で送り直す', async () => {
+      userId = 1
+      const replies: Reply[] = [csrfInvalid, unauthenticated, ok]
+      reply = (request) =>
+        request.url === '/api/auth/refresh' ? { status: 204 } : (replies.shift() ?? ok)
+
+      await expect(api.post('/posts')).resolves.toMatchObject({ data: ok.body })
+
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
+        '1',
+        '1',
+        undefined,
+        '1',
+      ])
+    })
+
+    it('ログアウトを挟んでも、同じ人に戻ってから届く返事は渡す', async () => {
+      userId = 1
+      reply = () => {
+        userId = null
+        queueMicrotask(() => {
+          userId = 1
+        })
+        return ok
+      }
+
+      await expect(api.get('/posts')).resolves.toMatchObject({ data: ok.body })
+    })
+
+    it.each(['/auth/me', '/auth/logout'])('%s は人が替わっても完了する', async (url) => {
+      userId = 1
+      reply = () => {
+        userId = 2
+        return ok
+      }
+
+      await expect(api.request({ url })).resolves.toMatchObject({ data: ok.body })
+    })
   })
 
   describe('403 CSRF_TOKEN_INVALID', () => {

@@ -20,7 +20,9 @@ export const useCommentLikeStore = defineStore('commentLike', () => {
     onError(id, error) {
       const failure = toApiError(error)
       const gone = failure.code === 'COMMENT_NOT_FOUND'
-      snackbar.show(gone ? failure.message : 'いいねに失敗しました')
+      snackbar.show(
+        gone || failure.code === 'USER_CHANGED' ? failure.message : 'いいねに失敗しました',
+      )
       // 消されていたコメントは、一覧から外す
       if (gone) emitCommentEvent({ type: 'gone', id })
     },

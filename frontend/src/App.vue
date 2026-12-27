@@ -24,7 +24,7 @@ const withMenu = computed(() => auth.user !== null && route.meta.access !== 'gue
         <p role="alert" class="mb-4">読み込みに失敗しました</p>
         <v-btn color="primary" @click="reloadPage">もう一度読み込む</v-btn>
       </v-container>
-      <AppLayout v-else-if="withMenu">
+      <AppLayout v-else-if="withMenu" :key="auth.user?.id">
         <RouterView />
       </AppLayout>
       <RouterView v-else />

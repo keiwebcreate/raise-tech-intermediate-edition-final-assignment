@@ -6090,6 +6090,24 @@ paths:
                 - code
                 - message
                 - errors
+        '409':
+          description: 画面とログイン中の利用者が違えば 409 で、プロフィールを変えない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
         '422':
           description: いくつも誤りがあれば、まとめて返す
           content:
