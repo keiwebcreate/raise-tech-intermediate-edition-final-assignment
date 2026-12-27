@@ -7,8 +7,8 @@ RSpec.describe "投稿の API：作る", type: :request do
 
   before { sign_in(user) }
 
-  def submit(**params)
-    post "/api/posts", params: { type: "normal", content: "はじめての投稿" }.merge(params), as: :json
+  def submit(headers: {}, **params)
+    post "/api/posts", params: { type: "normal", content: "はじめての投稿" }.merge(params), headers: headers, as: :json
   end
 
   describe "POST /api/posts" do
@@ -65,6 +65,23 @@ RSpec.describe "投稿の API：作る", type: :request do
         end
       end
       expect(Post.count).to eq(0)
+    end
+
+    it "画面とログイン中の利用者が違えば 409 で、投稿は作らない" do
+      other = create(:user)
+
+      submit(headers: { "X-User-Id" => other.id.to_s })
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("USER_CHANGED")
+      expect(Post.count).to eq(0)
+    end
+
+    it "画面とログイン中の利用者が同じなら、投稿を作る", openapi: false do
+      submit(headers: { "X-User-Id" => user.id.to_s })
+
+      expect(response).to have_http_status(:created)
+      expect(Post.sole.user).to eq(user)
     end
 
     it "グループはまだ使えないので 409" do

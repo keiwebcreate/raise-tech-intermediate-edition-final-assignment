@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext } from '@playwright/test'
 
+import { openFromMenu, saveButton } from '../../fixtures/profile.ts'
 import { expectHome, fillLogin, fillSignup, logout, newUser, signUp } from '../../fixtures/user.ts'
 
 // 認証（A-01〜A-04。docs/features/authentication.md）
@@ -66,6 +67,36 @@ test('違うパスワードは、文言が出てパスワードの欄が空に�
 
   await expect(page.getByText('メールアドレスまたはパスワードが正しくありません')).toBeVisible()
   await expect(page.getByLabel('パスワード', { exact: true })).toHaveValue('')
+})
+
+test('別のタブで人が替わると、前の人のプロフィール入力は残り、保存は断られる', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage()
+  const nextUser = await signUp(other, { ...newUser(), displayName: '次の利用者' })
+  await logout(other)
+
+  await signUp(page)
+  await openFromMenu(page, '設定')
+  const name = page.getByLabel('表示名', { exact: true })
+  await name.fill('保存前の名前')
+
+  await other.goto('/')
+  await expectHome(other)
+  await logout(other)
+  await fillLogin(other, nextUser)
+  await expectHome(other)
+
+  await saveButton(page).click()
+
+  await expect(
+    page.getByText('別のアカウントに切り替わっています。ページを読み込み直してください'),
+  ).toBeVisible()
+  await expect(name).toHaveValue('保存前の名前')
+
+  await openFromMenu(other, '設定')
+  await expect(other.getByLabel('表示名', { exact: true })).toHaveValue(nextUser.displayName)
 })
 
 test('アクセストークンが切れても、開き直すとログインが続く', async ({ page, context }) => {

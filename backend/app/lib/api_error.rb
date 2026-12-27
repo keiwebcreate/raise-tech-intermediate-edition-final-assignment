@@ -16,6 +16,11 @@ class ApiError < StandardError
         message: "ログインの有効期限が切れました。もう一度ログインしてください")
   end
 
+  def self.user_changed
+    new(status: :conflict, code: "USER_CHANGED",
+        message: "別のアカウントに切り替わっています。ページを読み込み直してください")
+  end
+
   def self.invalid_credentials
     new(status: :unauthorized, code: "INVALID_CREDENTIALS",
         message: "メールアドレスまたはパスワードが正しくありません")

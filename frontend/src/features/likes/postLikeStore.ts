@@ -8,6 +8,7 @@ import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { createToggleStates } from '@/shared/toggleStates'
 import { likePost, unlikePost } from './likeApi'
+import { likeFailureMessage } from './likeFailureMessage'
 
 type LikeTarget = Post | PostDetail
 
@@ -22,10 +23,9 @@ export const usePostLikeStore = defineStore('postLike', () => {
     },
     onError(id, error) {
       const failure = toApiError(error)
-      const gone = failure.code === 'POST_NOT_FOUND'
-      snackbar.show(gone ? failure.message : 'いいねに失敗しました')
+      snackbar.show(likeFailureMessage(failure))
       // 消されていた投稿は、一覧から外す（詳細なら前の画面へ）
-      if (gone) emitPostEvent({ type: 'deleted', id })
+      if (failure.code === 'POST_NOT_FOUND') emitPostEvent({ type: 'deleted', id })
     },
   })
 

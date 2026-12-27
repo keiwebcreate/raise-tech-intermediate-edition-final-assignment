@@ -16,5 +16,9 @@ module Authentication
     user_id = AccessToken.user_id_from(cookies["access_token"])
     @current_user = user_id && User.find_by(id: user_id)
     raise ApiError.unauthenticated unless @current_user
+
+    # 画面を開いている人（X-User-Id）と違えば断る。断るためだけに使い、だれかを決めるのには使わない
+    expected_user_id = request.headers["X-User-Id"]
+    raise ApiError.user_changed if expected_user_id && expected_user_id != @current_user.id.to_s
   end
 end

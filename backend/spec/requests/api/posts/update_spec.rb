@@ -103,6 +103,15 @@ RSpec.describe "投稿の API：直す", type: :request do
       expect(other.reload.content).to eq("他人の本文")
     end
 
+    it "投稿が見つからなくても、アカウントの不一致を先に 409 で返す", openapi: false do
+      other = create(:user)
+
+      patch "/api/posts/0", params: { content: "直した本文" }, headers: { "X-User-Id" => other.id.to_s }, as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["code"]).to eq("USER_CHANGED")
+    end
+
     it "ログインしていなければ 401" do
       cookies.delete("access_token")
 

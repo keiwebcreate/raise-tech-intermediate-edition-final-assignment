@@ -15,6 +15,7 @@ vi.mock('@/features/auth/authApi')
 const client = vi.hoisted(() => ({ expire: () => {} }))
 vi.mock('@/shared/api/client', () => ({
   api: {},
+  identifyUser: vi.fn<(getId: () => number | null) => void>(),
   onSessionExpired: (handler: () => void) => {
     client.expire = handler
   },
@@ -117,6 +118,23 @@ describe('installAuthGuard', () => {
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.redirect).toBe('/?x=1')
     expect(useAuthStore().sessionExpired).toBe(true)
+  })
+
+  it.each([
+    ['/search?tab=users&q=abc', '/search?tab=users'],
+    ['/search?q=abc', '/search'],
+    [
+      '/search?tab=hashtags&q=%E8%AA%AD%E6%9B%B8&label=%E6%9C%AC',
+      '/search?tab=hashtags&label=%E6%9C%AC',
+    ],
+  ])('期限が切れたら検索語を引き継がない (%s)', async (path, redirect) => {
+    loggedIn()
+    await router.push(path)
+    client.expire()
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.redirect).toBe(redirect)
   })
 
   it('開いたばかりの人（ログインしていない）には、期限切れを知らせない', async () => {
