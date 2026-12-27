@@ -22,11 +22,10 @@ class PostCreator
 
   def self.create(user, attributes, request_key)
     book = PostInput.find_book(attributes[:book_id])
-    # グループはまだ作っていない。黙って全体に公開せず断る
-    raise ApiError.not_group_member unless attributes[:group_id].nil?
+    group = PostInput.find_group(attributes[:group_id], user)
 
     type = attributes[:type]
-    post = Post.new(user: user, book: book, post_type: type == "event" ? "event" : "normal",
+    post = Post.new(user: user, book: book, group: group, post_type: type == "event" ? "event" : "normal",
                     content: PostInput.content(attributes[:content]), request_key: request_key)
     media = PostMediaChange.new(user: user, value: attributes[:media])
     post.validate
@@ -53,6 +52,7 @@ class PostCreator
 
   def self.save(post, event, keys)
     Post.transaction do
+      PostInput.recheck_group!(post) # ★いちばん先（ロックの順は グループ → 投稿 → イベント → 申し込み）
       post.save!
       event&.save! # has_one の自動の保存は、失敗しても気づけないので、ここで保存する
       PostMediaChange.replace(post, keys) if keys.present?

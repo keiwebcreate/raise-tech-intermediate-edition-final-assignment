@@ -5,6 +5,8 @@ class Post < ApplicationRecord
 
   belongs_to :user
   belongs_to :book, optional: true
+  # ないのは「グループの外（自分のタイムライン）」の投稿。作ったあとは変えられない
+  belongs_to :group, optional: true
   # 行は、投稿を消すと DB の連鎖削除で消える。S3 のファイルは PostDeletionService が消す
   has_many :media, -> { order(:position) }, class_name: "PostMedium", inverse_of: :post
   # イベントの投稿だけが持つ。行は、投稿を消すと DB の連鎖削除で消える
@@ -20,10 +22,18 @@ class Post < ApplicationRecord
   validates :content, presence: { message: "本文を入力してください" }
   validates :content, length: { maximum: CONTENT_MAX_LENGTH, message: "280文字以内で入力してください" }
 
-  # 見せる相手（N-25）。投稿を読む所は、必ずここを通す。
-  # 今はグループがないので全部。グループを作るときに、承認制のグループの投稿を条件で絞る（detailed-design.md 5.3）
-  def self.visible_to(_user)
-    all
+  # グループの外・自分の投稿・誰でも入れるグループ・自分が参加中のグループ（features.md 2.1）。
+  # ★LEFT JOIN でなく EXISTS にする。visible_to(…).lock（コメントを書く）で、groups の行までロックしないように
+  VISIBLE = <<~SQL.squish.freeze
+    posts.group_id IS NULL OR posts.user_id = :me
+    OR EXISTS (SELECT 1 FROM `groups` g WHERE g.id = posts.group_id AND g.join_policy = 'open')
+    OR EXISTS (SELECT 1 FROM group_memberships gm
+               WHERE gm.group_id = posts.group_id AND gm.user_id = :me AND gm.status = 'member')
+  SQL
+
+  # 見せる相手（N-25）。投稿を読む所は、必ずここを通す（detailed-design.md 5.3）
+  def self.visible_to(user)
+    where(VISIBLE, me: user.id)
   end
 
   # 一覧の並びは新しい順（同じ日時は id の大きい順）。position は { t:, i: }（目印の中身）

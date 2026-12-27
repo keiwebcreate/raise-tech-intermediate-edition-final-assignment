@@ -26,9 +26,14 @@ class Group < ApplicationRecord
   validates :description,
             length: { maximum: DESCRIPTION_MAX_LENGTH, message: "説明は500文字以内で入力してください" }
 
+  # 参加中か（member の行がある）。管理者も member の行を持つ。承認待ちは入らない
+  def member?(user)
+    GroupMembership.exists?(group_id: id, user_id: user.id, status: "member")
+  end
+
   # 中身（メンバーの一覧・投稿・イベント）を見てよいか（N-25）。承認待ちの人は見られない
   def contents_visible_to?(user)
-    join_policy == "open" || GroupMembership.exists?(group_id: id, user_id: user.id, status: "member")
+    join_policy == "open" || member?(user)
   end
 
   private
