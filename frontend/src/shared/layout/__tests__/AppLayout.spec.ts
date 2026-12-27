@@ -94,11 +94,12 @@ describe('AppLayout', () => {
     const { wrapper } = await mountAt(1280)
 
     const links = wrapper.get('nav[aria-label="メニュー"]').findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['ホーム', '検索', 'プロフィール'])
+    expect(links.map((link) => link.text())).toEqual(['ホーム', '検索', 'プロフィール', '設定'])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/',
       '/search?tab=books',
       '/users/taro',
+      '/settings/profile',
     ])
     expect(links[0]?.attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-test="side-menu"]').exists()).toBe(true)
@@ -128,13 +129,14 @@ describe('AppLayout', () => {
     expect(document.body.textContent).toContain('ログアウト')
   })
 
-  it('スマホの幅：下はホームと検索、プロフィールは引き出しの中', async () => {
+  it('スマホの幅：下はホームと検索、プロフィールと設定は引き出しの中', async () => {
     const { wrapper, router } = await mountAt(375)
 
     const bottom = wrapper.get('[data-test="bottom-menu"]').findAll('a')
     expect(bottom.map((link) => link.attributes('aria-label'))).toEqual(['ホーム', '検索'])
 
     await click('button[aria-label="メニューを開く"]')
+    expect(body().get('.v-navigation-drawer a[href="/settings/profile"]').text()).toBe('設定')
     await body().get('a[href="/users/taro"]').trigger('click')
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro'))

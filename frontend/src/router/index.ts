@@ -62,6 +62,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/follows/FollowListPage.vue'),
     meta: { back: true },
   },
+  // プロフィールの編集（S-06。メニューの「設定」）
+  {
+    path: '/settings/profile',
+    name: 'profile-edit',
+    component: () => import('@/features/users/ProfileEditPage.vue'),
+    meta: { title: 'プロフィールの編集' },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',

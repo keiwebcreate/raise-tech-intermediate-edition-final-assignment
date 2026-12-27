@@ -1,4 +1,12 @@
-import { mdiAccount, mdiAccountOutline, mdiHome, mdiHomeOutline, mdiMagnify } from '@mdi/js'
+import {
+  mdiAccount,
+  mdiAccountOutline,
+  mdiCog,
+  mdiCogOutline,
+  mdiHome,
+  mdiHomeOutline,
+  mdiMagnify,
+} from '@mdi/js'
 import type { RouteLocationRaw } from 'vue-router'
 
 // MDI には塗りの虫めがねがないので、mdiMagnify のレンズの穴を埋めた形を使う
@@ -41,6 +49,14 @@ export function menuItems(username: string): MenuItem[] {
       mobile: 'drawer',
       icon: mdiAccountOutline,
       activeIcon: mdiAccount,
+    },
+    {
+      label: '設定',
+      to: '/settings/profile',
+      path: '/settings/profile',
+      mobile: 'drawer',
+      icon: mdiCogOutline,
+      activeIcon: mdiCog,
     },
   ]
 }
