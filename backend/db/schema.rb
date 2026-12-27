@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000020) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -47,6 +47,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000020) do
     t.check_constraint "(`rating` is null) or (`status` = _utf8mb4'read')", name: "bookshelf_entries_rating_only_read"
     t.check_constraint "`rating` between 1 and 5", name: "bookshelf_entries_rating_range"
     t.check_constraint "`status` in (_utf8mb4'want_to_read',_utf8mb4'reading',_utf8mb4'read')", name: "bookshelf_entries_status"
+  end
+
+  create_table "comment_likes", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "comment_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["comment_id", "id"], name: "index_comment_likes_on_comment_id_and_id"
+    t.index ["comment_id", "user_id"], name: "index_comment_likes_on_comment_id_and_user_id", unique: true
+    t.index ["user_id"], name: "index_comment_likes_on_user_id"
+  end
+
+  create_table "comments", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "parent_comment_id"
+    t.bigint "root_comment_id"
+    t.string "content", limit: 280, null: false
+    t.datetime "created_at", null: false
+    t.index ["parent_comment_id"], name: "index_comments_on_parent_comment_id"
+    t.index ["post_id", "parent_comment_id", "created_at", "id"], name: "idx_on_post_id_parent_comment_id_created_at_id_af47e05cbd"
+    t.index ["root_comment_id", "created_at", "id"], name: "index_comments_on_root_comment_id_and_created_at_and_id"
+    t.index ["user_id"], name: "index_comments_on_user_id"
+    t.check_constraint "(`parent_comment_id` is null) = (`root_comment_id` is null)", name: "comments_parent_and_root"
   end
 
   create_table "follows", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
@@ -112,6 +135,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000020) do
 
   add_foreign_key "bookshelf_entries", "books"
   add_foreign_key "bookshelf_entries", "users", on_delete: :cascade
+  add_foreign_key "comment_likes", "comments", on_delete: :cascade
+  add_foreign_key "comment_likes", "users", on_delete: :cascade
+  add_foreign_key "comments", "comments", column: "parent_comment_id", on_delete: :cascade
+  add_foreign_key "comments", "comments", column: "root_comment_id", on_delete: :cascade
+  add_foreign_key "comments", "posts", on_delete: :cascade
+  add_foreign_key "comments", "users", on_delete: :cascade
   add_foreign_key "follows", "users", column: "follower_id", on_delete: :cascade
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
   add_foreign_key "post_likes", "posts", on_delete: :cascade
