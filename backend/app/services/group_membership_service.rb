@@ -58,10 +58,14 @@ class GroupMembershipService
 
     private
 
+    # 返事で読み直さないように、読んである人とグループを行に入れる
     def find_membership(group, username)
       user = User.find_by(username: username)
       membership = user && GroupMembership.find_by(group_id: group.id, user_id: user.id)
-      membership&.tap { |row| row.user = user }
+      membership&.tap do |row|
+        row.user = user
+        row.group = group
+      end
     end
   end
 end
