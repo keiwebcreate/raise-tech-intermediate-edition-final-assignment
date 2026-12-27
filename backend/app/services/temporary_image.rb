@@ -7,6 +7,9 @@ class TemporaryImage
   # 1辺の上限（JPEG で作れる最大）。画素の数が上限内でも、1辺がとても長い PNG（10,000,000×6 で約 170KB）は、
   # 縮めるときにメモリーを使い切って Rails が止まる
   MAX_SIDE = 65_535
+  # 縮めるのは、プロセス全体で1枚ずつ（どの使い道の画像も、同じ鍵）。上限ぎりぎりの画像は1枚で約 1GB 使うので、
+  # 2枚が重なると、本番のコンテナ（2GB）がメモリーを使い切って止まる
+  LOCK = Thread::Mutex.new
 
   # 全体が「自分の一時置き場のキー」の形か。保存するときは、これを通ったキーだけを使う
   # （他人の画像や、ほかの場所を指させない）
@@ -32,13 +35,23 @@ class TemporaryImage
 
   # { key:, url: } を返す。だめな画像は 422（file）
   def upload(user:, file:)
-    webp = shrink(read(file))
+    webp = shrink_one_at_a_time(read(file))
     key = "tmp/#{user.id}/#{SecureRandom.hex(16)}.webp"
     MediaStorage.put(key: key, body: webp, content_type: "image/webp")
     { key: key, url: MediaStorage.url(key) }
   end
 
   private
+
+  # Ruby が片付けるまで libvips のメモリーが残るので、次の画像を始める前に GC で片付ける
+  # （片付けないと、1枚ずつでも、続けて送られるとメモリーを使い切る）
+  def shrink_one_at_a_time(data)
+    LOCK.synchronize do
+      shrink(data)
+    ensure
+      GC.start
+    end
+  end
 
   def read(file)
     reject(@type_message) unless file.is_a?(ActionDispatch::Http::UploadedFile)
