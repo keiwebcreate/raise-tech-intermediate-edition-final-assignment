@@ -32,11 +32,33 @@ RSpec.describe PostDeletionService do
     expect(Post.exists?(post.id)).to be(false)
   end
 
+  it "画像は、行を消して、S3 のファイルを消す仕事を予約する" do
+    post = create(:post, user: user)
+    keys = [ 1, 2 ].map { |position| create(:post_medium, post: post, position: position).s3_key }
+
+    expect { delete_post(post.id) }.to have_enqueued_job(S3ObjectsDeleteJob).with(match_array(keys))
+
+    expect(PostMedium.count).to eq(0)
+  end
+
+  it "画像とコメントが両方付いた投稿を消すと、どちらも消える。ほかの投稿のものは残る" do
+    post = create(:post, user: user)
+    key = create(:post_medium, post: post, position: 1).s3_key
+    create(:comment_like, comment: create(:comment, parent_comment: create(:comment, post: post)))
+    create(:post_medium, position: 1)
+    create(:comment)
+
+    expect { delete_post(post.id) }.to have_enqueued_job(S3ObjectsDeleteJob).with([ key ])
+
+    expect([ PostMedium.count, Comment.count, CommentLike.count ]).to eq([ 1, 1, 0 ])
+  end
+
   it "他人の投稿は POST_NOT_FOUND で、消えない" do
-    post = create(:post)
+    post = create(:post_medium).post
     create(:comment, post: post)
 
-    expect(post_error { delete_post(post.id) }).to eq("POST_NOT_FOUND")
+    expect { expect(post_error { delete_post(post.id) }).to eq("POST_NOT_FOUND") }
+      .not_to have_enqueued_job(S3ObjectsDeleteJob)
     expect(Post.exists?(post.id)).to be(true)
     expect(Comment.count).to eq(1)
   end

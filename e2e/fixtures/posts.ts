@@ -26,6 +26,26 @@ export async function openCompose(page: Page) {
   await expect(composeDialog(page)).toBeVisible()
 }
 
+// 投稿のモーダルに画像を付ける（送り終わって見本が出るまで待つ）。画像は、画面の一部を撮った PNG
+export async function attachImages(page: Page, count: number) {
+  const files = []
+  for (let index = 0; index < count; index += 1) {
+    const clip = { x: 0, y: index * 40, width: 300 - index * 20, height: 200 }
+    files.push({
+      name: `image${index + 1}.png`,
+      mimeType: 'image/png',
+      buffer: await page.screenshot({ clip }),
+    })
+  }
+  const dialog = composeDialog(page)
+  await dialog.getByLabel('画像を選ぶ').setInputFiles(files)
+  await expect(dialog.locator('[data-test="attached-image"]')).toHaveCount(count)
+}
+
+// 画像の大きな表示
+export const imageViewer = (page: Page) =>
+  page.getByRole('dialog').filter({ has: page.locator('img.large') })
+
 export async function writePost(page: Page, text: string) {
   await openCompose(page)
   const dialog = composeDialog(page)

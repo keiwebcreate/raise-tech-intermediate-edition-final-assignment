@@ -80,10 +80,119 @@ RSpec.describe PostEditor do
     it "281文字は 422" do
       expect(post_error { edit({ content: "あ" * 281 }) }).to eq(content: [ "280文字以内で入力してください" ])
     end
+  end
 
-    it "画像・動画はまだ付けられない" do
-      expect(post_error { edit({ media: [ "tmp/1/a.webp" ] }) })
-        .to eq(media: [ "画像・動画が見つかりません。選び直してください" ])
+  describe "画像" do
+    let(:not_found) { { media: [ "画像・動画が見つかりません。選び直してください" ] } }
+    let(:first) { create(:post_medium, post: post, position: 1).s3_key }
+    let(:second) { create(:post_medium, post: post, position: 2).s3_key }
+
+    before { [ first, second ] }
+
+    def media_keys
+      PostMedium.where(post_id: post.id).order(:position).pluck(:s3_key)
+    end
+
+    def copied_keys
+      s3_copies.map { |request| request[:params][:key] }
+    end
+
+    it "media を送らなければ、そのまま" do
+      expect { edit({ content: "直した本文" }) }.not_to have_enqueued_job(S3ObjectsDeleteJob)
+
+      expect(media_keys).to eq([ first, second ])
+    end
+
+    it "同じ並びを送れば「編集済み」にしない" do
+      expect { edit({ media: [ first, second ] }) }.not_to have_enqueued_job(S3ObjectsDeleteJob)
+
+      expect(post.reload.edited_at).to be_nil
+      expect(s3_copies).to be_empty
+    end
+
+    it "並びを変えるだけでも「編集済み」。何も消さない" do
+      expect { edit({ media: [ second, first ] }) }.not_to have_enqueued_job(S3ObjectsDeleteJob)
+
+      expect(media_keys).to eq([ second, first ])
+      expect(post.reload.edited_at).to be_present
+    end
+
+    it "外した画像だけを消す。返す投稿にも反映する" do
+      edited = nil
+
+      expect { edited = edit({ media: [ second ] }) }.to have_enqueued_job(S3ObjectsDeleteJob).with([ first ])
+
+      expect(media_keys).to eq([ second ])
+      expect(edited.media.map(&:s3_key)).to eq([ second ])
+      expect(edited.edited_at).to be_present
+    end
+
+    it "残すものと足すものを、送った順に付ける" do
+      edit({ media: [ tmp_image_key(user), second ] })
+
+      expect(media_keys).to eq([ copied_keys.sole, second ])
+    end
+
+    it "空の並びなら全部外す" do
+      expect { edit({ media: [] }) }.to have_enqueued_job(S3ObjectsDeleteJob).with([ first, second ])
+
+      expect(media_keys).to be_empty
+      expect(post.reload.edited_at).to be_present
+    end
+
+    it "ほかの投稿の画像（自分の投稿でも）・他人の一時置き場は 422 で、何も変えない" do
+      another = create(:post_medium, post: create(:post, user: user)).s3_key
+
+      [ another, tmp_image_key(create(:user)) ].each do |key|
+        expect(post_error { edit({ media: [ first, key ] }) }).to eq(not_found), "key: #{key}"
+      end
+      expect(media_keys).to eq([ first, second ])
+      expect(s3_copies).to be_empty
+    end
+
+    it "合わせて5枚は 422" do
+      keys = [ first, second ] + %w[a b c].map { |letter| tmp_image_key(user, letter) }
+
+      expect(post_error { edit({ media: keys }) }).to eq(media: [ "画像は4枚までです" ])
+      expect(s3_copies).to be_empty
+    end
+
+    it "写すのに失敗したら、写した分を消して、何も変えない" do
+      MediaStorage.client.stub_responses(:copy_object, [ MediaStorage.client.stub_data(:copy_object), "NoSuchKey" ])
+      error = nil
+
+      expect { error = post_error { edit({ media: [ tmp_image_key(user, "a"), tmp_image_key(user, "b") ] }) } }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with { |deleted| expect(deleted).to eq([ copied_keys.first ]) }
+
+      expect(error).to eq(not_found)
+      expect(media_keys).to eq([ first, second ])
+    end
+
+    # 確かめてから保存するまでの間に、別の操作が入った場合（ロックの中で確かめ直す）
+    it "写している間に残す画像が外されたら 422 にして、写した分を消す" do
+      allow(MediaStorage).to receive(:copy) { PostMedium.where(s3_key: first).delete_all }
+      error = nil
+
+      expect { error = post_error { edit({ media: [ first, tmp_image_key(user) ] }) } }
+        .to have_enqueued_job(S3ObjectsDeleteJob)
+
+      expect(error).to eq(not_found)
+      expect(media_keys).to eq([ second ])
+    end
+
+    it "写している間に投稿が消されたら POST_NOT_FOUND で、写した分を消す" do
+      target = post.id
+      copied = nil
+      allow(MediaStorage).to receive(:copy) do |to:, **|
+        copied = to
+        Post.where(id: target).delete_all
+      end
+      error = nil
+
+      expect { error = post_error { edit({ media: [ tmp_image_key(user) ] }, post_id: target) } }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with { |deleted| expect(deleted).to eq([ copied ]) }
+
+      expect(error).to eq("POST_NOT_FOUND")
     end
   end
 

@@ -1,5 +1,7 @@
-# Claude Code の設定・引き継ぎメモ（Git に入れない。ユーザーの指示）
+# Claude Code の設定・引き継ぎメモ・計画（Git に入れない。ユーザーの指示）
 .claude/
+/docs/handoff.md
+/docs/plan/
 
 # 秘密の情報（環境変数のファイル）
 .env

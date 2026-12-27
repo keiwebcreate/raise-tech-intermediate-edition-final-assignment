@@ -51,8 +51,30 @@ describe('PostForm（投稿の入力欄）', () => {
     const removeBook = async () => {
       await mounted.wrapper.get('[data-test="remove-book"]').trigger('click')
     }
+    // jsdom はファイルを選べないので、選ばれた中身を入れてから change を起こす
+    const pickFiles = async (...files: File[]) => {
+      const input = mounted.wrapper.get<HTMLInputElement>('input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: files, configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+    const thumbnails = () => mounted.wrapper.findAll('[data-test="attached-image"] img')
+    const sources = () => thumbnails().map((image) => image.attributes('src'))
+    const removeImage = async (index: number) => {
+      await mounted.wrapper.findAll('[data-test="remove-image"]')[index]?.trigger('click')
+    }
+    const imageButton = () => mounted.wrapper.get('[data-test="attach-image"]')
+    const mediaError = () => mounted.wrapper.find('[data-test="media-error"]')
+    const dirty = () => (mounted.wrapper.vm as unknown as { dirty: boolean }).dirty
     return {
       ...mounted,
+      pickFiles,
+      thumbnails,
+      sources,
+      removeImage,
+      imageButton,
+      mediaError,
+      dirty,
       textarea,
       button,
       submit,
@@ -287,6 +309,290 @@ describe('PostForm（投稿の入力欄）', () => {
 
       const [, sent] = vi.mocked(postsApi.updatePost).mock.calls[0] ?? []
       expect(sent?.bookId).toBe(bookId)
+    })
+  })
+
+  describe('画像を付ける（P-01）', () => {
+    const uploaded = (name: string) => ({
+      key: `tmp/1/${name}.webp`,
+      url: `https://s3.example/tmp/${name}.webp`,
+    })
+    const saved = (name: string) => ({
+      type: 'image' as const,
+      key: `posts/2026/12/${name}.webp`,
+      url: `https://s3.example/posts/${name}.webp`,
+    })
+    const photo = (name = 'a', type = 'image/jpeg', size = 10) =>
+      new File([new Uint8Array(size)], name, { type })
+    const failed = (status: number | null, fieldErrors: Record<string, string> = {}) =>
+      new ApiError(status, 'ERROR', NETWORK_ERROR_MESSAGE, fieldErrors)
+    // ファイルの名前を、そのままキーにして返す
+    const uploadByName = () =>
+      vi
+        .mocked(postsApi.uploadImage)
+        .mockImplementation((file) => Promise.resolve(uploaded(file.name)))
+
+    it('「画像」でファイルを選ぶ欄を開く。まとめて選べて、画像の形式だけ', async () => {
+      const { wrapper, imageButton } = await setup()
+      const input = wrapper.get<HTMLInputElement>('input[type="file"]')
+      const clicked = vi.spyOn(input.element, 'click')
+
+      await imageButton().trigger('click')
+
+      expect(clicked).toHaveBeenCalled()
+      expect(input.attributes('multiple')).toBeDefined()
+      expect(input.attributes('accept')).toBe('image/jpeg,image/png,image/webp,image/gif')
+      expect(imageButton().attributes('aria-label')).toBe('画像')
+    })
+
+    it('1枚ずつ順に送り、付いた順に見本を出す', async () => {
+      let arrive: () => void = () => {}
+      vi.mocked(postsApi.uploadImage)
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (arrive = () => resolve(uploaded('a')))),
+        )
+        .mockResolvedValueOnce(uploaded('b'))
+      const { sources, thumbnails, pickFiles } = await setup()
+
+      await pickFiles(photo('a'), photo('b'))
+      expect(postsApi.uploadImage).toHaveBeenCalledTimes(1)
+      arrive()
+      await flushPromises()
+
+      expect(postsApi.uploadImage).toHaveBeenCalledTimes(2)
+      expect(sources()).toEqual([uploaded('a').url, uploaded('b').url])
+      expect(thumbnails()[0]?.attributes('alt')).toBe('画像1')
+    })
+
+    it('付けた画像のキーを送り、投稿できたら見本も消す', async () => {
+      uploadByName()
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      const { textarea, submit, pickFiles, thumbnails } = await setup()
+
+      await textarea.setValue('本文')
+      await pickFiles(photo('a'), photo('b'))
+      await submit()
+
+      expect(postsApi.createPost).toHaveBeenCalledWith({
+        content: '本文',
+        media: [uploaded('a').key, uploaded('b').key],
+      })
+      expect(thumbnails()).toHaveLength(0)
+    })
+
+    it('画像だけでは投稿できない', async () => {
+      uploadByName()
+      const { button, pickFiles } = await setup()
+
+      await pickFiles(photo())
+
+      expect(button.attributes('disabled')).toBeDefined()
+    })
+
+    it('外せる', async () => {
+      uploadByName()
+      const { sources, pickFiles, removeImage, wrapper } = await setup()
+      await pickFiles(photo('a'), photo('b'))
+      expect(wrapper.get('[data-test="remove-image"]').attributes('aria-label')).toBe('画像1を外す')
+
+      await removeImage(0)
+
+      expect(sources()).toEqual([uploaded('b').url])
+    })
+
+    it.each([
+      ['5枚まとめて', 0, 5],
+      ['3枚付いていて2枚', 3, 2],
+    ])('%sは、選んだ分を全部断る', async (_name, attached, picked) => {
+      uploadByName()
+      const { pickFiles, thumbnails, mediaError } = await setup()
+      if (attached) await pickFiles(...Array.from({ length: attached }, (_, i) => photo(`a${i}`)))
+      vi.mocked(postsApi.uploadImage).mockClear()
+
+      await pickFiles(...Array.from({ length: picked }, (_, i) => photo(`b${i}`)))
+
+      expect(postsApi.uploadImage).not.toHaveBeenCalled()
+      expect(thumbnails()).toHaveLength(attached)
+      expect(mediaError().text()).toBe('画像は4枚までです')
+    })
+
+    it.each([
+      [
+        '種類が違う',
+        photo('note.txt', 'text/plain'),
+        'JPEG・PNG・WebP・GIF の画像を選んでください',
+      ],
+      ['5MB を超える', photo('big', 'image/png', 5 * 1024 * 1024 + 1), '画像は1枚5MBまでです'],
+    ])('%sファイルは送らずに文言を出し、ほかは付ける', async (_name, bad, message) => {
+      uploadByName()
+      const { pickFiles, sources, mediaError } = await setup()
+
+      await pickFiles(bad, photo('good'))
+
+      expect(postsApi.uploadImage).toHaveBeenCalledTimes(1)
+      expect(sources()).toEqual([uploaded('good').url])
+      expect(mediaError().text()).toBe(message)
+    })
+
+    it.each([
+      [
+        'サーバーの断り',
+        failed(422, { file: '画像の縦横が大きすぎます' }),
+        '画像の縦横が大きすぎます',
+      ],
+      ['サーバーの失敗', failed(500), '画像の送信に失敗しました'],
+      ['通信の失敗', failed(null), '画像の送信に失敗しました'],
+    ])('%sの画像は外して文言を出し、次の画像は送る', async (_name, error, message) => {
+      vi.mocked(postsApi.uploadImage)
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(uploaded('b'))
+      const { pickFiles, sources, mediaError } = await setup()
+
+      await pickFiles(photo('a'), photo('b'))
+
+      expect(sources()).toEqual([uploaded('b').url])
+      expect(mediaError().text()).toBe(message)
+    })
+
+    it('次に選んだら、前の文言は消す', async () => {
+      uploadByName()
+      const { pickFiles, mediaError } = await setup()
+      await pickFiles(photo('note.txt', 'text/plain'))
+
+      await pickFiles(photo())
+
+      expect(mediaError().exists()).toBe(false)
+    })
+
+    it('送っているあいだは「投稿する」も「画像」も押せず、閉じる前の確認に数える', async () => {
+      vi.mocked(postsApi.uploadImage).mockReturnValue(new Promise(() => {}))
+      const { textarea, button, imageButton, pickFiles, submit, dirty } = await setup()
+      await textarea.setValue('本文')
+
+      await pickFiles(photo())
+      await submit()
+
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(imageButton().attributes('disabled')).toBeDefined()
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+      expect(dirty()).toBe(true)
+    })
+
+    it('閉じたあと（部品がなくなったあと）は、残りの画像を送らない', async () => {
+      let arrive: () => void = () => {}
+      vi.mocked(postsApi.uploadImage).mockImplementation(
+        () => new Promise((resolve) => (arrive = () => resolve(uploaded('a')))),
+      )
+      const { wrapper, pickFiles } = await setup()
+      await pickFiles(photo('a'), photo('b'))
+
+      wrapper.unmount()
+      arrive()
+      await flushPromises()
+
+      expect(postsApi.uploadImage).toHaveBeenCalledTimes(1)
+    })
+
+    it('付けると閉じる前に確かめ、全部外せば確かめない', async () => {
+      uploadByName()
+      const { pickFiles, removeImage, dirty } = await setup()
+      expect(dirty()).toBe(false)
+
+      await pickFiles(photo())
+      expect(dirty()).toBe(true)
+
+      await removeImage(0)
+      expect(dirty()).toBe(false)
+    })
+
+    it('投稿を送っているあいだは、画像を足すのも外すのもできない', async () => {
+      uploadByName()
+      vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+      const { wrapper, textarea, submit, pickFiles, imageButton } = await setup()
+      await textarea.setValue('本文')
+      await pickFiles(photo())
+
+      await submit()
+
+      expect(imageButton().attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-test="remove-image"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('サーバーが画像を断ったら、理由を画像の下に出し、外すと消す', async () => {
+      uploadByName()
+      const message = '画像・動画が見つかりません。選び直してください'
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', '入力内容を確認してください', { media: message }),
+      )
+      const { textarea, submit, pickFiles, mediaError, removeImage, sources } = await setup()
+      await textarea.setValue('本文')
+      await pickFiles(photo())
+
+      await submit()
+      expect(mediaError().text()).toBe(message)
+      expect(sources()).toHaveLength(1)
+
+      await removeImage(0)
+      expect(mediaError().exists()).toBe(false)
+    })
+
+    it('投稿を押したら、前の文言は消して、サーバーが断った理由を出す', async () => {
+      uploadByName()
+      const message = '画像・動画が見つかりません。選び直してください'
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', '入力内容を確認してください', { media: message }),
+      )
+      const { textarea, submit, pickFiles, mediaError } = await setup()
+      await textarea.setValue('本文')
+      await pickFiles(photo('note.txt', 'text/plain'), photo('good'))
+
+      await submit()
+
+      expect(mediaError().text()).toBe(message)
+    })
+
+    it('見本が読めないときは、文言にする。外すことはできる', async () => {
+      const { wrapper, thumbnails, removeImage } = await setup({
+        post: post({ media: [saved('a'), saved('b')] }),
+      })
+
+      await thumbnails()[0]?.trigger('error')
+
+      const items = () => wrapper.findAll('[data-test="attached-image"]')
+      expect(items()[0]?.text()).toBe('画像を表示できません')
+      expect(thumbnails()).toHaveLength(1)
+      await removeImage(0)
+      expect(items()).toHaveLength(1)
+    })
+
+    it.each<[string, number[], string[] | undefined]>([
+      ['触らなければ送らない', [], undefined],
+      ['1枚外したら、残りを送る', [0], [saved('b').key]],
+      ['全部外したら、空の並びを送る', [0, 0], []],
+    ])('編集：%s', async (_name, removals, media) => {
+      vi.mocked(postsApi.updatePost).mockResolvedValue(post())
+      const target = post({ media: [saved('a'), saved('b')] })
+      const { submit, sources, removeImage, dirty } = await setup({ post: target })
+      expect(sources()).toEqual([saved('a').url, saved('b').url])
+
+      for (const index of removals) await removeImage(index)
+      expect(dirty()).toBe(removals.length > 0)
+      await submit()
+
+      const [, sentValue] = vi.mocked(postsApi.updatePost).mock.calls[0] ?? []
+      expect(sentValue?.media).toEqual(media)
+    })
+
+    it('編集：足した画像は、残した画像のあとに送る', async () => {
+      uploadByName()
+      vi.mocked(postsApi.updatePost).mockResolvedValue(post())
+      const { submit, pickFiles } = await setup({ post: post({ media: [saved('a')] }) })
+
+      await pickFiles(photo('b'))
+      await submit()
+
+      const [, sentValue] = vi.mocked(postsApi.updatePost).mock.calls[0] ?? []
+      expect(sentValue?.media).toEqual([saved('a').key, uploaded('b').key])
     })
   })
 })

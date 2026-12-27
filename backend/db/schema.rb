@@ -91,6 +91,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
     t.index ["user_id"], name: "index_post_likes_on_user_id"
   end
 
+  create_table "post_media", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.string "media_type", limit: 10, null: false
+    t.string "s3_key", null: false
+    t.integer "position", limit: 1, null: false
+    t.datetime "created_at", null: false
+    t.index ["post_id", "position"], name: "index_post_media_on_post_id_and_position", unique: true
+    t.index ["s3_key"], name: "index_post_media_on_s3_key", unique: true
+    t.check_constraint "`media_type` in (_utf8mb4'image',_utf8mb4'video')", name: "post_media_media_type"
+    t.check_constraint "`position` between 1 and 4", name: "post_media_position"
+  end
+
   create_table "posts", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.bigint "book_id"
@@ -145,6 +157,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
   add_foreign_key "post_likes", "posts", on_delete: :cascade
   add_foreign_key "post_likes", "users", on_delete: :cascade
+  add_foreign_key "post_media", "posts", on_delete: :cascade
   add_foreign_key "posts", "books"
   add_foreign_key "posts", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade

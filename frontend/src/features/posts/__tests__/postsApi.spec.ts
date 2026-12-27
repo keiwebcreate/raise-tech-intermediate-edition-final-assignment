@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createPost, fetchBookPosts, updatePost } from '@/features/posts/postsApi'
+import { createPost, fetchBookPosts, updatePost, uploadImage } from '@/features/posts/postsApi'
 import { api } from '@/shared/api/client'
 
 vi.mock('@/shared/api/client', () => ({
@@ -28,6 +28,35 @@ describe('投稿の API で送る項目', () => {
     vi.mocked(api.post).mockClear()
     await createPost({ content: '本文', bookId: 7 })
     expect(sent(api.post)).toBe('{"type":"normal","content":"本文","bookId":7}')
+  })
+
+  it('画像は、ファイルを multipart の file で送り、キーと URL をもらう', async () => {
+    const uploaded = { key: 'tmp/1/a.webp', url: 'https://s3.example/a.webp' }
+    vi.mocked(api.post).mockResolvedValue({ data: uploaded })
+    const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' })
+
+    await expect(uploadImage(file)).resolves.toEqual(uploaded)
+
+    const [url, body] = vi.mocked(api.post).mock.calls[0] ?? []
+    expect(url).toBe('/media/images')
+    expect((body as FormData).get('file')).toBe(file)
+  })
+
+  it('画像がなければ media を送らない。作るときは付ける順のキーを送る', async () => {
+    await createPost({ content: '本文', media: undefined })
+    expect(sent(api.post)).toBe('{"type":"normal","content":"本文"}')
+
+    vi.mocked(api.post).mockClear()
+    await createPost({ content: '本文', media: ['tmp/1/a.webp', 'tmp/1/b.webp'] })
+    expect(sent(api.post)).toBe(
+      '{"type":"normal","content":"本文","media":["tmp/1/a.webp","tmp/1/b.webp"]}',
+    )
+  })
+
+  it('直す：media は空の並びでも送る（全部外す）', async () => {
+    await updatePost(1, { content: '本文', media: [] })
+
+    expect(sent(api.patch)).toBe('{"content":"本文","media":[]}')
   })
 
   it('本の投稿は、続きのときだけ目印を付けて読む', async () => {

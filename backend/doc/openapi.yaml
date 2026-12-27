@@ -916,6 +916,9 @@ paths:
                           - publishedYear
                           - isbn13
                           - source
+                        media:
+                          type: array
+                          items: {}
                         createdAt:
                           type: string
                         editedAt:
@@ -938,6 +941,7 @@ paths:
                       - content
                       - author
                       - book
+                      - media
                       - createdAt
                       - editedAt
                       - mine
@@ -1876,6 +1880,82 @@ paths:
                   format: binary
               required:
               - file
+  "/api/media/images":
+    post:
+      summary: images
+      tags:
+      - Api::Media
+      responses:
+        '201':
+          description: 自分の一時置き場に、横 1600px の WebP で置き、キーと期限付き URL を 201 で返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: string
+                  url:
+                    type: string
+                required:
+                - key
+                - url
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 名前だけ .jpg の文字のファイルは 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
   "/api/posts":
     post:
       summary: create
@@ -1893,6 +1973,10 @@ paths:
                   type: string
                 bookId:
                   type: integer
+                media:
+                  type: array
+                  items:
+                    type: string
               required:
               - type
               - content
@@ -1953,6 +2037,21 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        key:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - type
+                      - key
+                      - url
                   createdAt:
                     type: string
                   editedAt:
@@ -1973,6 +2072,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -2192,6 +2292,9 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items: {}
                   createdAt:
                     type: string
                   editedAt:
@@ -2214,6 +2317,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -2279,6 +2383,10 @@ paths:
                   type: string
                 groupId:
                   type: integer
+                media:
+                  type: array
+                  items:
+                    type: string
                 bookId:
                   type: 'null'
       responses:
@@ -2338,6 +2446,21 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        key:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - type
+                      - key
+                      - url
                   createdAt:
                     type: string
                   editedAt:
@@ -2360,6 +2483,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -3100,6 +3224,9 @@ paths:
                               - publishedYear
                               - isbn13
                               - source
+                            media:
+                              type: array
+                              items: {}
                             createdAt:
                               type: string
                             editedAt:
@@ -3122,6 +3249,7 @@ paths:
                           - content
                           - author
                           - book
+                          - media
                           - createdAt
                           - editedAt
                           - mine

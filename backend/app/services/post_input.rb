@@ -12,11 +12,4 @@ module PostInput
   def self.content(value)
     value if value.is_a?(String)
   end
-
-  # 画像・動画はまだ付けられない。黙って捨てずに断る（validate のあとに呼ぶ。validate は errors を消すため）
-  def self.check_media(post, value)
-    return if value.nil? || value == []
-
-    post.errors.add(:media, "画像・動画が見つかりません。選び直してください")
-  end
 end

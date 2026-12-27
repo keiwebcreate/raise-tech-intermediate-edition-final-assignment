@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 
 import {
+  attachImages,
   composeDialog,
   deletePost,
+  imageViewer,
   newText,
   openCompose,
   openMenu,
@@ -100,4 +102,61 @@ test('ほかの人が投稿すると「新しい投稿」が出て、押すと�
 
   await expect(postCard(page, text)).toBeVisible()
   await expect(button).toHaveCount(0)
+})
+
+test('画像を2枚付けて投稿し、大きく表示して移り、編集で1枚外す', async ({ page }) => {
+  await signUp(page)
+  await openCompose(page)
+  const dialog = composeDialog(page)
+  const text = newText()
+  await dialog.getByRole('textbox', { name: '本文' }).fill(text)
+  await attachImages(page, 2)
+  await dialog.getByRole('button', { name: '投稿する' }).click()
+
+  const images = postCard(page, text).locator('[data-test="media"] img')
+  await expect(images).toHaveCount(2)
+  // S3 の置き場から、実際に読めている
+  await expect
+    .poll(() =>
+      images.evaluateAll((list) => list.map((img) => (img as HTMLImageElement).naturalWidth)),
+    )
+    .toEqual([300, 280])
+
+  const first = postCard(page, text).getByRole('button', { name: '画像1' })
+  await first.click()
+  const viewer = imageViewer(page)
+  await expect(viewer.getByRole('img', { name: '画像1' })).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect(viewer.getByRole('img', { name: '画像2' })).toBeVisible()
+  await viewer.getByRole('button', { name: '前の画像' }).click()
+  await expect(viewer.getByRole('img', { name: '画像1' })).toBeVisible()
+  // 端に着いて「前の画像」が消えても、キーボードの位置は残る
+  await expect(viewer.getByRole('button', { name: '次の画像' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await expect(first).toBeFocused()
+
+  await openMenu(page, text, '編集')
+  await expect(dialog.locator('[data-test="attached-image"]')).toHaveCount(2)
+  await dialog.getByRole('button', { name: '画像2を外す' }).click()
+  await dialog.getByRole('button', { name: '保存する' }).click()
+
+  await expect(page.getByText('投稿を更新しました')).toBeVisible()
+  await expect(images).toHaveCount(1)
+  await expect(postCard(page, text)).toContainText('編集済み')
+})
+
+test('中身が画像でないファイルは、付けずに理由を出す', async ({ page }) => {
+  await signUp(page)
+  await openCompose(page)
+  const dialog = composeDialog(page)
+
+  await dialog.getByLabel('画像を選ぶ').setInputFiles({
+    name: 'photo.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from('これは画像ではありません'),
+  })
+
+  await expect(dialog.getByRole('alert')).toHaveText('JPEG・PNG・WebP・GIF の画像を選んでください')
+  await expect(dialog.locator('[data-test="attached-image"]')).toHaveCount(0)
 })

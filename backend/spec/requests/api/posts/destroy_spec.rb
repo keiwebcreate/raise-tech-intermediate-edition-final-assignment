@@ -16,6 +16,13 @@ RSpec.describe "投稿の API：消す", type: :request do
       expect(Post.exists?(mine.id)).to be(false)
     end
 
+    it "画像のファイルを消す仕事を予約する", openapi: false do
+      medium = create(:post_medium, post: create(:post, user: user))
+
+      expect { delete "/api/posts/#{medium.post_id}" }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with([ medium.s3_key ])
+    end
+
     it "他人の投稿は 404 で、消えない" do
       other = create(:post)
 

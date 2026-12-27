@@ -25,8 +25,20 @@ RSpec.describe "投稿の API：作る", type: :request do
                     "publisher" => book.publisher, "publishedYear" => book.published_year,
                     "isbn13" => book.isbn13, "source" => book.source },
         "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true,
+        "media" => [],
         "likeCount" => 0, "liked" => false, "commentCount" => 0
       )
+    end
+
+    it "画像を付けて投稿すると、送った順の media を返す" do
+      submit(media: [ tmp_image_key(user, "a"), tmp_image_key(user, "b") ])
+
+      expect(response).to have_http_status(:created)
+      keys = PostMedium.order(:position).pluck(:s3_key)
+      media = response.parsed_body["media"]
+      expect(media.map(&:keys)).to all(contain_exactly("type", "key", "url"))
+      expect(media.map { |item| item.values_at("type", "key") }).to eq(keys.map { |key| [ "image", key ] })
+      expect(media.first["url"]).to include(keys.first, "X-Amz-Expires=3600")
     end
 
     it "本なしでも投稿できる" do
