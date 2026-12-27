@@ -63,6 +63,11 @@ class Event < ApplicationRecord
     ends_at <= now
   end
 
+  # 中止しておらず、まだ終わっていない（上の scope の active と同じ決まり）
+  def active?(now)
+    canceled_at.nil? && !ended?(now)
+  end
+
   private
 
   def check_title

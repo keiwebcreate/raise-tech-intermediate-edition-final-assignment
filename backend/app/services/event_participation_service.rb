@@ -36,8 +36,21 @@ class EventParticipationService
   # ★いちばん外側が READ COMMITTED のトランザクションの中から呼ぶ
   def self.withdraw_all(user:, events:)
     ids = events.applied_by(user, now: Time.current).pluck(:id)
-    # 通知 #8 は、ここに足す
-    withdraw(ids, EventParticipation.where(user_id: user.id))
+    return if ids.empty?
+
+    locked = lock_events(ids)
+    # 自分の申し込みも、ロックを取ったあとに、まとめてロックして読む
+    mine = EventParticipation.where(event_id: ids, user_id: user.id).lock.index_by(&:event_id)
+
+    locked.each do |event|
+      # ロックを待っている間に、中止・終了・取り消しになっていたら、何もしない
+      next unless event.active?(Time.current)
+
+      participation = mine[event.id] or next
+      participation.destroy!
+      # 通知 #8 は、ここに足す
+      promote!(event) if participation.status == "participating"
+    end
   end
 
   # 承認制に変えるときに、member の行がない人（承認待ち・抜けた人も）の申し込みを取り消す（group.md 4.8）。
@@ -48,8 +61,19 @@ class EventParticipationService
     members = GroupMembership.where(group_id: group.id, status: "member").select(:user_id)
     applications = EventParticipation.where.not(user_id: members)
     ids = Event.in_group(group).active(Time.current).where(id: applications.select(:event_id)).pluck(:id)
+    return if ids.empty?
+
+    # ロックを待っている間に、中止・終了になったイベントは、何もしない
+    targets = lock_events(ids).select { |event| event.active?(Time.current) }
+    rows = applications.where(event_id: targets.map(&:id)).lock.to_a
+    return if rows.empty?
+
+    # ★1つのイベントの「参加」と「キャンセル待ち」を両方とも消してから繰り上げる
+    # （先に繰り上げると、取り消すはずのキャンセル待ちの人が参加者になってしまう）。消すのは全部まとめて1回
+    EventParticipation.where(id: rows.map(&:id)).delete_all
+    seated_ids = rows.select { |row| row.status == "participating" }.to_set(&:event_id)
     # 通知 #13 は、ここに足す
-    withdraw(ids, applications)
+    targets.each { |event| promote!(event) if seated_ids.include?(event.id) }
   end
 
   # 中止（event.md 4.7）。開催者だけ。もう中止なら何もしない。
@@ -82,23 +106,9 @@ class EventParticipationService
     end
   end
 
-  # 取り消しの共通の部分。ids は対象のイベント、applications は取り消す申し込みの範囲。
-  # 1つのイベントの「参加」と「キャンセル待ち」を両方とも消してから繰り上げる
-  # （先に繰り上げると、取り消すはずのキャンセル待ちの人が参加者になってしまう）
-  def self.withdraw(ids, applications)
-    return if ids.empty?
-
-    # イベントは id の小さい順にまとめてロックする（別の退会と待ち合わないように。database-design.md 6.1）
-    locked = Event.where(id: ids).order(:id).lock.to_a
-    # ロックを待っている間に、中止・終了になったイベントは、何もしない
-    targets = locked.reject { |event| event.canceled_at || event.ended?(Time.current) }
-    # 申し込みは、ロックを取ったあとに、まとめてロックして読む
-    rows = applications.where(event_id: targets.map(&:id)).lock.to_a
-    return if rows.empty?
-
-    EventParticipation.where(id: rows.map(&:id)).delete_all
-    seated_ids = rows.select { |row| row.status == "participating" }.to_set(&:event_id)
-    targets.each { |event| promote!(event) if seated_ids.include?(event.id) }
+  # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）
+  def self.lock_events(ids)
+    Event.where(id: ids).order(:id).lock.to_a
   end
 
   # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
@@ -127,5 +137,5 @@ class EventParticipationService
       raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
     end
   end
-  private_class_method :withdraw, :with_locked_event, :check_group!
+  private_class_method :lock_events, :with_locked_event, :check_group!
 end
