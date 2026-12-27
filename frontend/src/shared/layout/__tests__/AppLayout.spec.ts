@@ -7,6 +7,7 @@ import { VApp } from 'vuetify/components'
 
 import * as authApi from '@/features/auth/authApi'
 import { useAuthStore } from '@/features/auth/authStore'
+import { useComposerStore } from '@/features/posts/composerStore'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { ApiError } from '@/shared/api/errors'
@@ -195,6 +196,36 @@ describe('AppLayout', () => {
     await router.push('/other')
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('本')
+  })
+
+  describe('「投稿する」（M-01 を開く）', () => {
+    it.each([
+      ['パソコン', 1280, '投稿する'],
+      ['タブレット', 900, ''],
+    ])('%sの幅：左のメニューのボタンで開く', async (_name, width, text) => {
+      const { wrapper, pinia } = await mountAt(width)
+      const button = wrapper.get('[data-test="side-menu"] [data-test="compose"]')
+      expect(button.text()).toBe(text)
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
+      if (!text) expect(button.attributes('aria-label')).toBe('投稿する')
+
+      await button.trigger('click')
+      await flushPromises()
+
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'create' })
+      expect(document.body.querySelector('textarea[name="content"]')).not.toBeNull()
+    })
+
+    it('スマホの幅：右下の丸いボタンで開く', async () => {
+      const { wrapper, pinia } = await mountAt(375)
+      const fab = wrapper.get('[data-test="compose-fab"]')
+      expect(fab.attributes('aria-label')).toBe('投稿する')
+
+      await fab.trigger('click')
+      await flushPromises()
+
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'create' })
+    })
   })
 
   it('画面の下の文言を出す', async () => {

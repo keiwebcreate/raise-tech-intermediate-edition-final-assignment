@@ -36,6 +36,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: '本', back: true },
   },
   {
+    path: '/posts/:id(\\d+)',
+    name: 'post',
+    component: () => import('@/features/posts/PostPage.vue'),
+    meta: { title: '投稿', back: true },
+  },
+  {
     // 見出しは、読んだ名前を画面が入れる（shared/layout/pageTitleStore.ts）
     path: '/users/:username',
     name: 'profile',
