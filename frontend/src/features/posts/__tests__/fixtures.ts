@@ -1,4 +1,4 @@
-import type { Post } from '@/features/posts/postsApi'
+import type { Post, PostDetail } from '@/features/posts/postsApi'
 
 export function post(values: Partial<Post> = {}): Post {
   return {
@@ -11,6 +11,24 @@ export function post(values: Partial<Post> = {}): Post {
     editedAt: null,
     mine: true,
     canDelete: true,
+    ...values,
+  }
+}
+
+// 投稿の詳細の形。自分（taro）の投稿
+export function postDetail(values: Partial<PostDetail> = {}): PostDetail {
+  return {
+    ...post(),
+    author: {
+      id: 1,
+      username: 'taro',
+      displayName: 'たろう',
+      iconUrl: null,
+      isMe: true,
+      following: false,
+      followedBy: false,
+      bio: null,
+    },
     ...values,
   }
 }

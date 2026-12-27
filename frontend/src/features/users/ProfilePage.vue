@@ -12,6 +12,8 @@ import {
   type ShelfFilter,
   type ShelfStatus,
 } from '@/features/bookshelf/bookshelfApi'
+import FollowButton from '@/features/follows/FollowButton.vue'
+import { useFollowStore } from '@/features/follows/followStore'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
 import { toApiError } from '@/shared/api/errors'
 import { formatMonth } from '@/shared/date'
@@ -25,6 +27,7 @@ import { fetchProfile, type UserProfile } from './usersApi'
 const route = useRoute()
 const router = useRouter()
 const pageTitle = usePageTitleStore()
+const follows = useFollowStore()
 
 const FILTERS: { value: ShelfFilter; label: string }[] = [
   { value: 'all', label: 'すべて' },
@@ -65,9 +68,11 @@ async function loadProfile() {
   generation += 1
   const current = generation
   const { path } = route
+  const mark = follows.mark()
   try {
     const loaded = await fetchProfile(shownName)
     if (current !== generation) return
+    follows.learn([loaded], mark)
     profile.value = loaded
     state.value = 'ready'
     pageTitle.set(path, loaded.displayName)
@@ -135,20 +140,39 @@ function onRemoved(bookId: number) {
 
     <template v-else-if="profile">
       <section class="profile">
-        <v-avatar size="80">
-          <v-img v-if="profile.iconUrl" :src="profile.iconUrl" alt="" />
-          <v-icon v-else :icon="mdiAccountCircle" size="80" />
-        </v-avatar>
+        <div class="icon-row">
+          <v-avatar size="80">
+            <v-img v-if="profile.iconUrl" :src="profile.iconUrl" alt="" />
+            <v-icon v-else :icon="mdiAccountCircle" size="80" />
+          </v-avatar>
+          <FollowButton :user="profile" />
+        </div>
         <h2>{{ profile.displayName }}</h2>
-        <p class="text-medium-emphasis">@{{ profile.username }}</p>
+        <p class="text-medium-emphasis">
+          @{{ profile.username }}
+          <small v-if="profile.followedBy" class="followed">フォローされています</small>
+        </p>
         <p v-if="profile.bio" class="bio">{{ profile.bio }}</p>
         <p class="text-medium-emphasis joined">
           <v-icon :icon="mdiCalendarBlankOutline" size="small" />
           {{ formatMonth(profile.joinedAt) }}から利用しています
         </p>
-        <button type="button" class="read-count" data-test="read-count" @click="setFilter('read')">
-          読了 <b>{{ profile.readCount }}</b>冊
-        </button>
+        <div class="counts">
+          <RouterLink :to="`/users/${profile.username}/following`">
+            <b>{{ profile.followingCount }}</b> フォロー
+          </RouterLink>
+          <RouterLink :to="`/users/${profile.username}/followers`">
+            <b>{{ follows.followerCount(profile) }}</b> フォロワー
+          </RouterLink>
+          <button
+            type="button"
+            class="read-count"
+            data-test="read-count"
+            @click="setFilter('read')"
+          >
+            読了 <b>{{ profile.readCount }}</b>冊
+          </button>
+        </div>
       </section>
 
       <section aria-labelledby="shelf-heading">
@@ -249,8 +273,31 @@ function onRemoved(bookId: number) {
 .profile .joined {
   font-size: 0.875rem;
 }
-.read-count {
+.icon-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.followed {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
   margin-top: 4px;
+}
+.counts a {
+  padding: 4px 0;
+  color: inherit;
+}
+.read-count {
   padding: 4px 0;
   border: 0;
   background: transparent;

@@ -1,15 +1,22 @@
 import { api } from '@/shared/api/client'
 
-// プロフィールの基本（docs/features/book.md 8.3、形は detailed-design.md 3.1）。
-// フォローの項目は、プロフィール・フォローの機能を作るときに足す
-export type UserProfile = {
+// フォローのボタンを出す所で使う人の形（detailed-design.md 3.1 の UserListItem）
+export type UserListItem = {
   id: number
   username: string
   displayName: string
   iconUrl: string | null
   isMe: boolean
+  following: boolean // 自分がこの人をフォローしているか
+  followedBy: boolean // この人が自分をフォローしているか
   bio: string | null
+}
+
+// プロフィール（profile.md 7.1、形は detailed-design.md 3.1）。draftCount は記事の機能で足す
+export type UserProfile = UserListItem & {
   joinedAt: string
+  followingCount: number
+  followerCount: number
   readCount: number
 }
 

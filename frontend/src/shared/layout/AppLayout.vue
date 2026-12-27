@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { mdiAccountCircle, mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import ReadSuggestionDialog from '@/features/bookshelf/ReadSuggestionDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
+import { fetchProfile, type UserProfile } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { menuItems } from './menuItems'
@@ -41,6 +42,30 @@ const showBack = computed(
 
 const drawer = ref(false) // M-08（スマホの引き出し）
 const loggingOut = ref(false)
+
+// 引き出しのフォロー数（screen-design.md 4章）。開くたびに読み、読めるまでと失敗のときは出さない
+const counts = shallowRef<UserProfile | null>(null)
+let countRequest = 0
+
+function clearCounts() {
+  countRequest += 1
+  counts.value = null
+}
+
+watch(drawer, async (open) => {
+  if (!open) return
+  clearCounts()
+  const current = countRequest
+  try {
+    const me = await fetchProfile('me')
+    if (current === countRequest) counts.value = me
+  } catch {
+    // 数を出さないだけ
+  }
+})
+
+// 前の利用者の数は残さない
+watch(() => auth.user?.id, clearCounts)
 
 // 画面を移ったら、引き出しは閉じる
 watch(
@@ -176,6 +201,14 @@ async function logout() {
         <v-icon :icon="mdiAccountCircle" size="48" />
         <p class="display-name">{{ auth.user?.displayName }}</p>
         <p class="text-medium-emphasis">@{{ auth.user?.username }}</p>
+        <p v-if="counts" class="counts">
+          <RouterLink :to="`/users/${counts.username}/following`" @click="drawer = false">
+            <b>{{ counts.followingCount }}</b> フォロー
+          </RouterLink>
+          <RouterLink :to="`/users/${counts.username}/followers`" @click="drawer = false">
+            <b>{{ counts.followerCount }}</b> フォロワー
+          </RouterLink>
+        </p>
       </div>
       <nav aria-label="アカウントのメニュー" class="drawer-items">
         <!-- 今いる画面を押したときは URL が変わらないので、ここでも閉じる -->
@@ -354,5 +387,14 @@ async function logout() {
 }
 .display-name {
   font-weight: 700;
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.counts a {
+  padding: 4px 0;
+  color: inherit;
 }
 </style>
