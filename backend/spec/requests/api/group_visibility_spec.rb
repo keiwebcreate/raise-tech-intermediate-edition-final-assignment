@@ -67,7 +67,7 @@ RSpec.describe "承認制グループの中身が漏れない", type: :request, 
             if allowed
               expect(response).to have_http_status(:ok)
               expect(response.parsed_body).to include("id" => target.id, "content" => target.content,
-                "group" => group_option(group), "canDelete" => (role == "author"))
+                "group" => group_option(group), "canDelete" => %w[author owner].include?(role))
             else
               assert_hidden("POST_NOT_FOUND")
             end

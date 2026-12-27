@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# 投稿を消す（post.md 4.5・7.2）。本人だけ（グループの管理者の削除は、グループを作るときに足す）
+# 投稿を消す（post.md 4.5・7.2）。本人と、グループの中の投稿ならそのグループの管理者
 RSpec.describe PostDeletionService do
   let(:user) { create(:user) }
 
@@ -83,5 +83,99 @@ RSpec.describe PostDeletionService do
     delete_post(event.post_id)
 
     expect([ Event.count, EventParticipation.count ]).to eq([ 0, 0 ])
+  end
+end
+
+# グループの管理者が、ほかの人の投稿を消す（GR-08。要件 6.1 #12・post.md 4.5）
+RSpec.describe PostDeletionService, "グループの管理者" do
+  include GroupPostsHelpers
+  let(:owner) { create(:user) }
+  let(:author) { create(:user) }
+
+  def delete_as(user, post_id)
+    PostDeletionService.call(user: user, post_id: post_id)
+  end
+
+  def group_for(policy)
+    create(:group, join_policy: policy, owner: owner).tap do |group|
+      create(:group_membership, group: group, user: author)
+    end
+  end
+
+  %w[open approval].each do |policy|
+    it "#{policy}：ほかの人のふつうの投稿を消せる。コメントと画像も消え、画像を消す仕事を予約する" do
+      post = create(:post, group: group_for(policy), user: author)
+      key = create(:post_medium, post: post).s3_key
+      create(:comment, parent_comment: create(:comment, post: post))
+
+      expect { delete_as(owner, post.id) }.to have_enqueued_job(S3ObjectsDeleteJob).with([ key ])
+
+      expect([ Post.exists?(post.id), Comment.count, PostMedium.count ]).to eq([ false, 0, 0 ])
+    end
+  end
+
+  it "ほかの人のイベントの投稿を消すと、イベントと申し込みも消える" do
+    event = group_event(group: group_for("approval"), user: author)
+    create(:event_participation, event: event)
+
+    delete_as(owner, event.post_id)
+
+    expect([ Post.exists?(event.post_id), Event.count, EventParticipation.count ]).to eq([ false, 0, 0 ])
+  end
+
+  it "抜けた人の投稿も消せる" do
+    group = group_for("approval")
+    post = create(:post, group: group, user: author)
+    GroupMembership.where(group_id: group.id, user_id: author.id).delete_all
+
+    delete_as(owner, post.id)
+
+    expect(Post.exists?(post.id)).to be(false)
+  end
+
+  %w[member other_owner stranger].each do |role|
+    it "#{role} は、ほかの人のグループの投稿を消せない（POST_NOT_FOUND）" do
+      group = group_for("open")
+      post = create(:post, group: group, user: author)
+      actor = role == "other_owner" ? create(:group).owner : create(:user)
+      create(:group_membership, group: group, user: actor) if %w[member other_owner].include?(role)
+
+      expect { expect(post_error { delete_as(actor, post.id) }).to eq("POST_NOT_FOUND") }
+        .not_to have_enqueued_job(S3ObjectsDeleteJob)
+
+      expect(Post.exists?(post.id)).to be(true)
+    end
+  end
+
+  it "管理者でも、グループの外の投稿は消せない" do
+    group_for("open")
+    post = create(:post, user: author)
+
+    expect(post_error { delete_as(owner, post.id) }).to eq("POST_NOT_FOUND")
+    expect(Post.exists?(post.id)).to be(true)
+  end
+
+  it "消すのは指した投稿だけで、同じグループのほかの投稿は残る" do
+    group = group_for("open")
+    target = create(:post, group: group, user: author)
+    other = create(:post, group: group, user: author)
+
+    delete_as(owner, target.id)
+
+    expect(Post.exists?(other.id)).to be(true)
+  end
+
+  # ロックの前に普通の読み取りが走ると、ロックを待つ間に足された画像を見落とす
+  { "本人" => :author, "管理者" => :owner }.each do |label, who|
+    it "#{label}が消すとき、最初の読み取りは、id だけで投稿の行を排他ロックする" do
+      post = create(:post, group: group_for("open"), user: author)
+      actor = public_send(who)
+
+      queries = recorded_sql { delete_as(actor, post.id) }
+
+      first = queries.grep(/\ASELECT/).first
+      expect(first).to match(/FROM `posts`.*FOR UPDATE/)
+      expect(first).not_to match(/`groups`|user_id|EXISTS/)
+    end
   end
 end

@@ -145,6 +145,17 @@ RSpec.describe "グループの API：メンバー", type: :request do
         expect(response).to have_http_status(:ok)
       end
 
+      it "承認のあと、返事を作る前にグループが消えても 500 にならない", openapi: false do
+        allow(GroupMembershipService).to receive(:approve).and_wrap_original do |original, **args|
+          original.call(**args).tap { Group.where(id: approval.id).delete_all }
+        end
+
+        approve
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["isOwner"]).to be(false)
+      end
+
       it "取り下げられた申請と、いない人は 404" do
         GroupMembershipService.leave(group_id: approval.id, user: applicant)
 
