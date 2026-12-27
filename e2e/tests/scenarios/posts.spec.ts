@@ -130,6 +130,8 @@ test('画像を2枚付けて投稿し、大きく表示して移り、編集で1
   await expect(viewer.getByRole('img', { name: '画像2' })).toBeVisible()
   await viewer.getByRole('button', { name: '前の画像' }).click()
   await expect(viewer.getByRole('img', { name: '画像1' })).toBeVisible()
+  // 端に着いて「前の画像」が消えても、キーボードの位置は残る
+  await expect(viewer.getByRole('button', { name: '次の画像' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(viewer).toHaveCount(0)
   await expect(first).toBeFocused()

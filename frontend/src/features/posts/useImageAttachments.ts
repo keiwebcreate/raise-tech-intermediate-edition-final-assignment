@@ -60,6 +60,10 @@ export function useImageAttachments(initial: Media[] = []) {
     uploading.value = false
   }
 
+  function clearError() {
+    error.value = ''
+  }
+
   function remove(index: number) {
     images.value = images.value.filter((_, i) => i !== index)
     error.value = ''
@@ -71,5 +75,5 @@ export function useImageAttachments(initial: Media[] = []) {
     error.value = ''
   }
 
-  return { images, keys, changed, uploading, error, add, remove, reset }
+  return { images, keys, changed, uploading, error, add, remove, reset, clearError }
 }

@@ -12,6 +12,7 @@ import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
 import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
 import { createPost, updatePost, type Post } from './postsApi'
+import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
@@ -38,6 +39,7 @@ const trimmed = computed(() => trimContent(content.value))
 const remaining = computed(() => POST_MAX_LENGTH - countCharacters(trimmed.value))
 const attachments = useImageAttachments(props.post?.media)
 const { images, uploading } = attachments
+const { isBroken, markBroken } = useBrokenImages()
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 // 画面で分かった誤りか、サーバーが media を断った理由
 const mediaError = computed(() => attachments.error.value || errors.value.media)
@@ -66,6 +68,7 @@ const picking = ref(false)
 
 function onSubmit() {
   if (!canSubmit.value) return
+  attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
   return submit({}, async () => {
     if (props.post) {
       const saved = await updatePost(props.post.id, {
@@ -128,7 +131,8 @@ defineExpose({
         class="image"
         data-test="attached-image"
       >
-        <img :src="image.url" :alt="`画像${index + 1}`" />
+        <span v-if="isBroken(image.url)" class="broken">画像を表示できません</span>
+        <img v-else :src="image.url" :alt="`画像${index + 1}`" @error="markBroken(image.url)" />
         <v-btn
           :icon="mdiClose"
           size="x-small"
@@ -256,13 +260,25 @@ defineExpose({
 .image {
   position: relative;
 }
-.image img {
+.image img,
+.image .broken {
   display: block;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 8px;
+}
+/* 外すボタンと重ならないように、文言は下に寄せる */
+.image .broken {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 2px;
+  overflow: hidden;
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  text-align: center;
 }
 /* 小さい見本の画像が隠れないように、外すボタンは小さくする（押せる大きさの 24px は保つ） */
 .remove-image {
@@ -311,6 +327,10 @@ defineExpose({
   }
   .attach :deep(.v-btn__content) {
     display: none;
+  }
+  /* 見本が60px ほどになる。2行に収めて、外すボタンと重ねない */
+  .image .broken {
+    font-size: 0.625rem;
   }
 }
 .remaining {

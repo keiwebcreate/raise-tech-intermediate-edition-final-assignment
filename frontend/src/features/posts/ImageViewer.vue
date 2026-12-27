@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiChevronLeft, mdiChevronRight, mdiClose } from '@mdi/js'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
 import type { Media } from './postsApi'
 
@@ -24,6 +24,21 @@ function move(step: -1 | 1) {
   if (step === -1 ? hasPrevious.value : hasNext.value) emit('move', props.index + step)
 }
 
+// 端に着くと、押した矢印は消える。キーボードの操作の位置がなくならないように、もう片方の矢印へ移す
+const viewer = useTemplateRef<HTMLElement>('viewer')
+const arrow = (name: 'previous' | 'next') =>
+  viewer.value?.querySelector<HTMLElement>(`[data-test="${name}-image"]`)
+watch(
+  () => props.index,
+  async () => {
+    // ここはまだ描き直す前なので、消える矢印が残っている
+    const leaving = !hasNext.value ? 'next' : !hasPrevious.value ? 'previous' : null
+    if (!leaving || !arrow(leaving) || document.activeElement !== arrow(leaving)) return
+    await nextTick()
+    arrow(leaving === 'next' ? 'previous' : 'next')?.focus()
+  },
+)
+
 // ダイアログの中のどこにフォーカスがあっても効くように、開いている間は window で聞く
 function onKey(event: KeyboardEvent) {
   if (event.key === 'ArrowLeft') move(-1)
@@ -46,7 +61,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     aria-label="画像の大きな表示"
     @update:model-value="(value) => !value && emit('close')"
   >
-    <div v-if="current && index !== null" class="viewer">
+    <div v-if="current && index !== null" ref="viewer" class="viewer">
       <img
         v-if="!broken"
         :src="current.url"

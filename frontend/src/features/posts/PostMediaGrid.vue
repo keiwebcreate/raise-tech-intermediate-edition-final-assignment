@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { nextTick, ref, shallowRef } from 'vue'
+import { nextTick, ref } from 'vue'
 
 import ImageViewer from './ImageViewer.vue'
 import type { Media } from './postsApi'
+import { useBrokenImages } from './useBrokenImages'
 
 // 投稿に付いた画像の並び（post.md 4.2）。押すと大きく表示する。
 // ボタンにしてあるので、カードの詳細への移動とはぶつからない
 defineProps<{ media: Media[] }>()
 
 const shown = ref<number | null>(null) // 大きく表示している画像の番号
-// 読めなかった URL（期限の1時間が切れたなど）。読み直して URL が変われば、また試す
-const broken = shallowRef(new Set<string>())
+const { isBroken, markBroken } = useBrokenImages()
 
 // 開くボタンを Vuetify に渡していないので、閉じたあとのフォーカスは自分で戻す
 let returnTo: HTMLElement | null = null
@@ -25,10 +25,6 @@ async function close() {
   await nextTick()
   returnTo?.focus({ preventScroll: true })
 }
-
-function markBroken(url: string) {
-  broken.value = new Set(broken.value).add(url)
-}
 </script>
 
 <template>
@@ -41,7 +37,7 @@ function markBroken(url: string) {
       data-test="media"
       @click="show(index, $event)"
     >
-      <span v-if="broken.has(item.url)" class="broken">画像を表示できません</span>
+      <span v-if="isBroken(item.url)" class="broken">画像を表示できません</span>
       <img v-else :src="item.url" :alt="`画像${index + 1}`" @error="markBroken(item.url)" />
     </button>
   </div>

@@ -536,6 +536,35 @@ describe('PostForm（投稿の入力欄）', () => {
       expect(mediaError().exists()).toBe(false)
     })
 
+    it('投稿を押したら、前の文言は消して、サーバーが断った理由を出す', async () => {
+      uploadByName()
+      const message = '画像・動画が見つかりません。選び直してください'
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', '入力内容を確認してください', { media: message }),
+      )
+      const { textarea, submit, pickFiles, mediaError } = await setup()
+      await textarea.setValue('本文')
+      await pickFiles(photo('note.txt', 'text/plain'), photo('good'))
+
+      await submit()
+
+      expect(mediaError().text()).toBe(message)
+    })
+
+    it('見本が読めないときは、文言にする。外すことはできる', async () => {
+      const { wrapper, thumbnails, removeImage } = await setup({
+        post: post({ media: [saved('a'), saved('b')] }),
+      })
+
+      await thumbnails()[0]?.trigger('error')
+
+      const items = () => wrapper.findAll('[data-test="attached-image"]')
+      expect(items()[0]?.text()).toBe('画像を表示できません')
+      expect(thumbnails()).toHaveLength(1)
+      await removeImage(0)
+      expect(items()).toHaveLength(1)
+    })
+
     it.each<[string, number[], string[] | undefined]>([
       ['触らなければ送らない', [], undefined],
       ['1枚外したら、残りを送る', [0], [saved('b').key]],

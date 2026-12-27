@@ -59,6 +59,23 @@ describe('投稿の画像の並びと大きな表示', () => {
     expect(body().find('[data-test="previous-image"]').exists()).toBe(false)
   })
 
+  it.each([
+    ['次の画像', 'next-image', 0, 'previous-image'],
+    ['前の画像', 'previous-image', 1, 'next-image'],
+  ])(
+    '「%s」で端に着いてボタンが消えるときは、もう片方の矢印にフォーカスを移す',
+    async (_name, pressed, start, other) => {
+      const { wrapper } = await mountPart(PostMediaGrid, { media: images(2) })
+      await wrapper.findAll('[data-test="media"]')[start]?.trigger('click')
+      await flushPromises()
+      body().get<HTMLElement>(`[data-test="${pressed}"]`).element.focus()
+
+      await click(`[data-test="${pressed}"]`)
+
+      expect(document.activeElement).toBe(body().get(`[data-test="${other}"]`).element)
+    },
+  )
+
   it('× で閉じると、押した画像にフォーカスを戻し、キーは効かなくなる', async () => {
     const { wrapper } = await mountPart(PostMediaGrid, { media: images(2) })
     const cell = wrapper.findAll('[data-test="media"]')[1]
