@@ -69,6 +69,7 @@ const deleteMessage = computed(() =>
 )
 
 let opening = false // 詳細を読んでいる間は、もう一度読まない
+let editingEvent = false // このカードから、イベントの編集を開いている
 let unmounted = false
 onBeforeUnmount(() => {
   unmounted = true
@@ -96,7 +97,10 @@ async function edit() {
 function openFound(found: PostDetail) {
   // 自分の投稿でなければ、別の人に切り替わっているかもしれないので、何も知らせない
   if (!found.mine || !found.event) return snackbar.show('読み込みに失敗しました')
-  if (canEdit(found.event)) return composer.openEdit(found)
+  if (canEdit(found.event)) {
+    editingEvent = true
+    return composer.openEdit(found)
+  }
   // もう直せない。カードを新しくして、理由を出す
   emitPostEvent({ type: 'updated', post: { ...found, event: toSummary(found.event) } })
   snackbar.show(
@@ -118,15 +122,28 @@ const root = useTemplateRef<HTMLElement>('root')
 // ダイアログは body の下に出るので、中にフォーカスがあるかはクラスで見分ける
 const callOffClass = `call-off-confirm-${useId()}`
 
-// 確認が閉じたら「…」へ戻す（開くボタンを Vuetify に渡していないので、自分で戻す）。
-// ほかの所へ移っていたら、動かさない
-watch(confirmingCallOff, async (open) => {
-  if (open) return
+// ダイアログが閉じたら「…」へ戻す（開くボタンを Vuetify に渡していないので、自分で戻す）。
+// フォーカスが行き先を失ったか、閉じるダイアログに残っているときだけ。ほかの所へ移っていたら、動かさない
+async function restoreFocus(dialogSelector: string) {
   await nextTick()
   const active = document.activeElement
-  if (active !== document.body && !active?.closest(`.${callOffClass}`)) return
+  if (active !== document.body && !active?.closest(dialogSelector)) return
   root.value?.querySelector<HTMLElement>('.more')?.focus({ preventScroll: true })
+}
+
+watch(confirmingCallOff, (open) => {
+  if (!open) void restoreFocus(`.${callOffClass}`)
 })
+
+// このカードの「編集」から開いた M-01 が閉じたとき
+watch(
+  () => composer.target,
+  (target) => {
+    if (target !== null || !editingEvent) return
+    editingEvent = false
+    void restoreFocus('.v-overlay')
+  },
+)
 
 async function callOff() {
   if (callingOff.value) return

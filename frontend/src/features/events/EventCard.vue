@@ -177,7 +177,9 @@ watch(listOpen, async (open) => {
   gap: 4px 12px;
   min-height: 24px; /* 押せる高さ */
   padding: 0;
+  border: 0;
   border-radius: 4px;
+  background: none;
   color: inherit;
   font: inherit;
   text-align: left;
