@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { mdiCommentOutline, mdiDeleteOutline, mdiDotsHorizontal, mdiPencilOutline } from '@mdi/js'
-import { computed, ref } from 'vue'
+import {
+  mdiCalendarRemoveOutline,
+  mdiCommentOutline,
+  mdiDeleteOutline,
+  mdiDotsHorizontal,
+  mdiPencilOutline,
+} from '@mdi/js'
+import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { useAuthStore } from '@/features/auth/authStore'
 import BookLink from '@/features/books/BookLink.vue'
 import EventCard from '@/features/events/EventCard.vue'
-import type { EventDetail } from '@/features/events/eventsApi'
+import { cancelEvent, toSummary, type EventDetail } from '@/features/events/eventsApi'
+import { canCallOff, canEdit } from '@/features/events/eventStatus'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
-import { toApiError } from '@/shared/api/errors'
+import { toApiError, type ApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { formatExact, formatRelative } from '@/shared/date'
+import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useComposerStore } from './composerStore'
 import { emitPostEvent } from './postEvents'
-import { deletePost, type Post, type PostDetail } from './postsApi'
+import { deletePost, fetchPost, type Post, type PostDetail } from './postsApi'
 import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
@@ -38,9 +47,111 @@ const followTarget = computed(() => {
 const router = useRouter()
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
+const auth = useAuthStore()
 
 const confirming = ref(false)
 const removing = ref(false)
+
+// 「…」の中身（event.md 4.6・4.7）。イベントでない投稿は、本人ならいつでも直せる
+const editable = computed(() => {
+  const { mine, event } = props.post
+  return mine && (!event || canEdit(event))
+})
+const callable = computed(() => {
+  const { mine, event } = props.post
+  return mine && !!event && canCallOff(event)
+})
+// 終わっていない・中止していないイベントを消すと、申し込みも消える
+const deleteMessage = computed(() =>
+  props.post.event && canCallOff(props.post.event)
+    ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
+    : 'この投稿を削除しますか？ コメントといいねも消えます',
+)
+
+let opening = false // 詳細を読んでいる間は、もう一度読まない
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+})
+
+// 「編集」。一覧のイベントには URL がないので、詳細を読み直してから開く
+async function edit() {
+  const { id, event } = props.post
+  if (!event) return composer.openEdit(props.post)
+  if (opening) return
+  opening = true
+  const viewer = auth.user?.id
+  // 待つ間にカードがなくなった・ログイン中の人が替わったら、何もしない
+  const gone = () => unmounted || props.post.id !== id || auth.user?.id !== viewer
+  try {
+    const found = await fetchPost(id)
+    if (!gone()) openFound(found)
+  } catch (error) {
+    if (!gone()) editFailed(toApiError(error))
+  } finally {
+    opening = false
+  }
+}
+
+function openFound(found: PostDetail) {
+  // 自分の投稿でなければ、別の人に切り替わっているかもしれないので、何も知らせない
+  if (!found.mine || !found.event) return snackbar.show('読み込みに失敗しました')
+  if (canEdit(found.event)) return composer.openEdit(found)
+  // もう直せない。カードを新しくして、理由を出す
+  emitPostEvent({ type: 'updated', post: { ...found, event: toSummary(found.event) } })
+  snackbar.show(
+    found.event.status === 'canceled'
+      ? 'このイベントは中止されました'
+      : '開始したイベントは取り消し・変更できません',
+  )
+}
+
+function editFailed({ code, message }: ApiError) {
+  if (code !== 'POST_NOT_FOUND') return snackbar.show('読み込みに失敗しました')
+  snackbar.show(message)
+  emitPostEvent({ type: 'deleted', id: props.post.id })
+}
+
+const confirmingCallOff = ref(false)
+const callingOff = ref(false)
+const root = useTemplateRef<HTMLElement>('root')
+// ダイアログは body の下に出るので、中にフォーカスがあるかはクラスで見分ける
+const callOffClass = `call-off-confirm-${useId()}`
+
+// 確認が閉じたら「…」へ戻す（開くボタンを Vuetify に渡していないので、自分で戻す）。
+// ほかの所へ移っていたら、動かさない
+watch(confirmingCallOff, async (open) => {
+  if (open) return
+  await nextTick()
+  const active = document.activeElement
+  if (active !== document.body && !active?.closest(`.${callOffClass}`)) return
+  root.value?.querySelector<HTMLElement>('.more')?.focus({ preventScroll: true })
+})
+
+async function callOff() {
+  if (callingOff.value) return
+  callingOff.value = true
+  try {
+    const result = await cancelEvent(props.post.id)
+    snackbar.show('イベントを中止しました')
+    emitPostEvent({ type: 'updated', post: { ...props.post, event: toSummary(result) } })
+  } catch (error) {
+    callOffFailed(toApiError(error))
+  } finally {
+    callingOff.value = false
+    confirmingCallOff.value = false
+  }
+}
+
+function callOffFailed({ status, code, message }: ApiError) {
+  const serverFailed = (status ?? 0) >= 500
+  snackbar.show(serverFailed ? SAVE_FAILED_MESSAGE : message)
+  if (code === 'POST_NOT_FOUND') return emitPostEvent({ type: 'deleted', id: props.post.id })
+  // 返事が届かない・サーバーの中の失敗では、実は中止できていることがある。
+  // USER_CHANGED は読み直さない（前の人の画面に、ほかの人の情報が入らないように）
+  const stale = status === null || serverFailed || status === 409
+  if (props.detail && stale && code !== 'USER_CHANGED') emit('event-stale')
+}
 
 // カードのどこを押しても詳細へ。ただしリンク・ボタン・メニューの上と、文字を選んでいる間は移らない
 function openDetail(event: MouseEvent) {
@@ -75,7 +186,7 @@ async function remove() {
 
 <template>
   <!-- キーボードでは、日時のリンクから詳細を開ける -->
-  <article class="post" :class="{ clickable: !detail }" @click="openDetail">
+  <article ref="root" class="post" :class="{ clickable: !detail }" @click="openDetail">
     <RouterLink
       :to="`/users/${post.author.username}`"
       class="avatar"
@@ -110,6 +221,7 @@ async function remove() {
           <template #activator="{ props: menu }">
             <v-btn
               v-bind="menu"
+              class="more"
               :icon="mdiDotsHorizontal"
               variant="text"
               size="small"
@@ -119,14 +231,21 @@ async function remove() {
             />
           </template>
           <v-list density="compact">
-            <!-- イベントの「編集」は、イベントを直す画面ができるまで出さない -->
             <v-list-item
-              v-if="post.mine && post.type !== 'event'"
+              v-if="editable"
               :prepend-icon="mdiPencilOutline"
               data-test="edit"
-              @click="composer.openEdit(post)"
+              @click="edit"
             >
               編集
+            </v-list-item>
+            <v-list-item
+              v-if="callable"
+              :prepend-icon="mdiCalendarRemoveOutline"
+              data-test="call-off"
+              @click="confirmingCallOff = true"
+            >
+              中止する
             </v-list-item>
             <v-list-item
               v-if="post.canDelete"
@@ -184,11 +303,22 @@ async function remove() {
 
     <ConfirmDialog
       v-model="confirming"
-      message="この投稿を削除しますか？ コメントといいねも消えます"
+      :message="deleteMessage"
       confirm-label="削除する"
       danger
       :loading="removing"
       @confirm="remove"
+    />
+    <ConfirmDialog
+      v-if="post.mine && post.event"
+      v-model="confirmingCallOff"
+      message="このイベントを中止しますか？ 中止は取り消せません"
+      confirm-label="中止する"
+      cancel-label="戻る"
+      danger
+      :loading="callingOff"
+      :content-class="callOffClass"
+      @confirm="callOff"
     />
   </article>
 </template>
