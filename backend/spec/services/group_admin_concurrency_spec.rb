@@ -170,7 +170,10 @@ RSpec.describe "グループの管理者の操作の同時実行" do
       expect(results).to all(be_in([ "OK", "POST_NOT_FOUND" ]))
       expect(Group.exists?(group.id)).to be(false)
       expect(Post.where(id: [ medium.post_id, event.post_id ])).to be_empty
-      expect([ Comment.count, EventParticipation.count, Event.count, PostMedium.count ]).to eq([ 0, 0, 0, 0 ])
+      # このラウンドの行だけを数える（ほかの spec の残りで落ちないように）
+      expect([ Comment.where(post_id: medium.post_id), EventParticipation.where(event_id: event.id),
+               Event.where(id: event.id), PostMedium.where(post_id: medium.post_id) ].map(&:count))
+        .to eq([ 0, 0, 0, 0 ])
       expect(Array.new(scheduled.size) { scheduled.pop }.sort)
         .to eq((Array.new(copied.size) { copied.pop } + [ medium.s3_key ]).sort)
     end
@@ -201,9 +204,61 @@ RSpec.describe "グループの管理者の操作の同時実行" do
       expect(Group.exists?(group.id)).to be(false)
       expect(GroupMembership.where(group_id: group.id)).to be_empty
       expect(Post.where(user_id: member.id)).to be_empty
-      expect(PostMedium.count).to eq(0)
+      # 新しくできた投稿の画像は、投稿がなければ残れない（外部キー）。上の Post の確かめで足りる
+      expect(PostMedium.where(post_id: medium.post_id)).to be_empty
       expect(Array.new(scheduled.size) { scheduled.pop }.sort)
         .to eq((Array.new(copied.size) { copied.pop } + [ medium.s3_key ]).sort)
+    end
+  end
+
+  it "グループの削除と、投稿のいいね・コメントのいいね・コメントの削除が同時でも、何も残らない" do
+    member, liker = users
+    5.times do
+      group = new_group(:approval, members: [ member, liker ])
+      target = create(:post, group: group, user: member)
+      comment = create(:comment, post: target, user: member)
+      create(:comment, parent_comment: comment, user: member)
+      comment_ids = Comment.where(post_id: target.id).ids
+
+      results = at_once(destroy_group(group),
+                        -> { PostLikeCreator.call(user: liker, post_id: target.id) },
+                        -> { CommentLikeCreator.call(user: liker, comment_id: comment.id) },
+                        -> { CommentRemover.call(user: member, comment_id: comment.id) })
+
+      destroyed, post_liked, comment_liked, removed = results
+      expect(destroyed).to eq("OK")
+      expect(post_liked).to be_in([ "OK", "POST_NOT_FOUND" ])
+      expect(comment_liked).to be_in([ "OK", "COMMENT_NOT_FOUND" ])
+      expect(removed).to be_in([ "OK", "COMMENT_NOT_FOUND" ])
+      expect(Group.exists?(group.id)).to be(false)
+      expect([ Post.where(id: target.id), PostLike.where(post_id: target.id), Comment.where(id: comment_ids),
+               CommentLike.where(comment_id: comment_ids) ].map(&:count)).to eq([ 0, 0, 0, 0 ])
+    end
+  end
+
+  it "グループの削除と、取り消し（繰り上げ）・中止・申し込みが同時でも、何も残らない" do
+    seated, waiting, applicant, other = users
+    5.times do
+      group = new_group(:approval, members: [ seated, waiting, applicant, other ])
+      event = group_event(group: group, capacity: 2)
+      create(:event_participation, event: event, user: seated)
+      # 利用者はいつも let! の人を使う（ほかの人を作ると、後片付けから漏れて次の実行に残る）
+      create(:event_participation, event: event, user: other)
+      create(:event_participation, :waiting, event: event, user: waiting)
+
+      results = at_once(destroy_group(group),
+                        -> { EventParticipationService.cancel(event_id: event.id, user: seated) },
+                        -> { EventParticipationService.call_off(event_id: event.id, host: owner) },
+                        apply(event, applicant))
+
+      destroyed, canceled, called_off, applied = results
+      expect(destroyed).to eq("OK")
+      expect(canceled).to be_in([ "OK", "POST_NOT_FOUND", "EVENT_CANCELED" ])
+      expect(called_off).to be_in([ "OK", "POST_NOT_FOUND" ])
+      expect(applied).to be_in([ "OK", "POST_NOT_FOUND", "EVENT_CANCELED" ])
+      expect(Group.exists?(group.id)).to be(false)
+      expect([ Post.where(id: event.post_id), Event.where(id: event.id),
+               EventParticipation.where(event_id: event.id) ].map(&:count)).to eq([ 0, 0, 0 ])
     end
   end
 

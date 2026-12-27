@@ -42,14 +42,22 @@ RSpec.describe "グループの削除（GroupDeletionService）" do
 
   it "グループと、中の投稿・コメント・いいね・画像・ハッシュタグの記録・イベント・申し込み・メンバー・承認待ちが消える" do
     keys = fill(group)
+    # 消す前に id を控えて、このグループの行だけを数える
+    post_ids = Post.where(group_id: group.id).ids
+    comment_ids = Comment.where(post_id: post_ids).ids
+    event_ids = Event.where(post_id: post_ids).ids
+    rows = [ Comment.where(id: comment_ids), CommentLike.where(comment_id: comment_ids),
+             PostLike.where(post_id: post_ids), PostMedium.where(post_id: post_ids),
+             PostHashtag.where(post_id: post_ids), Event.where(id: event_ids),
+             EventParticipation.where(event_id: event_ids) ]
+    expect(rows.map(&:count)).to all(be_positive) # 消える対象が、消す前にはある
 
     expect { destroy_group }.to have_enqueued_job(S3ObjectsDeleteJob).with(match_array(keys))
 
     expect(Group.exists?(group.id)).to be(false)
     expect(GroupMembership.where(group_id: group.id)).to be_empty
     expect(Post.where(group_id: group.id)).to be_empty
-    expect([ Comment.count, CommentLike.count, PostLike.count, PostMedium.count, PostHashtag.count, Event.count,
-             EventParticipation.count ]).to eq([ 0, 0, 0, 0, 0, 0, 0 ])
+    expect(rows.map(&:count)).to all(eq(0))
   end
 
   it "ほかのグループ・グループの外の投稿・本・本棚の記録・hashtags の行は残り、残った投稿の画像は消さない" do
@@ -97,6 +105,8 @@ RSpec.describe "グループの削除（GroupDeletionService）" do
     end
     PostMedium.insert_all!(rows)
     keys = rows.pluck(:s3_key)
+    # サービスの spec は、例のあいだで仕事のキューが空にならない。前の例の仕事を数えないように、ここで空にする
+    ActiveJob::Base.queue_adapter.enqueued_jobs.clear
 
     destroy_group
 

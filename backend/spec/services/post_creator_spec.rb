@@ -105,7 +105,7 @@ RSpec.describe PostCreator do
     end
   end
 
-  describe "グループ（まだ作っていないので断る）" do
+  describe "グループ（参加していないグループ・形の違う groupId は断る）" do
     it "groupId があれば NOT_GROUP_MEMBER" do
       [ 1, "1", "", false, [] ].each do |value|
         expect(post_error { create_post(group_id: value) }).to eq("NOT_GROUP_MEMBER"), "group_id: #{value.inspect}"

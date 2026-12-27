@@ -212,6 +212,52 @@ RSpec.describe "グループの API：変更", type: :request do
       end
     end
 
+    it "イベントが3件あっても、承認制にすると、メンバーでない人が全部消え、各イベントでメンバーが繰り上がる", openapi: false do
+      seated, waiting = create_list(:user, 2)
+      [ seated, waiting ].each { |user| create(:group_membership, group: group, user: user) }
+      stranger, early = create_list(:user, 2)
+      events = 3.times.map do
+        group_event(group: group, capacity: 2).tap do |event|
+          create(:event_participation, event: event, user: stranger)
+          create(:event_participation, event: event, user: seated)
+          # メンバーでない人が先に待っている。先に繰り上げると、この人が参加になってしまう
+          create(:event_participation, :waiting, event: event, user: early, created_at: 2.minutes.ago)
+          create(:event_participation, :waiting, event: event, user: waiting, created_at: 1.minute.ago)
+        end
+      end
+
+      # 計画どおり、イベントを1件ずつ繰り上げる（本数はサービスの spec で見張る）
+      Prosopite.pause { update_group(joinPolicy: "approval") }
+
+      expect(response).to have_http_status(:ok)
+      rows = EventParticipation.where(event_id: events.map(&:id)).pluck(:event_id, :user_id, :status)
+      expected = events.flat_map { |event| [ [ event.id, seated.id, "participating" ], [ event.id, waiting.id, "participating" ] ] }
+      expect(rows).to match_array(expected)
+    end
+
+    it "承認制にしたあと、終了・中止のイベントに申し込みが残っていても、メンバーでない人には中身が見えない", openapi: false do
+      stranger = create(:user)
+      ended = group_event(group: group, title: "秘密の終了イベント", starts_at: 2.days.ago, ends_at: 1.day.ago)
+      canceled = group_event(group: group, title: "秘密の中止イベント", canceled_at: Time.current)
+      [ ended, canceled ].each { |event| create(:event_participation, event: event, user: stranger) }
+
+      update_group(joinPolicy: "approval")
+
+      expect(response).to have_http_status(:ok)
+      expect(EventParticipation.where(user: stranger).count).to eq(2)
+      sign_in(stranger)
+      Prosopite.pause do
+        get "/api/events", params: { tab: "past" }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["items"]).to eq([])
+        [ ended, canceled ].each do |event|
+          get "/api/posts/#{event.post_id}/participants"
+          expect(response).to have_http_status(:not_found)
+          expect(response.parsed_body["code"]).to eq("POST_NOT_FOUND")
+        end
+      end
+    end
+
     it "誰でも入れるにすると、これまでの投稿をログインしている全員が見られる", openapi: false do
       created = create(:post, group: approval, user: owner)
 

@@ -136,6 +136,49 @@ RSpec.describe "グループの API：メンバーを外す", type: :request do
       expect(waiting.reload.status).to eq("participating")
     end
 
+    it "イベントが3件あっても、外すと申し込みが全部消え、各イベントで待っている人が繰り上がる", openapi: false do
+      seated, waiting = create_list(:user, 2)
+      [ seated, waiting ].each { |person| create(:group_membership, group: group, user: person) }
+      events = 3.times.map do
+        group_event(group: group, capacity: 2).tap do |event|
+          create(:event_participation, event: event, user: user)
+          create(:event_participation, event: event, user: seated)
+          create(:event_participation, :waiting, event: event, user: waiting)
+        end
+      end
+
+      # 計画どおり、イベントを1件ずつ繰り上げる（退会の spec と同じ）
+      Prosopite.pause { remove }
+
+      expect(response).to have_http_status(:no_content)
+      rows = EventParticipation.where(event_id: events.map(&:id)).pluck(:event_id, :user_id, :status)
+      expected = events.flat_map { |event| [ [ event.id, seated.id, "participating" ], [ event.id, waiting.id, "participating" ] ] }
+      expect(rows).to match_array(expected)
+    end
+
+    it "外された人は、終了・中止のイベントに申し込みが残っていても、イベントの一覧・参加者・コメントが見られない", openapi: false do
+      ended = group_event(group: group, title: "秘密の終了イベント", starts_at: 2.days.ago, ends_at: 1.day.ago)
+      canceled = group_event(group: group, title: "秘密の中止イベント", canceled_at: Time.current)
+      [ ended, canceled ].each { |event| create(:event_participation, event: event, user: user) }
+
+      remove
+
+      expect(response).to have_http_status(:no_content)
+      expect(EventParticipation.where(user: user).count).to eq(2)
+      sign_in(user)
+      Prosopite.pause do
+        get "/api/events", params: { tab: "past" }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["items"]).to eq([])
+        [ ended, canceled ].each do |event|
+          %w[participants comments].each do |path|
+            get "/api/posts/#{event.post_id}/#{path}"
+            expect_error(:not_found, "POST_NOT_FOUND", "この投稿は見つかりません")
+          end
+        end
+      end
+    end
+
     it "誰でも入れるグループでは、申し込みは残る", openapi: false do
       group.update!(join_policy: "open")
       participation = create(:event_participation, event: group_event(group: group), user: user)
