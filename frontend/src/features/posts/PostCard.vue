@@ -82,8 +82,10 @@ async function edit() {
   if (opening) return
   opening = true
   const viewer = auth.user?.id
-  // 待つ間にカードがなくなった・ログイン中の人が替わったら、何もしない
-  const gone = () => unmounted || props.post.id !== id || auth.user?.id !== viewer
+  // 待つ間にカードがなくなった・ログイン中の人が替わった・別の M-01 が開いたら、何もしない
+  // （M-01 を差し替えると、書きかけの文がこのイベントの投稿に保存されてしまう）
+  const gone = () =>
+    unmounted || props.post.id !== id || auth.user?.id !== viewer || composer.target !== null
   try {
     const found = await fetchPost(id)
     if (!gone()) openFound(found)
@@ -98,8 +100,6 @@ function openFound(found: PostDetail) {
   // 自分の投稿でなければ、別の人に切り替わっているかもしれないので、何も知らせない
   if (!found.mine || !found.event) return snackbar.show('読み込みに失敗しました')
   if (canEdit(found.event)) {
-    // 読む間に別の M-01 が開いていたら、差し替えない（書きかけの文が、この投稿に保存されてしまう）
-    if (composer.target) return
     editingEvent = true
     return composer.openEdit(found)
   }
