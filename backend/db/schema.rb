@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000061) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000070) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -65,9 +65,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000061) do
     t.bigint "root_comment_id"
     t.string "content", limit: 280, null: false
     t.datetime "created_at", null: false
+    t.string "request_key", limit: 32
     t.index ["parent_comment_id"], name: "index_comments_on_parent_comment_id"
     t.index ["post_id", "parent_comment_id", "created_at", "id"], name: "idx_on_post_id_parent_comment_id_created_at_id_af47e05cbd"
     t.index ["root_comment_id", "created_at", "id"], name: "index_comments_on_root_comment_id_and_created_at_and_id"
+    t.index ["user_id", "post_id", "request_key"], name: "index_comments_on_user_id_and_post_id_and_request_key", unique: true
     t.index ["user_id"], name: "index_comments_on_user_id"
     t.check_constraint "(`parent_comment_id` is null) = (`root_comment_id` is null)", name: "comments_parent_and_root"
   end
@@ -187,9 +189,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000061) do
     t.datetime "edited_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "request_key", limit: 32
     t.index ["book_id", "created_at", "id"], name: "index_posts_on_book_id_and_created_at_and_id"
     t.index ["created_at", "id"], name: "index_posts_on_created_at_and_id"
     t.index ["user_id", "created_at", "id"], name: "index_posts_on_user_id_and_created_at_and_id"
+    t.index ["user_id", "request_key"], name: "index_posts_on_user_id_and_request_key", unique: true
     t.check_constraint "(`post_type` = _utf8mb4'article') = (`content` is null)", name: "posts_content_by_type"
     t.check_constraint "`post_type` in (_utf8mb4'normal',_utf8mb4'event',_utf8mb4'article')", name: "posts_post_type"
   end

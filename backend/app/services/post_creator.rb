@@ -1,17 +1,33 @@
-# 投稿する（post.md 4.1・7.2、event.md 4.1）。確かめる順は 本 404 → グループ 409 → 入力 422（detailed-design.md 2.5）
+# 投稿する（post.md 4.1・7.2、event.md 4.1）。
+# 確かめる順は 番号の形 400 → 同じ番号の投稿 → 本 404 → グループ 409 → 入力 422（detailed-design.md 2.5）
 class PostCreator
   # 作れる種類。記事は、記事の機能で足す
   TYPES = %w[normal event].freeze
 
-  # attributes は type・content・media・book_id・group_id・event（送られたものだけ）
+  # attributes は type・content・media・book_id・group_id・event・request_key（送られたものだけ）
   def self.call(user:, attributes:)
+    request_key = PostInput.request_key(attributes[:request_key])
+    # 送り直しなら、ほかの確かめも画像の写しもせずに、前の投稿を返す
+    find_sent(user, request_key) || create(user, attributes, request_key)
+  rescue ActiveRecord::RecordNotUnique
+    # 同じ番号の投稿が、同時に保存された。こちらで写した画像は、copying が消す予約にしている。
+    # 見つからなければ別の一意の索引なので、そのまま投げる
+    find_sent(user, request_key) || raise
+  end
+
+  # 番号がなければ探さない（番号なしの投稿が当たってしまうため）
+  def self.find_sent(user, request_key)
+    request_key && Post.find_by(user_id: user.id, request_key: request_key)
+  end
+
+  def self.create(user, attributes, request_key)
     book = PostInput.find_book(attributes[:book_id])
     # グループはまだ作っていない。黙って全体に公開せず断る
     raise ApiError.not_group_member unless attributes[:group_id].nil?
 
     type = attributes[:type]
     post = Post.new(user: user, book: book, post_type: type == "event" ? "event" : "normal",
-                    content: PostInput.content(attributes[:content]))
+                    content: PostInput.content(attributes[:content]), request_key: request_key)
     media = PostMediaChange.new(user: user, value: attributes[:media])
     post.validate
     # イベントの項目は、イベントの投稿だけが送れる
@@ -43,5 +59,5 @@ class PostCreator
       HashtagRecorder.call(post: post, text: post.content) # 行をつかむ時間を短くするため、最後
     end
   end
-  private_class_method :add_type_errors, :save
+  private_class_method :find_sent, :create, :add_type_errors, :save
 end

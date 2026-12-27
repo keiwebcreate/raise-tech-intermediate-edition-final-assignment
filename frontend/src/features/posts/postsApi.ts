@@ -35,11 +35,12 @@ export async function uploadImage(file: File): Promise<{ key: string; url: strin
   return data
 }
 
-// 値が undefined の項目は送られない。media は付ける順のキー
+// 値が undefined の項目は送られない。media は付ける順のキー。requestKey は送り直しの番号
 export async function createPost(input: {
   content: string
   bookId?: number
   media?: string[]
+  requestKey?: string
 }): Promise<Post> {
   const { data } = await api.post<Post>('/posts', { type: 'normal', ...input })
   return data

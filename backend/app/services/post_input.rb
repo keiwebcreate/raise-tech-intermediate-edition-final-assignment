@@ -12,4 +12,12 @@ module PostInput
   def self.content(value)
     value if value.is_a?(String)
   end
+
+  # 送り直しの番号（requestKey）。nil は「送っていない」。小文字の16進32文字でなければ 400。コメントでも使う
+  def self.request_key(value)
+    return nil if value.nil?
+    return value if value.is_a?(String) && value.match?(/\A[0-9a-f]{32}\z/)
+
+    raise ApiError.bad_request
+  end
 end

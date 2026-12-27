@@ -49,7 +49,8 @@ class User < ApplicationRecord
   validates :username,
             uniqueness: { message: "このユーザー名は使われています" }
 
-  validates :display_name, presence: { message: "表示名を入力してください" }
+  # 空だけでなく、見えない文字だけの名前も「入力していない」（誤りが2つにならないように、presence は使わない）
+  validate :display_name_must_be_visible
   validates :display_name,
             length: { maximum: DISPLAY_NAME_MAX_LENGTH, message: "表示名は50文字以内で入力してください" }
   validates :display_name,
@@ -68,6 +69,10 @@ class User < ApplicationRecord
   end
 
   private
+
+  def display_name_must_be_visible
+    errors.add(:display_name, "表示名を入力してください") unless VisibleText.any?(display_name)
+  end
 
   # NFKC で文字が増える（「ﷺ」は18文字になる）ので、列の長さに切る
   def set_display_name_normalized

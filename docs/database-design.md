@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.12 |
+| 版 | 1.13 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | データベース | **MySQL 8.4.13**（開発は Docker、本番は RDS。[tech-stack.md](tech-stack.md) 3.3）。この文書の動きも MySQL 8.4.13 で確かめた |
@@ -395,6 +395,7 @@ SNS アプリと同じ。
 | content | varchar(280) | ○ | 本文（イベントの説明も兼ねる）。**記事のときは NULL、それ以外は必ず入る**（CHECK 制約：`(post_type = 'article') = (content IS NULL)`）。空白だけにしないこと・前後の空白を取ることはアプリで行う |
 | book_id | bigint | ○ | 付けた本・課題本（`books.id`） |
 | edited_at | datetime(6) | ○ | 編集した日時。NULL なら編集していない（「編集済み」の表示） |
+| request_key | varchar(32) | ○ | 送り直しの番号（[post.md](features/post.md) 7.2。版1.13）。番号を送らない投稿は NULL。`(user_id, request_key)` が一意 |
 | created_at | datetime(6) | × | 投稿した日時。**タイムラインなどの並び順**（記事は公開したときにこの行ができるので、公開した日時になる。[timeline.md](features/timeline.md) 3章） |
 | updated_at | datetime(6) | × | 最後に変えた日時 |
 
@@ -526,6 +527,7 @@ SNS アプリと同じ（[comment.md](features/comment.md)）。
 | root_comment_id | bigint | ○ | 返信が並ぶ一番上のコメント（`comments.id`）。返信の返信も、一番上のコメントの ID を持つ |
 | content | varchar(280) | × | 本文 |
 | created_at | datetime(6) | × | コメントした日時 |
+| request_key | varchar(32) | ○ | 送り直しの番号（[comment.md](features/comment.md) 7章。版1.13）。番号を送らないコメントは NULL。`(user_id, post_id, request_key)` が一意 |
 
 - `parent_comment_id` と `root_comment_id` は、両方あるか両方ないか（CHECK 制約。どちらも `ON DELETE CASCADE` なので CHECK 制約を付けられる。1.1）
 - 返信先が**同じ投稿のコメント**であることは、サーバーで確かめる
@@ -682,6 +684,7 @@ SNS アプリと同じ。投稿のいいねの表の名前は、要件 7章の�
 | posts | `(group_id, created_at, id)` | 「すべて」タブ（`group_id IS NULL`）・グループのページ・「グループ」タブ（`group_id` を足すまでは `(created_at, id)`。足すときに替える） |
 | posts | `(user_id, created_at, id)` | 「フォロー中」タブ・プロフィールの「投稿」タブ |
 | posts | `(book_id, created_at, id)` | 本のページの「投稿」タブ |
+| posts | `(user_id, request_key)`（一意） | 送り直しで2件にしない（NULL は何行でも入る。版1.13） |
 | post_media | `(post_id, position)`（一意）・`s3_key`（一意） | 投稿の画像・動画を並び順で出す |
 | events | `post_id`（一意） | 投稿からイベントを読む |
 | events | `starts_at` | 自分のイベント・グループと本の「イベント」タブの並び順 |
@@ -693,6 +696,7 @@ SNS アプリと同じ。投稿のいいねの表の名前は、要件 7章の�
 | comments | `(post_id, parent_comment_id, created_at, id)` | 投稿のコメントの一覧・コメント数（`parent_comment_id IS NULL`。部分索引の代わり） |
 | comments | `(root_comment_id, created_at, id)` | 返信の一覧・「返信を表示（N件）」 |
 | comments | `(parent_comment_id)` | 直接の返信の数（「↩ 返信 N」） |
+| comments | `(user_id, post_id, request_key)`（一意） | 送り直しで2件にしない（版1.13） |
 | comment_likes | `(comment_id, user_id)`（一意） | いいね数・自分がいいねしたか |
 | comment_likes | `(comment_id, id)` | いいねした人の一覧（新しい順） |
 | post_likes | `(post_id, user_id)`（一意） | いいね数・自分がいいねしたか |
@@ -968,3 +972,4 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 | 1.10 | 2026-12-27 | ハッシュタグのサーバーの実装（#62）の反映：`last_used_at` が変わるとき・2つの表は `updated_at` を持たない（3.18・3.19） |
 | 1.11 | 2026-12-27 | イベントを開く・申し込むサーバーの実装（#66）の反映：定員のトランザクションの分離レベル（6.1） |
 | 1.12 | 2026-12-27 | グループのサーバーの実装（#70）の反映：`posts.group_id` を足す時期（3.6）・承認待ちの並び（3.17）・グループの行のロック（6.1） |
+| 1.13 | 2026-12-28 | 小さな弱点の直し（#78）：`posts`・`comments` に送り直しの番号 `request_key` と一意の索引（3.6・3.12・4章） |

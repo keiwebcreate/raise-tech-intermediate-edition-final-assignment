@@ -7,6 +7,19 @@ RSpec.describe "投稿の API：作る", type: :request do
 
   before { sign_in(user) }
 
+  include_examples "送り直しの番号を受ける API", Post
+
+  it "同じ番号の投稿は、本や入力の確かめより先に返す", openapi: false do
+    Prosopite.pause do
+      submit(requestKey: "a" * 32)
+      first = response.parsed_body
+      submit(requestKey: "a" * 32, bookId: 0, content: "", media: [ "invalid" ])
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq(first)
+      expect(Post.count).to eq(1)
+    end
+  end
+
   def submit(headers: {}, **params)
     post "/api/posts", params: { type: "normal", content: "はじめての投稿" }.merge(params), headers: headers, as: :json
   end

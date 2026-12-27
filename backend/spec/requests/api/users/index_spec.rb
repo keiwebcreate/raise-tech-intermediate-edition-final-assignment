@@ -15,6 +15,15 @@ RSpec.describe "ユーザーの API：検索", type: :request do
   end
 
   describe "GET /api/users" do
+    it "検索の言葉をログ用の URL と項目に残さない", openapi: false do
+      search(q: "secret_search_words", tab: "users", sequence: "3")
+
+      expect(response).to have_http_status(:ok)
+      expect(request.filtered_path).not_to include("secret_search_words")
+      expect(request.filtered_parameters).to include("q" => "[FILTERED]", "tab" => "users", "sequence" => "3")
+      expect(request.filtered_parameters.to_s).not_to include("secret_search_words")
+    end
+
     it "UserListItem の形で返す。following・followedBy は見ている自分から見た値で、自分は isMe。メールアドレスは入らない" do
       followed = create(:user, username: "hon_followed", display_name: "花子", bio: "本が好き")
       follower = create(:user, username: "hon_follower", display_name: "次郎", icon_image_key: "icons/1/a.webp")

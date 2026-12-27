@@ -8,6 +8,23 @@ RSpec.describe "コメントの同時の書き込みと削除" do
 
   let!(:user) { create(:user) }
 
+  it "同じ番号を2つ同時に送っても、毎回1件で同じ id を返す" do
+    target = create(:post, user: user)
+    5.times do |n|
+      ids = Queue.new
+      request_key = format("%032x", n)
+      actions = Array.new(2) do
+        lambda do
+          ids << CommentCreator.call(user: user, post_id: target.id,
+                                     attributes: { content: "本文", request_key: request_key }).id
+        end
+      end
+      expect(run_at_once(actions)).to eq([ :done, :done ])
+      expect(Array.new(ids.size) { ids.pop }.uniq.size).to eq(1)
+      expect(Comment.where(user: user, post: target, request_key: request_key).count).to eq(1)
+    end
+  end
+
   after { User.delete_all }
 
   # 6段の返信が付いた投稿

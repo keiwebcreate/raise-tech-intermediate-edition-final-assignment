@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { countCharacters, trimContent } from '@/shared/text'
+import { countCharacters, hasVisibleCharacter, trimContent } from '@/shared/text'
+
+describe('見える文字の確かめ', () => {
+  it.each(['', ' ', '\u3164', '\u200B', '\u2800', '　\u3164 \u200B\u2800\n'])(
+    '見えない文字だけの %o は false',
+    (text) => expect(hasVisibleCharacter(text)).toBe(false),
+  )
+  it.each(['👨‍👩‍👧', '❤️', 'あ\u200B'])('見える文字のある %o は true', (text) => {
+    expect(hasVisibleCharacter(text)).toBe(true)
+  })
+})
 
 describe('countCharacters', () => {
   it('空の文字は 0', () => {

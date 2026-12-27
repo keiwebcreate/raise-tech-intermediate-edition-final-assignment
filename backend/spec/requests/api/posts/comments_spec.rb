@@ -7,12 +7,42 @@ RSpec.describe "投稿の API：コメント", type: :request do
 
   before { sign_in(user) }
 
+  include_examples "送り直しの番号を受ける API", Comment
+
+  it "番号の 400 は、返信先の 404 より先", openapi: false do
+    submit(requestKey: "invalid", parentCommentId: 0)
+    expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body["code"]).to eq("BAD_REQUEST")
+    expect(Comment.count).to eq(0)
+  end
+
+  it "同じ番号のコメントは返信先の 404・本文の 422 より先に返す", openapi: false do
+    Prosopite.pause do
+      submit(requestKey: "a" * 32)
+      first = response.parsed_body
+      submit(requestKey: "a" * 32, parentCommentId: 0, content: "")
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq(first)
+      expect(Comment.count).to eq(1)
+    end
+  end
+
+  it "同じ番号があっても投稿がなければ 404", openapi: false do
+    Prosopite.pause do
+      submit(requestKey: "a" * 32)
+      submit(id: 0, requestKey: "a" * 32)
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body["code"]).to eq("POST_NOT_FOUND")
+      expect(Comment.count).to eq(1)
+    end
+  end
+
   def list(params = {}, id: target.id)
     get "/api/posts/#{id}/comments", params: params
   end
 
-  def submit(id: target.id, **params)
-    post "/api/posts/#{id}/comments", params: { content: "いいですね" }.merge(params), as: :json
+  def submit(id: target.id, headers: {}, **params)
+    post "/api/posts/#{id}/comments", params: { content: "いいですね" }.merge(params), headers: headers, as: :json
   end
 
   def contents

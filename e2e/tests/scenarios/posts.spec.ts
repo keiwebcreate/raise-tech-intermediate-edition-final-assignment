@@ -38,6 +38,52 @@ test('投稿して詳細を開き、直して消すと、ひとつ前の画面�
   await expect(postCard(page, edited)).toHaveCount(0)
 })
 
+test('投稿できた返事だけが途切れても、同じ内容で送り直すと投稿は1つ', async ({ page }) => {
+  await signUp(page)
+  const text = newText('返事が途切れた投稿')
+  const sent: { content?: unknown; requestKey?: unknown }[] = []
+  const statuses: number[] = []
+  const ids: number[] = []
+  await page.route('**/api/posts', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    sent.push(route.request().postDataJSON() as { content?: unknown; requestKey?: unknown })
+    // 要求は本物のサーバーへ届け、保存できた返事だけをブラウザへ渡さない。
+    const response = await route.fetch({ maxRetries: 0 })
+    statuses.push(response.status())
+    ids.push(((await response.json()) as { id: number }).id)
+    if (sent.length === 1) await route.abort('failed')
+    else await route.fulfill({ response })
+  })
+  await openCompose(page)
+  const dialog = composeDialog(page)
+  const textbox = dialog.getByRole('textbox', { name: '本文' })
+  await textbox.fill(text)
+  await dialog.getByRole('button', { name: '投稿する' }).click()
+
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '通信に失敗しました。時間をおいて再度お試しください',
+  )
+  await expect(textbox).toHaveValue(text)
+  expect(sent).toHaveLength(1)
+  expect(statuses).toEqual([201])
+  expect(sent[0]?.requestKey).toMatch(/^[0-9a-f]{32}$/)
+
+  await dialog.getByRole('button', { name: '投稿する' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(postCard(page, text)).toHaveCount(1)
+  expect(sent).toHaveLength(2)
+  expect(sent.map((input) => input.content)).toEqual([text, text])
+  expect(sent[1]?.requestKey).toBe(sent[0]?.requestKey)
+  expect(statuses).toEqual([201, 201])
+  expect(ids[0]).toEqual(expect.any(Number))
+  expect(ids[1]).toBe(ids[0])
+
+  await page.reload()
+  await expectHome(page)
+  await expect(postCard(page, text)).toHaveCount(1)
+  expect(sent).toHaveLength(2)
+})
+
 test('他人の投稿は直すことも消すこともできず、消えた投稿は「見つかりません」', async ({
   page,
   browser,

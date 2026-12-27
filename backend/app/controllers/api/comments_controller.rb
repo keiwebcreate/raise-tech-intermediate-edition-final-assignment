@@ -16,7 +16,7 @@ module Api
 
     def create
       # 型を変えずに取り出す（params.permit は違う型を黙って落とす）
-      attributes = params.to_unsafe_h.symbolize_keys.slice(:content, :parent_comment_id)
+      attributes = params.to_unsafe_h.symbolize_keys.slice(:content, :parent_comment_id, :request_key)
       comment = CommentCreator.call(user: current_user, post_id: url_id, attributes: attributes)
       render json: resources([ comment ]).to_h.first, status: :created
     end

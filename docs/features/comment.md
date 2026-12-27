@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | C-01〜C-05（[機能一覧](../features.md) 1.5）。コメントへのいいねは [like.md](like.md)（L-04） |
-| 版 | 1.5（2026-12-27） |
+| 版 | 1.6（2026-12-28） |
 
 ## 1. 概要
 
@@ -117,11 +117,15 @@ SNS アプリと同じ。投稿にコメントを付ける。自分の投稿に�
 |---|---|---|
 | GET `/api/posts/{id}/comments?cursor={目印}` | 問い合わせだけ | 200 `{ items: Comment[], nextCursor }`（投稿に直接付いたコメントを**古い順に50件ずつ**）／404 `POST_NOT_FOUND` |
 | GET `/api/comments/{id}/replies?cursor={目印}` | 問い合わせだけ（`id` は一番上のコメント） | 200 `{ items: Comment[], nextCursor }`（その下に並ぶ返信すべてを古い順に50件ずつ）／404 `COMMENT_NOT_FOUND` |
-| POST `/api/posts/{id}/comments` | `{ content, parentCommentId? }`（返信なら返信先のコメントの id） | 201 Comment／422 `VALIDATION_ERROR`（`content`）／404 `POST_NOT_FOUND`・`PARENT_COMMENT_NOT_FOUND` |
+| POST `/api/posts/{id}/comments` | `{ content, parentCommentId?, requestKey? }`（返信なら返信先のコメントの id） | 201 Comment／400 `BAD_REQUEST`（`requestKey` の形）／422 `VALIDATION_ERROR`（`content`）／404 `POST_NOT_FOUND`・`PARENT_COMMENT_NOT_FOUND` |
 | DELETE `/api/comments/{id}` | なし | 204／404 `COMMENT_NOT_FOUND` |
 
 **注意**
 - **投稿の行のロック**：コメントを書く・消す、投稿を消す、の3つは、トランザクションの最初に投稿の行をロックする（[database-design.md](../database-design.md) 7.2）。しないと、同時に起きたときにデッドロックで片方が失敗する
+- **送り直し（`requestKey`。版1.6）**：返事が途切れて送り直しても、コメントが2つにならないようにする。形と断り方は投稿と同じ（[post.md](post.md) 7.2）
+  - 確かめる順は、番号の 400 → 投稿がない 404 → **同じ番号のコメント**（あれば 201 で返す。返信先の 404・本文の 422 より先）→ 返信先の 404 → 422
+  - 同じ番号とみなすのは、**本人の・同じ投稿の**コメント。投稿の行をロックしたあとに探すので、同時に2つ届いても順番になる（一意の索引は `(user_id, post_id, request_key)`）
+  - 画面は、**同じ欄で同じ文のまま**押し直すと同じ番号を送る。返信の欄も同じ。番号は返事に出さない
 - **見る・書く**：投稿は `Post.visible_to(current_user).find(id)` で探す。返信の一覧は、一番上のコメントの投稿が見てよいものかも確かめる（見てはいけなければ 404 `COMMENT_NOT_FOUND`）。一番上でないコメント（返信）の id が来たときも 404 `COMMENT_NOT_FOUND`
 - **返信**：`parentCommentId` のコメントが、**同じ投稿の**コメントとしてあるかを確かめる。ない・消えた・別の投稿のもの、はどれも 404 `PARENT_COMMENT_NOT_FOUND`（4.5）。保存するときは `root_comment_id` に、返信先が一番上のコメントならその id、返信なら返信先の `root_comment_id` を入れる
 - 一覧の並びは古い順なので、目印は「日時＋id」で**それより後**を読む（50件ずつは detailed-design 2.6 の例外）
@@ -165,3 +169,4 @@ SNS アプリと同じ。投稿にコメントを付ける。自分の投稿に�
 | 1.3 | 2026-12-27 | コメントのサーバーの実装（#51）の反映：今あるもの・投稿の行のロック・返信の id の返信の一覧は 404・返信の集め方（7章）、通知の時期（4.1・4.5） |
 | 1.4 | 2026-12-27 | コメントの画面（#57）の反映：吹き出し・入力欄・自分のコメントの位置（4.1）、読み直し（4.2）、消されていたコメント（4.4）、今あるもの（7章） |
 | 1.5 | 2026-12-27 | 返信の画面（#59）の反映：返信を開く（4.2）、返信を消したときの数（4.4）、返信の入力欄（4.5）、今あるもの（7章） |
+| 1.6 | 2026-12-28 | 小さな弱点の直し（#78）：送り直しても2件にしない `requestKey`（7章） |

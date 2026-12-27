@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | P-01〜P-07（[機能一覧](../features.md) 1.3）。イベント投稿は [event.md](event.md)、記事は [article.md](article.md) |
-| 版 | 1.10（2026-12-27） |
+| 版 | 1.11（2026-12-28） |
 
 ## 1. 概要
 
@@ -172,7 +172,7 @@ SNS アプリと同じ流れ。
 
 | メソッド・URL | 送るもの | 返事 |
 |---|---|---|
-| POST `/api/posts` | `{ type, content, media?, bookId?, groupId?, event? }`（`type` は `normal`・`event`。`media` は一時置き場のキーを並べたい順に。画像なら4つまで、動画なら1つ。`groupId` がなければ自分のタイムライン。`event` は `type: event` のときだけ。[event.md](event.md) の API の章） | 201 Post／422 `VALIDATION_ERROR`（`type`・`content`・`media`）／404 `BOOK_NOT_FOUND`／409 `NOT_GROUP_MEMBER` |
+| POST `/api/posts` | `{ type, content, media?, bookId?, groupId?, event?, requestKey? }`（`type` は `normal`・`event`。`media` は一時置き場のキーを並べたい順に。画像なら4つまで、動画なら1つ。`groupId` がなければ自分のタイムライン。`event` は `type: event` のときだけ。[event.md](event.md) の API の章） | 201 Post／400 `BAD_REQUEST`（`requestKey` の形）／422 `VALIDATION_ERROR`（`type`・`content`・`media`）／404 `BOOK_NOT_FOUND`／409 `NOT_GROUP_MEMBER` |
 | GET `/api/posts/{id}` | なし | 200 PostDetail／404 `POST_NOT_FOUND` |
 | PATCH `/api/posts/{id}` | `{ content?, media?, bookId?, event? }`（送った項目だけ変える。`media` は残すものは今の `key`、足すものは一時置き場のキーを、全部並べる。`bookId: null` で本を外す。`groupId` は送っても無視する＝出す場所は変えられない） | 200 Post（中身が変わったときだけ `editedAt` が入る。`createdAt` は変わらない）／422／404 `POST_NOT_FOUND`・`BOOK_NOT_FOUND`／409（イベントのとき。[event.md](event.md)） |
 | DELETE `/api/posts/{id}` | なし | 204／404 `POST_NOT_FOUND` |
@@ -195,6 +195,12 @@ SNS アプリと同じ流れ。
   - 作るときの `type` が `normal`・`event` でなければ（ないときも）422（`type`）「投稿の種類を選び直してください」。`type: normal` に `event`（`null` 以外）が付いていても同じ。編集の `type` は無視する
   - 版1.10：編集の `event` で、イベントの投稿の項目を直す（[event.md](event.md) の API の章）。ふつうの投稿に `event`（`null` 以外）が付いていれば 422（`event`）「イベントの内容が正しくありません」。イベントの投稿は、開始のあと・中止なら、本文・本・画像だけの編集も 409
 - **返事の項目は、機能ができた分だけ**：今の Post は `id`・`type`・`content`・`author`・`book`・`media`（`{ type, key, url }` の並び。なければ `[]`）・`createdAt`・`editedAt`・`mine`・`canDelete`・`event`（EventSummary。イベントでなければ `null`。GET `/api/posts/{id}` では EventDetail）。GET `/api/posts/{id}` もほかは同じ形（PostDetail の項目は、フォロー・イベント・記事を作るときに足す）
+- **送り直し（`requestKey`。版1.11）**：返事が途切れて送り直しても、投稿が2つにならないようにする
+  - `requestKey` は、画面が作る**小文字の16進32文字**。ない・`null` なら今までどおり（毎回新しく作る）。ほかの形（大文字・31文字や33文字・数・配列・空の文字など）は 400 `BAD_REQUEST`（本の 404・入力の 422 より先。401・409 `USER_CHANGED` はもっと先）
+  - **本人の同じ番号の投稿があれば、ほかの確かめも画像の写しもせず、その投稿を 201 で返す**（中身が違っても同じ。比べない）。ほかの人の同じ番号は別の投稿。消したあとの同じ番号は、新しく作る
+  - 同時に2つ届いたときは、`(user_id, request_key)` の一意の索引で、あとのほうが失敗する。失敗したほうは保存を取り消し、写した画像を消す予約にして、先の投稿を返す
+  - 番号は返事に出さない
+  - 画面は、**本文・本・画像が同じまま**押し直すと同じ番号を送る。どれかを直す・送れたあと・ページの読み込み直しでは、新しい番号になる（別の投稿になる）。編集には付けない
 - **投稿の本文はログに出さない**（パラメータの `content` を隠す。承認制のグループの投稿も同じ項目を通るため）
 
 **エラーと文言**（5章）
@@ -247,3 +253,4 @@ SNS アプリと同じ流れ。
 | 1.8 | 2026-12-27 | ハッシュタグのサーバーの実装（#62）の反映：ハッシュタグの記録は投稿の保存と同じトランザクション（7.2） |
 | 1.9 | 2026-12-27 | イベントを開くサーバーの実装（#66）の反映：`type: event`・返事の `event`・`event` 付きの編集（7.2） |
 | 1.10 | 2026-12-27 | イベントの変更のサーバーの実装（#75）の反映：`event` 付きの編集と、イベントの投稿を直せない場合（7.2） |
+| 1.11 | 2026-12-28 | 小さな弱点の直し（#78）：送り直しても2件にしない `requestKey`（7.2） |

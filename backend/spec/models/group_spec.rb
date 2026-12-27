@@ -13,6 +13,22 @@ RSpec.describe Group do
   end
 
   describe "名前" do
+    [ "\u3164", "\u200B", "\u2800", "　\u3164 \u200B\u2800" ].each do |name|
+      it "見えない文字だけの #{name.inspect} は誤りを1つ返す" do
+        expect(errors_on(:name, name: name)).to eq([ "グループ名を入力してください" ])
+      end
+    end
+
+    [ "👨‍👩‍👧", "❤️", "あ\u200B" ].each do |name|
+      it "見える文字のある #{name.inspect} は消さずに保存する" do
+        expect(create(:group, name: name).reload.name).to eq(name)
+      end
+    end
+
+    it "NUL だけなら、使えない文字の誤りを1つ返す" do
+      expect(errors_on(:name, name: "\u0000")).to eq([ "グループ名に使えない文字が含まれています" ])
+    end
+
     it "50文字は通り、51文字は断る（絵文字も1文字）" do
       expect(errors_on(:name, name: "あ" * 49 + "📚")).to eq([])
       expect(errors_on(:name, name: "あ" * 51)).to eq([ "グループ名は50文字以内で入力してください" ])

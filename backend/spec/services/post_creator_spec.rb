@@ -4,6 +4,69 @@ require "rails_helper"
 RSpec.describe PostCreator do
   let(:user) { create(:user) }
 
+  describe "送り直し" do
+    let(:request_key) { "a" * 32 }
+
+    it "同じ番号はハッシュタグも1回だけ記録する" do
+      expect(HashtagRecorder).to receive(:call).once.and_call_original
+      first = create_post(content: "#読書会", request_key: request_key)
+      second = create_post(content: "#別のタグ", request_key: request_key)
+      expect(second.id).to eq(first.id)
+      expect(Post.count).to eq(1)
+      expect(PostHashtag.where(post_id: first.id).count).to eq(1)
+      expect(Hashtag.pluck(:name)).to eq([ "読書会" ])
+    end
+
+    it "画像付きの2回目は写し直さない" do
+      first = create_post(media: [ tmp_image_key(user) ], request_key: request_key)
+      expect(MediaStorage).not_to receive(:copy)
+      expect(create_post(media: [ tmp_image_key(user) ], request_key: request_key).id).to eq(first.id)
+      expect(Post.count).to eq(1)
+      expect(PostMedium.count).to eq(1)
+    end
+
+    it "ほかの人の同じ番号は別の投稿" do
+      first = create_post(request_key: request_key)
+      other = PostCreator.call(user: create(:user), attributes: { type: "normal", content: "本文", request_key: request_key })
+      expect(other.id).not_to eq(first.id)
+      expect(Post.count).to eq(2)
+    end
+
+    it "消したあとの同じ番号は新しく作る" do
+      first = create_post(request_key: request_key)
+      PostDeletionService.call(user: user, post_id: first.id)
+      expect(create_post(request_key: request_key).id).not_to eq(first.id)
+      expect(Post.count).to eq(1)
+    end
+
+    it "写している間に同じ番号が保存されたら、前の投稿を返し、余分な画像を消す予約にする" do
+      winner = nil
+      copied = []
+      allow(MediaStorage).to receive(:copy) do |to:, **|
+        copied << to
+        winner = create(:post, user: user, request_key: request_key)
+      end
+
+      result = nil
+      expect { result = create_post(media: [ tmp_image_key(user) ], request_key: request_key) }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with { |keys| expect(keys).to eq(copied) }
+      expect(result.id).to eq(winner.id)
+      expect(copied.size).to eq(1)
+      expect(Post.count).to eq(1)
+      expect(PostMedium.count).to eq(0)
+    end
+
+    it "同じ番号の投稿がない RecordNotUnique は握りつぶさず、画像を消す予約にする" do
+      allow_any_instance_of(Post).to receive(:save!).and_raise(ActiveRecord::RecordNotUnique, "別の索引")
+      expect do
+        expect { create_post(media: [ tmp_image_key(user) ], request_key: request_key) }
+          .to raise_error(ActiveRecord::RecordNotUnique, "別の索引")
+      end.to have_enqueued_job(S3ObjectsDeleteJob)
+        .with { |keys| expect(keys).to eq(s3_copies.map { |request| request[:params][:key] }) }
+      expect(Post.count).to eq(0)
+    end
+  end
+
   def create_post(**attributes)
     PostCreator.call(user: user, attributes: { type: "normal", content: "本文" }.merge(attributes))
   end

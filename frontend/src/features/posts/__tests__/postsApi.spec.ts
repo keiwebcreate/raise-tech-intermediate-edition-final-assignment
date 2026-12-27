@@ -36,6 +36,12 @@ describe('投稿の API で送る項目', () => {
     expect(sent(api.post)).toBe('{"type":"normal","content":"本文","bookId":7}')
   })
 
+  it('作るときの送り直しの番号をそのまま送る', async () => {
+    const requestKey = 'a'.repeat(32)
+    await createPost({ content: '本文', requestKey })
+    expect(JSON.parse(sent(api.post)!)).toEqual({ type: 'normal', content: '本文', requestKey })
+  })
+
   it('画像は、ファイルを multipart の file で送り、キーと URL をもらう', async () => {
     const uploaded = { key: 'tmp/1/a.webp', url: 'https://s3.example/a.webp' }
     vi.mocked(api.post).mockResolvedValue({ data: uploaded })

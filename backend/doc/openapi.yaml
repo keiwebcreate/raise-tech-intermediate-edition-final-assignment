@@ -3703,6 +3703,8 @@ paths:
                   type: string
                 content:
                   type: string
+                requestKey:
+                  type: string
                 bookId:
                   type: integer
                 media:
@@ -4679,6 +4681,8 @@ paths:
               type: object
               properties:
                 content:
+                  type: string
+                requestKey:
                   type: string
                 parentCommentId:
                   type: integer

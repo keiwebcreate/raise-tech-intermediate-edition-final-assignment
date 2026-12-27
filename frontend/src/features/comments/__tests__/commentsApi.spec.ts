@@ -55,6 +55,21 @@ describe('commentsApi（コメントの API）', () => {
     expect(api.delete).toHaveBeenCalledWith('/comments/3')
   })
 
+  it('コメントと返信の送り直しの番号をそのまま送る', async () => {
+    const requestKey = 'a'.repeat(32)
+    await createComment(5, { content: '本文', requestKey })
+    await createComment(5, { content: '返信', parentCommentId: 3, requestKey })
+    expect(api.post).toHaveBeenNthCalledWith(1, '/posts/5/comments', {
+      content: '本文',
+      requestKey,
+    })
+    expect(api.post).toHaveBeenNthCalledWith(2, '/posts/5/comments', {
+      content: '返信',
+      parentCommentId: 3,
+      requestKey,
+    })
+  })
+
   it('いいねは PUT、取り消しは DELETE', async () => {
     expect(await likeComment(3)).toEqual({ liked: true, likeCount: 2 })
     expect(await unlikeComment(3)).toEqual({ liked: false, likeCount: 1 })

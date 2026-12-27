@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest'
 
-import { validateLogin, validateSignup, type SignupForm } from '@/features/auth/validation'
+import {
+  displayNameError,
+  validateLogin,
+  validateSignup,
+  type SignupForm,
+} from '@/features/auth/validation'
+
+describe('表示名に見える文字があること', () => {
+  it.each(['', '\u3164', '\u200B', '\u2800', '　\u3164 \u200B\u2800'])(
+    '見えない文字だけの %o は断る',
+    (name) => expect(displayNameError(name)).toBe('表示名を入力してください'),
+  )
+  it.each(['👨‍👩‍👧', '❤️', 'あ\u200B'])('見える文字のある %o は通る', (name) => {
+    expect(displayNameError(name)).toBeUndefined()
+  })
+  it('NUL だけは使えない文字の文言にする', () => {
+    expect(displayNameError('\u0000')).toBe('表示名に使えない文字が含まれています')
+  })
+})
 
 const EMAIL = 'メールアドレスの形式で入力してください'
 const PASSWORD = 'パスワードは8〜64文字の半角英数字・記号で入力してください'
