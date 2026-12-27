@@ -48,3 +48,13 @@ export function myComment(values: Partial<Comment> = {}): Comment {
     ...values,
   })
 }
+
+// コメント root に付いた返信（parent を省くと、そのコメントに直接付いたもの）
+export function reply(values: Partial<Comment> & { id: number }, root = 1, parent = root): Comment {
+  return comment({
+    parentCommentId: parent,
+    rootCommentId: root,
+    replyTo: { id: 2, username: 'hanako', displayName: '花子', iconUrl: null },
+    ...values,
+  })
+}

@@ -35,6 +35,8 @@ const textarea = useTemplateRef<HTMLElement>('textarea')
 
 defineExpose({
   focus: () => (textarea.value as unknown as { focus: () => void } | null)?.focus(),
+  dirty: computed(() => trimmed.value !== ''), // 空白だけは、書きかけと数えない
+  submitting,
 })
 </script>
 
@@ -57,6 +59,7 @@ defineExpose({
     />
     <div class="tools">
       <RemainingCount :remaining="remaining" />
+      <slot name="actions" />
       <v-btn
         type="submit"
         color="primary"
