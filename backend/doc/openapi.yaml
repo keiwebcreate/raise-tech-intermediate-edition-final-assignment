@@ -2228,7 +2228,7 @@ paths:
           type: string
       responses:
         '200':
-          description: explore の Group には applicationsToCancel のキーがない
+          description: tab がなければ参加中。メンバーのグループのあとに承認待ち
           content:
             application/json:
               schema:
@@ -2473,7 +2473,7 @@ paths:
       - Api::Group
       responses:
         '200':
-          description: 0件では items だけの空配列
+          description: 参加中だけを名前の正規形と id の昇順で、20件を超えて全部返す
           content:
             application/json:
               schema:
@@ -2527,7 +2527,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: approval の stranger：承認制の普通のメンバーだけが有効な自分の3件を数える
+          description: グループの詳細を返す
           content:
             application/json:
               schema:
@@ -2633,7 +2633,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: 20件ちょうどなら次の目印はない
+          description: これからは開始順、そのあとに終了・中止を開始の逆順。普通の投稿と URL は返さない
           content:
             application/json:
               schema:
@@ -2762,7 +2762,7 @@ paths:
                 - items
                 - nextCursor
         '400':
-          description: private：読めない目印の 400 が 404・409 より先
+          description: missing：読めない目印の 400 が 404・409 より先
           content:
             application/json:
               schema:
@@ -2816,7 +2816,7 @@ paths:
                 - message
                 - errors
         '409':
-          description: 承認制の left は 409
+          description: 承認制の stranger は 409
           content:
             application/json:
               schema:
@@ -3069,7 +3069,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: 承認制を抜けた直後は 0 で、参加・待ち・開催中の申し込みは取り消される
+          description: 退会すると myStatus は null で、数が減る
           content:
             application/json:
               schema:
@@ -3189,7 +3189,7 @@ paths:
               properties: {}
       responses:
         '200':
-          description: 承認制のメンバーの参加の送り直しは今の件数を返す
+          description: 2回呼んでも同じ
           content:
             application/json:
               schema:
@@ -3291,7 +3291,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: 20件ちょうどなら次の目印はない
+          description: 普通の投稿とイベントを新しい順に20件ずつ返し、抜けた投稿者の投稿も残す
           content:
             application/json:
               schema:
@@ -3380,7 +3380,7 @@ paths:
                 - items
                 - nextCursor
         '400':
-          description: private：読めない目印の 400 が 404・409 より先
+          description: missing：読めない目印の 400 が 404・409 より先
           content:
             application/json:
               schema:
@@ -3434,7 +3434,7 @@ paths:
                 - message
                 - errors
         '409':
-          description: 承認制の left は 409
+          description: 承認制の stranger は 409
           content:
             application/json:
               schema:
@@ -4180,9 +4180,7 @@ paths:
                   items:
                     type: string
                 event:
-                  type:
-                  - object
-                  - 'null'
+                  type: object
                   properties:
                     title:
                       type: string
@@ -4198,13 +4196,12 @@ paths:
                       type: integer
                     deadlineAt:
                       type: string
-                    venue:
-                      type: string
                   required:
                   - title
                   - startsAt
                   - endsAt
                   - locationType
+                  - onlineUrl
                   - capacity
                   - deadlineAt
                 groupId:
@@ -4214,7 +4211,8 @@ paths:
               - content
       responses:
         '201':
-          description: 退会後の送り直しも 201 で前の投稿を返す
+          description: 'type: event でイベントを開くと、event の入った Post を返す（開催者にも URL は返さない）。groupId
+            を送ると、参加中のグループの投稿になる'
           content:
             application/json:
               schema:
@@ -4300,9 +4298,7 @@ paths:
                       locationType:
                         type: string
                       venue:
-                        type:
-                        - string
-                        - 'null'
+                        type: 'null'
                       capacity:
                         type: integer
                       participantCount:
@@ -4410,7 +4406,7 @@ paths:
                 - message
                 - errors
         '409':
-          description: グループ不許可は決まった文言の 409 で、投稿もイベントも画像も作らない
+          description: 投稿できないグループは 409
           content:
             application/json:
               schema:
@@ -4467,7 +4463,7 @@ paths:
           type: integer
       responses:
         '204':
-          description: 退会後も自分の投稿を削除できる
+          description: 自分の投稿を消して 204
         '401':
           description: ログインしていなければ 401
           content:
@@ -4516,7 +4512,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: author には、見ている自分から見たフォローの状態が入る
+          description: 投稿の詳細を返す。author には、見ている自分から見たフォローの状態が入る
           content:
             application/json:
               schema:
@@ -4654,7 +4650,20 @@ paths:
                     - myWaitingNumber
                     - participantsPreview
                   group:
-                    type: 'null'
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
                   createdAt:
                     type: string
                   editedAt:
@@ -4757,9 +4766,7 @@ paths:
                 type:
                   type: string
                 groupId:
-                  type:
-                  - integer
-                  - 'null'
+                  type: integer
                 media:
                   type: array
                   items:
@@ -4768,7 +4775,7 @@ paths:
                   type: 'null'
       responses:
         '200':
-          description: PATCH の groupId=0 を無視し、退会後も自分の本文を直せる
+          description: 投稿を更新して Post を返す
           content:
             application/json:
               schema:
@@ -6082,24 +6089,6 @@ paths:
                 - code
                 - message
                 - errors
-        '404':
-          description: コントローラーでは見えたが、サービスまでに退会したら 404 で行を作らない
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: string
-                  message:
-                    type: string
-                  errors:
-                    type: array
-                    items: {}
-                required:
-                - code
-                - message
-                - errors
         '409':
           description: 中止なら 409
           content:
@@ -6143,7 +6132,7 @@ paths:
       - Api::Timeline
       responses:
         '200':
-          description: 参加していなければ空の成功
+          description: tab=following は、自分とフォローしている人の投稿だけ。tab=groups は、参加中のグループの投稿だけ
           content:
             application/json:
               schema:
@@ -6381,14 +6370,10 @@ paths:
         in: query
         required: false
         schema:
-          oneOf:
-          - type: array
-            items:
-              type: string
-          - type: string
+          type: string
       responses:
         '200':
-          description: groups を受け、参加中のグループの新しい他人だけ数える
+          description: 自分以外の新しい投稿を数える（since がなければ全部）。tab=groups は、参加中のグループの投稿だけ
           content:
             application/json:
               schema:
@@ -6399,7 +6384,7 @@ paths:
                 required:
                 - count
         '400':
-          description: tab=["groups"] は今までどおり400
+          description: 読めない since は 400
           content:
             application/json:
               schema:
