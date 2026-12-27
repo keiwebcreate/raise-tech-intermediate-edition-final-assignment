@@ -12,6 +12,14 @@ export const postCard = (page: Page, text: string) =>
 export const composeDialog = (page: Page) =>
   page.getByRole('dialog').filter({ has: page.getByRole('textbox', { name: '本文' }) })
 
+// 本を選ぶモーダル（M-07）
+export const bookPicker = (page: Page) =>
+  page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '本を選ぶ' }) })
+
+// 投稿の入力欄に付けた本
+export const attachedBook = (page: Page) =>
+  composeDialog(page).locator('[data-test="attached-book"]')
+
 // パソコン・タブレットは左のメニュー、スマホは右下の丸いボタン
 export async function openCompose(page: Page) {
   await page.locator('[data-test="compose"], [data-test="compose-fab"]').click()

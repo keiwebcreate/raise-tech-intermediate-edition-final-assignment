@@ -6,9 +6,20 @@ import {
   candidate,
   mockSearch,
   newTitle,
+  readSuggestion,
   saveRecord,
+  shelfDialog,
 } from '../../fixtures/books.ts'
-import { composeDialog, newText, openCompose, openPost, writePost } from '../../fixtures/posts.ts'
+import {
+  attachedBook,
+  bookPicker,
+  composeDialog,
+  newText,
+  openCompose,
+  openPost,
+  postCard,
+  writePost,
+} from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
@@ -18,8 +29,7 @@ export type TargetPage = { name: string; open: (page: Page) => Promise<void> }
 // 長い題名と感想と表紙を持つ記録を1つ作り、本の ID と利用者を返す（はみ出しも確かめられるように）
 async function withRecord(page: Page) {
   const user = await signUp(page)
-  const title = newTitle('とても長い題名の本ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ')
-  const book = await addManualBook(page, title)
+  const book = await addManualBook(page, longTitle())
   await attachCover(page)
   await saveRecord(page, {
     status: '読了',
@@ -28,6 +38,20 @@ async function withRecord(page: Page) {
     onlyMe: false,
   })
   return { user, book }
+}
+
+// はみ出しを確かめるための、長い題名
+const longTitle = () =>
+  newTitle('とても長い題名の本ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ')
+
+// 長い題名の本を作り、本のページを開く
+async function openBookPage(page: Page) {
+  await signUp(page)
+  const book = await addManualBook(page, longTitle())
+  await saveRecord(page, { status: '読みたい' })
+  await page.goto(`/books/${book.id}`)
+  await page.getByRole('button', { name: 'この本について投稿する' }).waitFor()
+  return book
 }
 
 // はみ出しを確かめるための、長い英字の本文（毎回違う言葉で探せるようにする）
@@ -76,6 +100,54 @@ export const TARGET_PAGES: TargetPage[] = [
       await signUp(page)
       await openCompose(page)
       await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(longText())
+    },
+  },
+  {
+    name: '投稿のモーダル（本を付けた形）',
+    open: async (page) => {
+      await openBookPage(page)
+      await page.getByRole('button', { name: 'この本について投稿する' }).click()
+      await attachedBook(page).waitFor()
+      await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(longText())
+    },
+  },
+  {
+    name: '本を選ぶモーダル',
+    open: async (page) => {
+      await signUp(page)
+      await mockSearch(page, [
+        candidate({ title: longTitle(), myStatus: 'reading', bookId: 1 }),
+        candidate({ ndlId: 'e2e-2' }),
+      ])
+      await openCompose(page)
+      await composeDialog(page).getByRole('button', { name: '本を付ける' }).click()
+      const picker = bookPicker(page)
+      await picker.getByLabel('題名か ISBN で探す').fill('薔薇')
+      await picker.getByRole('button', { name: '検索', exact: true }).click()
+      await picker.getByText('出典：国立国会図書館書誌データ').waitFor()
+    },
+  },
+  {
+    name: '本のページの「投稿」タブ',
+    open: async (page) => {
+      await openBookPage(page)
+      await page.getByRole('button', { name: 'この本について投稿する' }).click()
+      const text = longText()
+      await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(text)
+      await composeDialog(page).getByRole('button', { name: '投稿する' }).click()
+      await page.getByRole('tab', { name: '投稿', exact: true }).click()
+      await postCard(page, text).waitFor()
+    },
+  },
+  {
+    name: '読了のおすすめ',
+    open: async (page) => {
+      await signUp(page)
+      await addManualBook(page)
+      const dialog = shelfDialog(page)
+      await dialog.getByRole('radio', { name: '読了' }).check()
+      await dialog.getByRole('button', { name: '保存する' }).click()
+      await readSuggestion(page).waitFor()
     },
   },
   {

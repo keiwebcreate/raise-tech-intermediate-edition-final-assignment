@@ -78,15 +78,24 @@ export async function attachCover(page: Page) {
   await expect(dialog.getByRole('button', { name: '表紙を変える' })).toBeVisible()
 }
 
+// 読了にしたときの投稿のおすすめ（BK-05）
+export const readSuggestion = (page: Page) =>
+  page.getByRole('dialog').filter({ hasText: '読み終えた感想を投稿しますか？' })
+
 type Record = {
   status: '読みたい' | '読書中' | '読了'
   stars?: number
   review?: string
   onlyMe?: boolean
+  suggestion?: '投稿する' | 'あとで' // 読了にしたときに出る問いに、どちらを押すか
 }
 
-// 開いているモーダルに入力して、保存する
-export async function saveRecord(page: Page, { status, stars, review, onlyMe }: Record) {
+// 開いているモーダルに入力して、保存する。
+// 「読了」は、読了に変える保存（新しい記録・読書中などから）に使う。もともと読了の記録では問いが出ない
+export async function saveRecord(
+  page: Page,
+  { status, stars, review, onlyMe, suggestion = 'あとで' }: Record,
+) {
   const dialog = shelfDialog(page)
   await dialog.getByRole('radio', { name: status }).check()
   // 星のラジオボタンは画面に見えない形なので、キーボードで選ぶ
@@ -95,4 +104,8 @@ export async function saveRecord(page: Page, { status, stars, review, onlyMe }: 
   if (onlyMe) await dialog.getByRole('radio', { name: '自分だけ' }).check()
   await dialog.getByRole('button', { name: '保存する' }).click()
   await expect(dialog).toBeHidden()
+  if (status !== '読了') return
+  const question = readSuggestion(page)
+  await question.getByRole('button', { name: suggestion }).click()
+  await expect(question).toBeHidden()
 }
