@@ -117,6 +117,7 @@ async function loadProfile() {
 function open() {
   profile.value = null
   state.value = 'loading'
+  shownFilter = 'all' // 前の人の絞り込みは持ち越さない
   resetShelf()
   resetPosts()
   void loadProfile()

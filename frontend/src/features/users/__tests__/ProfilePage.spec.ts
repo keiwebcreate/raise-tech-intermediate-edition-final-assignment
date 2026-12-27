@@ -405,6 +405,18 @@ describe('プロフィール（S-05）', () => {
       expect(bookshelfApi.fetchShelf).toHaveBeenLastCalledWith('hanako', 'all', null)
     })
 
+    it('別の人の本棚には、前の人の絞り込みを持ち越さない', async () => {
+      const { router } = await mountScreen('/users/taro?tab=bookshelf&status=read')
+
+      await router.push('/users/hanako')
+      await flushPromises()
+      await tab('bookshelf').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.query.status).toBe('all')
+      expect(bookshelfApi.fetchShelf).toHaveBeenLastCalledWith('hanako', 'all', null)
+    })
+
     it('遅れて届いた前の人の投稿は出さない', async () => {
       let answer: (value: ReturnType<typeof posts>) => void = () => {}
       vi.mocked(timelineApi.fetchUserPosts).mockReturnValueOnce(
