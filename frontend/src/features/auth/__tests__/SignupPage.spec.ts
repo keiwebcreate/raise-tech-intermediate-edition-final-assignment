@@ -72,7 +72,8 @@ describe('新規登録画面（S-02）', () => {
       displayName: form.displayName,
       password: form.password,
     })
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'))
+    // ホームの部品はこのとき初めて読み込む。ほかのチェックと同時に流すと、初期の1秒では足りないことがある
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'), { timeout: 5000 })
   })
 
   it('サーバーの項目ごとの誤りは、その欄の下に出す', async () => {
