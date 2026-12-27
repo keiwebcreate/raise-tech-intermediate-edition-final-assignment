@@ -1,0 +1,84 @@
+// グループの API と型（docs/features/group.md 7章、形は detailed-design.md 3.6・3.7）
+import type { UserListItem } from '@/features/users/usersApi'
+import { api } from '@/shared/api/client'
+import type { CursorPage } from '@/shared/useCursorList'
+
+export type JoinPolicy = 'open' | 'approval'
+export type GroupStatus = 'owner' | 'member' | 'pending'
+
+export type Group = {
+  id: number
+  name: string
+  description: string | null
+  joinPolicy: JoinPolicy
+  memberCount: number // 承認待ちは入らない
+  owner: { id: number; username: string; displayName: string; iconUrl: string | null }
+  myStatus: GroupStatus | null
+  createdAt: string
+}
+
+export type GroupMember = { user: UserListItem; joinedAt: string; isOwner: boolean }
+export type GroupJoinRequest = { user: UserListItem; requestedAt: string }
+export type GroupInput = { name: string; description?: string; joinPolicy: JoinPolicy }
+
+export async function fetchJoinedGroups(cursor: string | null): Promise<CursorPage<Group>> {
+  const { data } = await api.get<CursorPage<Group>>('/groups', {
+    params: { tab: 'joined', ...(cursor !== null && { cursor }) },
+  })
+  return data
+}
+
+export async function exploreGroups(q: string, cursor: string | null): Promise<CursorPage<Group>> {
+  const { data } = await api.get<CursorPage<Group>>('/groups', {
+    params: { tab: 'explore', ...(q && { q }), ...(cursor !== null && { cursor }) },
+  })
+  return data
+}
+
+export async function fetchGroup(id: number): Promise<Group> {
+  const { data } = await api.get<Group>(`/groups/${id}`)
+  return data
+}
+
+export async function createGroup(input: GroupInput): Promise<Group> {
+  const { data } = await api.post<Group>('/groups', input)
+  return data
+}
+
+// 参加と申請。どちらになるかは、サーバーが参加方法で決める
+export async function joinGroup(id: number): Promise<Group> {
+  const { data } = await api.put<Group>(`/groups/${id}/membership`)
+  return data
+}
+
+// 退会と申請の取り下げ
+export async function leaveGroup(id: number): Promise<Group> {
+  const { data } = await api.delete<Group>(`/groups/${id}/membership`)
+  return data
+}
+
+async function fetchPeople<T>(path: string, cursor: string | null): Promise<CursorPage<T>> {
+  const { data } = await api.get<CursorPage<T>>(path, {
+    params: cursor === null ? undefined : { cursor },
+  })
+  return data
+}
+
+export function fetchGroupMembers(id: number, cursor: string | null) {
+  return fetchPeople<GroupMember>(`/groups/${id}/members`, cursor)
+}
+
+export function fetchJoinRequests(id: number, cursor: string | null) {
+  return fetchPeople<GroupJoinRequest>(`/groups/${id}/requests`, cursor)
+}
+
+export async function approveRequest(id: number, username: string): Promise<GroupMember> {
+  const { data } = await api.put<GroupMember>(
+    `/groups/${id}/members/${encodeURIComponent(username)}`,
+  )
+  return data
+}
+
+export async function rejectRequest(id: number, username: string): Promise<void> {
+  await api.delete(`/groups/${id}/requests/${encodeURIComponent(username)}`)
+}

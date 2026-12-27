@@ -10,6 +10,9 @@ export function hasVisibleCharacter(text: string): boolean {
   return /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text)
 }
 
+// 表示名とグループ名に使えない文字（改行や NUL などの目に見えない文字）
+export const NAME_FORBIDDEN_CHARACTERS = /[\p{Cc}\u2028\u2029]/u
+
 // 前後の空白と改行を取る。サーバーの User.trim（[[:space:]]）と同じ範囲にする
 // （JavaScript の trim() は U+FEFF を取り、U+0085 を取らないので使わない）。
 // 後ろは「直前が空白でない所」からだけ探す（長い空白の並びで時間がかからないように）
