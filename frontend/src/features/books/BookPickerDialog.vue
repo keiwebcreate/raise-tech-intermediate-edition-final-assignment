@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiClose } from '@mdi/js'
-import { onUnmounted, ref, watch } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { useSnackbarStore } from '@/shared/snackbarStore'
@@ -19,11 +19,20 @@ const query = ref('')
 const acting = ref(false)
 let opening = { closed: false } // 開くたびに1つ。閉じたあとに届いた返事は使わない
 
-watch(open, () => {
+// 開くボタンを Vuetify に渡していないので、閉じたあとのフォーカスは自分で戻す
+let returnTo: HTMLElement | null = null
+
+watch(open, async (value) => {
   opening.closed = true
   opening = { closed: false }
   query.value = ''
   acting.value = false
+  if (value) {
+    returnTo = document.activeElement as HTMLElement | null
+    return
+  }
+  await nextTick()
+  returnTo?.focus({ preventScroll: true })
 })
 onUnmounted(() => (opening.closed = true))
 

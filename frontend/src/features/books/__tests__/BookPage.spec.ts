@@ -243,6 +243,39 @@ describe('本のページ（S-09）', () => {
       expect(contents()).toEqual(['この本の投稿'])
     })
 
+    it('本の読み込みに失敗して読み直したあとも、投稿を読む', async () => {
+      vi.mocked(booksApi.fetchBook).mockRejectedValueOnce(offline)
+      await mountScreen('/books/7?tab=posts')
+
+      await click('[data-test="reload"]')
+
+      expect(contents()).toEqual(['この本の投稿'])
+    })
+
+    it('投稿の中の、この本の欄を押しても「投稿」のまま', async () => {
+      const { router } = await mountScreen('/books/7?tab=posts')
+
+      await body().get('article a[href^="/books/7"]').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/books/7?tab=posts')
+    })
+
+    it('タブと中身が結び付いている（画面読み上げ向け）', async () => {
+      await mountScreen('/books/7')
+
+      for (const name of ['感想', '投稿']) {
+        await tab(name).trigger('click')
+        await flushPromises()
+        const panel = body().get('[role="tabpanel"]')
+
+        expect(panel.attributes('id')).toBeTruthy()
+        expect(tab(name).attributes('aria-controls')).toBe(panel.attributes('id'))
+        expect(tab(name).attributes('id')).toBeTruthy()
+        expect(panel.attributes('aria-labelledby')).toBe(tab(name).attributes('id'))
+      }
+    })
+
     it('別の本へ移ったら、その本の投稿を読み直す', async () => {
       const { router } = await mountScreen('/books/7?tab=posts')
 

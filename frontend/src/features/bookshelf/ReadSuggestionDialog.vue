@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { useComposerStore } from '@/features/posts/composerStore'
+import { POST_MAX_LENGTH } from '@/features/posts/postLimits'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { countCharacters, trimContent } from '@/shared/text'
 import { useReadSuggestionStore } from './readSuggestionStore'
 
 // 読了のときの投稿のおすすめ（BK-05。book.md 5.5）
-const POST_MAX_LENGTH = 280
-
 const suggestion = useReadSuggestionStore()
 const composer = useComposerStore()
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { mdiAccountCircle, mdiDeleteOutline, mdiDotsHorizontal, mdiPencilOutline } from '@mdi/js'
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import BookCover from '@/features/books/BookCover.vue'
 import { toApiError } from '@/shared/api/errors'
@@ -16,6 +16,13 @@ import { deletePost, type Post } from './postsApi'
 const props = defineProps<{ post: Post; detail?: boolean }>()
 
 const router = useRouter()
+const route = useRoute()
+
+// 付いた本のページ。その本のページの中では今の URL のまま（「投稿」タブから「感想」へ戻さない）
+const bookTo = computed(() => {
+  const id = props.post.book?.id
+  return route.name === 'book' && Number(route.params.id) === id ? route.fullPath : `/books/${id}`
+})
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
 
@@ -123,7 +130,7 @@ async function remove() {
 
       <p class="content" data-test="content">{{ post.content }}</p>
 
-      <RouterLink v-if="post.book" :to="`/books/${post.book.id}`" class="book">
+      <RouterLink v-if="post.book" :to="bookTo" class="book">
         <BookCover :title="post.book.title" />
         <span class="book-text">
           <span class="book-title">{{ post.book.title }}</span>

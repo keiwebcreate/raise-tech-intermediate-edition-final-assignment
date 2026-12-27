@@ -179,6 +179,20 @@ describe('本を選ぶ（M-07）', () => {
     expect(picked()).toEqual([book])
   })
 
+  it('閉じたら、開く前に操作していた所（「本を付ける」）へ戻る', async () => {
+    const opener = document.body.appendChild(document.createElement('button'))
+    const { wrapper } = await mountPart(BookPickerDialog, { modelValue: false })
+    opener.focus()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    searchBox().element.focus()
+
+    await wrapper.setProps({ modelValue: false })
+    await flushPromises()
+
+    expect(document.activeElement).toBe(opener)
+  })
+
   it('手で入れた本は、そのまま返して閉じる（本棚の記録は開かない）', async () => {
     vi.mocked(booksApi.createBook).mockResolvedValue(book)
     const { picked, closed } = await setup()

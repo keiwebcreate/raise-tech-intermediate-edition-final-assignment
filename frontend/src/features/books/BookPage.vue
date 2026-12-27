@@ -77,6 +77,7 @@ function open(id: number) {
   resetPosts()
   void loadBook()
   void loadReviews()
+  if (tab.value === 'posts') void loadPosts() // 読み直し（下の watch は、ここでは動かない）
 }
 
 // 「投稿」は、そのタブを開いたときに読む
@@ -189,11 +190,17 @@ const publication = computed(() =>
       </section>
 
       <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
-        <v-tab value="reviews">感想</v-tab>
-        <v-tab value="posts">投稿</v-tab>
+        <v-tab id="book-tab-reviews" value="reviews" aria-controls="book-tabpanel">感想</v-tab>
+        <v-tab id="book-tab-posts" value="posts" aria-controls="book-tabpanel">投稿</v-tab>
       </v-tabs>
 
-      <section v-if="tab === 'reviews'" role="tabpanel" aria-label="感想">
+      <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
+      <section
+        v-if="tab === 'reviews'"
+        id="book-tabpanel"
+        role="tabpanel"
+        aria-labelledby="book-tab-reviews"
+      >
         <v-skeleton-loader v-if="reviewStatus === 'loading'" type="list-item-avatar-three-line" />
         <div v-else-if="reviewStatus === 'failed'" class="text-center pa-4">
           <p role="alert" class="mb-2">読み込みに失敗しました</p>
@@ -228,7 +235,7 @@ const publication = computed(() =>
         />
       </section>
 
-      <section v-else role="tabpanel" aria-label="投稿">
+      <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-posts">
         <v-skeleton-loader v-if="postStatus === 'loading'" type="list-item-avatar-three-line" />
         <div v-else-if="postStatus === 'failed'" class="text-center pa-4">
           <p role="alert" class="mb-2">読み込みに失敗しました</p>

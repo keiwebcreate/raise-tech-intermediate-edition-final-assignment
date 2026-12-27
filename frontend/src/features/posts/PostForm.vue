@@ -10,6 +10,7 @@ import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
+import { POST_MAX_LENGTH } from './postLimits'
 import { createPost, updatePost, type Post } from './postsApi'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
@@ -22,8 +23,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ done: [] }>()
 
-const MAX_LENGTH = 280
-
 const snackbar = useSnackbarStore()
 // 作成と編集で失敗の文言が違う。この部品は開くたびに作り直す（中で切り替えない）
 const { errors, message, submitting, submit } = useForm({
@@ -35,7 +34,7 @@ const { errors, message, submitting, submit } = useForm({
 const initial = props.post?.content ?? props.initialContent ?? ''
 const content = ref(initial)
 const trimmed = computed(() => trimContent(content.value))
-const remaining = computed(() => MAX_LENGTH - countCharacters(trimmed.value))
+const remaining = computed(() => POST_MAX_LENGTH - countCharacters(trimmed.value))
 const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0)
 
 // 付ける本（1冊）。表紙の画像は出さず、いつも色カード（N-25）
@@ -176,6 +175,18 @@ defineExpose({
 /* 「本を付ける」は左、残りの文字数と投稿のボタンは右 */
 .attach {
   margin-right: auto;
+}
+/* とても狭い画面（320px など）でも1段に収める：「本を付ける」の絵を省き、間隔を詰める */
+@media (max-width: 359px) {
+  .tools {
+    column-gap: 8px;
+  }
+  .attach {
+    padding: 0 4px;
+  }
+  .attach :deep(.v-btn__prepend) {
+    display: none;
+  }
 }
 .remaining {
   font-size: 0.8125rem;
