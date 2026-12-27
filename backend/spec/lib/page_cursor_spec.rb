@@ -74,4 +74,21 @@ RSpec.describe PageCursor do
       expect(described_class.decode(next_cursor, i: :id)).to eq(i: 20)
     end
   end
+
+  describe "件数を指定した paginate（コメントは50件ずつ）" do
+    def page(count)
+      described_class.paginate((1..count).to_a, size: 50) { |last| { i: last } }
+    end
+
+    it "50件ちょうどなら nextCursor は nil" do
+      expect(page(50)).to eq([ (1..50).to_a, nil ])
+    end
+
+    it "51件なら50件と、50件目の目印" do
+      items, next_cursor = page(51)
+
+      expect(items).to eq((1..50).to_a)
+      expect(described_class.decode(next_cursor, i: :id)).to eq(i: 50)
+    end
+  end
 end

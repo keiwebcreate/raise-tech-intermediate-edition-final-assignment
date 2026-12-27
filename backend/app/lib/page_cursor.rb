@@ -28,11 +28,11 @@ module PageCursor
     raise ApiError.bad_request
   end
 
-  # rows は FETCH_SIZE 件まで読んだもの。[ 返す20件, nextCursor ] を返す。
+  # rows は size より1件多くまで読んだもの。[ 返す size 件, nextCursor ] を返す。
   # ブロックには返す最後の行が渡るので、目印に入れる値を返す
-  def self.paginate(rows)
-    items = rows.first(PAGE_SIZE)
-    next_cursor = rows.size > PAGE_SIZE ? encode(yield(items.last)) : nil
+  def self.paginate(rows, size: PAGE_SIZE)
+    items = rows.first(size)
+    next_cursor = rows.size > size ? encode(yield(items.last)) : nil
     [ items, next_cursor ]
   end
 

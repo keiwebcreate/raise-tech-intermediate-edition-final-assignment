@@ -40,6 +40,21 @@ Rails.application.routes.draw do
         delete ":id/like", action: :destroy
         get ":id/likes", action: :index
       end
+      # コメント（comment.md 7章）。投稿の下の URL と、コメントの id の URL がある
+      scope :posts, controller: :comments, constraints: { id: /\d+/ } do
+        get ":id/comments", action: :index
+        post ":id/comments", action: :create
+      end
+      scope :comments, controller: :comments, constraints: { id: /\d+/ } do
+        get ":id/replies", action: :replies
+        delete ":id", action: :destroy
+      end
+      # コメントのいいね（like.md 7章）
+      scope :comments, controller: :comment_likes, constraints: { id: /\d+/ } do
+        put ":id/like", action: :update
+        delete ":id/like", action: :destroy
+        get ":id/likes", action: :index
+      end
       # タイムライン（timeline.md 7章）
       scope :timeline, controller: :timeline do
         get "/", action: :index

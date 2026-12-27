@@ -48,6 +48,14 @@ class ApiError < StandardError
     not_found(code: "POST_NOT_FOUND", message: "この投稿は見つかりません")
   end
 
+  def self.comment_not_found
+    not_found(code: "COMMENT_NOT_FOUND", message: "このコメントは見つかりません")
+  end
+
+  def self.parent_comment_not_found
+    not_found(code: "PARENT_COMMENT_NOT_FOUND", message: "返信先のコメントは削除されました")
+  end
+
   def self.not_group_member
     new(status: :conflict, code: "NOT_GROUP_MEMBER", message: "このグループには投稿できません")
   end

@@ -933,6 +933,8 @@ paths:
                           type: integer
                         liked:
                           type: boolean
+                        commentCount:
+                          type: integer
                       required:
                       - id
                       - type
@@ -946,6 +948,7 @@ paths:
                       - canDelete
                       - likeCount
                       - liked
+                      - commentCount
                   nextCursor:
                     type: 'null'
                 required:
@@ -1336,6 +1339,471 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/comments/{id}":
+    delete:
+      summary: destroy
+      tags:
+      - Api::Comment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: 204 で、下の返信も消える
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 他人のコメントは 404 で、消えない。投稿した人でも同じ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/comments/{id}/like":
+    delete:
+      summary: destroy
+      tags:
+      - Api::CommentLike
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: いいねを取り消して、残りの数を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked:
+                    type: boolean
+                  likeCount:
+                    type: integer
+                required:
+                - liked
+                - likeCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないコメントは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    put:
+      summary: update
+      tags:
+      - Api::CommentLike
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '200':
+          description: いいねして、ほかの人の分も入った数を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  liked:
+                    type: boolean
+                  likeCount:
+                    type: integer
+                required:
+                - liked
+                - likeCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないコメントは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/comments/{id}/likes":
+    get:
+      summary: index
+      tags:
+      - Api::CommentLike
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 新しくいいねした順に返す。following・followedBy は見ている自分から見た値
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        displayName:
+                          type: string
+                        iconUrl:
+                          type: 'null'
+                        isMe:
+                          type: boolean
+                        following:
+                          type: boolean
+                        followedBy:
+                          type: boolean
+                        bio:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - id
+                      - username
+                      - displayName
+                      - iconUrl
+                      - isMe
+                      - following
+                      - followedBy
+                      - bio
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印は、コメントがなくても 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないコメントは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/comments/{id}/replies":
+    get:
+      summary: replies
+      tags:
+      - Api::Comment
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 返信の返信も1つの並びで古い順に返す。返信先は replyTo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        postId:
+                          type: integer
+                        parentCommentId:
+                          type: integer
+                        rootCommentId:
+                          type: integer
+                        replyTo:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                            isMe:
+                              type: boolean
+                            following:
+                              type: boolean
+                            followedBy:
+                              type: boolean
+                            bio:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                          - isMe
+                          - following
+                          - followedBy
+                          - bio
+                        createdAt:
+                          type: string
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        replyCount:
+                          type: integer
+                        threadReplyCount:
+                          type: integer
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                      required:
+                      - id
+                      - postId
+                      - parentCommentId
+                      - rootCommentId
+                      - replyTo
+                      - content
+                      - author
+                      - createdAt
+                      - likeCount
+                      - liked
+                      - replyCount
+                      - threadReplyCount
+                      - mine
+                      - canDelete
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印は、コメントがなくても 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 返信の id は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/media/covers":
     post:
       summary: covers
@@ -1596,6 +2064,8 @@ paths:
                     type: integer
                   liked:
                     type: boolean
+                  commentCount:
+                    type: integer
                 required:
                 - id
                 - type
@@ -1609,6 +2079,7 @@ paths:
                 - canDelete
                 - likeCount
                 - liked
+                - commentCount
         '401':
           description: ログインしていなければ 401
           content:
@@ -1838,6 +2309,8 @@ paths:
                     type: integer
                   liked:
                     type: boolean
+                  commentCount:
+                    type: integer
                 required:
                 - id
                 - type
@@ -1851,6 +2324,7 @@ paths:
                 - canDelete
                 - likeCount
                 - liked
+                - commentCount
         '401':
           description: ログインしていなければ 401
           content:
@@ -2001,6 +2475,8 @@ paths:
                     type: integer
                   liked:
                     type: boolean
+                  commentCount:
+                    type: integer
                 required:
                 - id
                 - type
@@ -2014,6 +2490,7 @@ paths:
                 - canDelete
                 - likeCount
                 - liked
+                - commentCount
         '401':
           description: ログインしていなければ 401
           content:
@@ -2052,6 +2529,347 @@ paths:
                 - errors
         '422':
           description: 入力の誤りは項目ごとの 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/posts/{id}/comments":
+    get:
+      summary: index
+      tags:
+      - Api::Comment
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 投稿に直接付いたコメントを古い順に返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        postId:
+                          type: integer
+                        parentCommentId:
+                          type: 'null'
+                        rootCommentId:
+                          type: 'null'
+                        replyTo:
+                          type: 'null'
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                            isMe:
+                              type: boolean
+                            following:
+                              type: boolean
+                            followedBy:
+                              type: boolean
+                            bio:
+                              type:
+                              - string
+                              - 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                          - isMe
+                          - following
+                          - followedBy
+                          - bio
+                        createdAt:
+                          type: string
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        replyCount:
+                          type: integer
+                        threadReplyCount:
+                          type: integer
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                      required:
+                      - id
+                      - postId
+                      - parentCommentId
+                      - rootCommentId
+                      - replyTo
+                      - content
+                      - author
+                      - createdAt
+                      - likeCount
+                      - liked
+                      - replyCount
+                      - threadReplyCount
+                      - mine
+                      - canDelete
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印は、投稿がなくても 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    post:
+      summary: create
+      tags:
+      - Api::Comment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                parentCommentId:
+                  type: integer
+              required:
+              - content
+      responses:
+        '201':
+          description: 返信の返信は、返信先の人と、一番上のコメントの id を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  postId:
+                    type: integer
+                  parentCommentId:
+                    type:
+                    - integer
+                    - 'null'
+                  rootCommentId:
+                    type:
+                    - integer
+                    - 'null'
+                  replyTo:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                  content:
+                    type: string
+                  author:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                      isMe:
+                        type: boolean
+                      following:
+                        type: boolean
+                      followedBy:
+                        type: boolean
+                      bio:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                    - isMe
+                    - following
+                    - followedBy
+                    - bio
+                  createdAt:
+                    type: string
+                  likeCount:
+                    type: integer
+                  liked:
+                    type: boolean
+                  replyCount:
+                    type: integer
+                  threadReplyCount:
+                    type: integer
+                  mine:
+                    type: boolean
+                  canDelete:
+                    type: boolean
+                required:
+                - id
+                - postId
+                - parentCommentId
+                - rootCommentId
+                - replyTo
+                - content
+                - author
+                - createdAt
+                - likeCount
+                - liked
+                - replyCount
+                - threadReplyCount
+                - mine
+                - canDelete
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 返信先がなければ 404 PARENT_COMMENT_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 空の本文・長すぎる本文は 422
           content:
             application/json:
               schema:
@@ -2423,6 +3241,8 @@ paths:
                               type: integer
                             liked:
                               type: boolean
+                            commentCount:
+                              type: integer
                           required:
                           - id
                           - type
@@ -2436,6 +3256,7 @@ paths:
                           - canDelete
                           - likeCount
                           - liked
+                          - commentCount
                       required:
                       - kind
                       - post
