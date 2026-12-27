@@ -50,6 +50,20 @@ RSpec.describe GroupMemberList do
     expect(last_cursor).to be_nil
   end
 
+  # ロックの外で読み直すと、その間にグループが消えたときに 500 になる
+  it "グループを読むのは1回だけで、各行にはその Group が入る" do
+    group
+    member
+
+    queries = []
+    listener = ->(_name, _start, _finish, _id, payload) { queries << payload[:sql] unless payload[:cached] }
+    rows = ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { list.first }
+
+    expect(queries.grep(/FROM `groups`/).size).to eq(1)
+    expect(rows.map { |row| row.association(:group).loaded? }).to eq([ true, true ])
+    expect(rows.map { |row| row.group.owner_id }).to eq([ owner.id, owner.id ])
+  end
+
   it "承認制では、関係ない人と承認待ちの人は 409" do
     applicant = create(:group_membership, :pending, group: group).user
 

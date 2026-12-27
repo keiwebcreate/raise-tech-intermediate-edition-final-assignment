@@ -82,6 +82,10 @@ class ApiError < StandardError
     new(status: :unprocessable_content, code: "OWNER_CANNOT_LEAVE", message: "管理者は退会できません")
   end
 
+  def self.cannot_remove_owner
+    new(status: :unprocessable_content, code: "CANNOT_REMOVE_OWNER", message: "管理者は外せません")
+  end
+
   def self.event_closed
     new(status: :conflict, code: "EVENT_CLOSED", message: "申し込みは締め切りました")
   end

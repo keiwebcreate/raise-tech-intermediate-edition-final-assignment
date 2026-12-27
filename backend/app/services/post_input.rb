@@ -19,13 +19,16 @@ module PostInput
 
   # ★保存のトランザクションの、いちばん先に呼ぶ。グループの行を共有ロックして、もう一度確かめる。
   # 退会は同じ行を排他ロックするので、確かめたあと保存が終わるまで抜けられない。
-  # クエリキャッシュは使わない（find_group のときの「参加中」が残っていると、そのあとの退会を見落とす）
+  # クエリキャッシュは使わない（find_group のときの「参加中」が残っていると、そのあとの退会を見落とす）。
+  # 読んだグループは post.group に入れ直す。ハッシュタグの記録が、ロックの前に読んだ古い参加方法を見ないように
   def self.recheck_group!(post)
     return unless post.group_id
 
     Post.uncached do
       group = Group.lock("FOR SHARE").find_by(id: post.group_id)
       raise ApiError.not_group_member unless group&.member?(post.user)
+
+      post.group = group
     end
   end
 

@@ -31,27 +31,49 @@ class EventParticipationService
     end
   end
 
-  # 退会で、その人の申し込みをまとめて取り消す（group.md 4.6）。events は対象にするイベントの範囲。
-  # 締め切りの前なら、空いた席は繰り上がる。
+  # グループの退会・メンバーを外すときに、その人の申し込みをまとめて取り消す（group.md 4.6・4.8）。
+  # events は対象にするイベントの範囲。締め切りの前なら、空いた席は繰り上がる。
   # ★いちばん外側が READ COMMITTED のトランザクションの中から呼ぶ
   def self.withdraw_all(user:, events:)
     ids = events.applied_by(user, now: Time.current).pluck(:id)
     return if ids.empty?
 
-    # イベントは id の小さい順にまとめてロックする（別の退会と待ち合わないように。database-design.md 6.1）
-    locked = Event.where(id: ids).order(:id).lock.to_a
+    locked = lock_events(ids)
     # 自分の申し込みも、ロックを取ったあとに、まとめてロックして読む
     mine = EventParticipation.where(event_id: ids, user_id: user.id).lock.index_by(&:event_id)
 
     locked.each do |event|
       # ロックを待っている間に、中止・終了・取り消しになっていたら、何もしない
-      next if event.canceled_at || event.ended?(Time.current)
+      next unless event.active?(Time.current)
 
       participation = mine[event.id] or next
       participation.destroy!
       # 通知 #8 は、ここに足す
       promote!(event) if participation.status == "participating"
     end
+  end
+
+  # 承認制に変えるときに、member の行がない人（承認待ち・抜けた人も）の申し込みを取り消す（group.md 4.8）。
+  # 中止していない、終わっていないイベントが対象（始まっているものも）。
+  # ★グループの行を排他ロックした、READ COMMITTED のトランザクションの中から呼ぶ
+  # （申し込みはグループの行を共有ロックするので、この間に、メンバーでない人の行は増えない）
+  def self.withdraw_non_members(group:)
+    members = GroupMembership.where(group_id: group.id, status: "member").select(:user_id)
+    applications = EventParticipation.where.not(user_id: members)
+    ids = Event.in_group(group).active(Time.current).where(id: applications.select(:event_id)).pluck(:id)
+    return if ids.empty?
+
+    # ロックを待っている間に、中止・終了になったイベントは、何もしない
+    targets = lock_events(ids).select { |event| event.active?(Time.current) }
+    rows = applications.where(event_id: targets.map(&:id)).lock.to_a
+    return if rows.empty?
+
+    # ★1つのイベントの「参加」と「キャンセル待ち」を両方とも消してから繰り上げる
+    # （先に繰り上げると、取り消すはずのキャンセル待ちの人が参加者になってしまう）。消すのは全部まとめて1回
+    EventParticipation.where(id: rows.map(&:id)).delete_all
+    seated_ids = rows.select { |row| row.status == "participating" }.to_set(&:event_id)
+    # 通知 #13 は、ここに足す
+    targets.each { |event| promote!(event) if seated_ids.include?(event.id) }
   end
 
   # 中止（event.md 4.7）。開催者だけ。もう中止なら何もしない。
@@ -84,6 +106,11 @@ class EventParticipationService
     end
   end
 
+  # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）
+  def self.lock_events(ids)
+    Event.where(id: ids).order(:id).lock.to_a
+  end
+
   # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
   # first は、イベントの行をロックする前に、同じトランザクションの中で行うこと（ロックの順番のため）。
   # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
@@ -110,5 +137,5 @@ class EventParticipationService
       raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
     end
   end
-  private_class_method :with_locked_event, :check_group!
+  private_class_method :lock_events, :with_locked_event, :check_group!
 end
