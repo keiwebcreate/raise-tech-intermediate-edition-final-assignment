@@ -162,27 +162,35 @@ describe('PostCard（投稿1件）', () => {
       expect(useSnackbarStore(pinia).message).toBe('投稿を削除しました')
     })
 
-    it.each([
-      [
-        'サーバーの失敗',
+    it('サーバーの失敗は文言を出し、知らせない', async () => {
+      vi.mocked(postsApi.deletePost).mockRejectedValue(
         new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE),
-        '削除に失敗しました。時間をおいて再度お試しください',
-      ],
-      [
-        'もう消えている投稿',
-        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
-        'この投稿は見つかりません',
-      ],
-    ])('%sは文言を出し、知らせない', async (_name, error, text) => {
-      vi.mocked(postsApi.deletePost).mockRejectedValue(error)
+      )
       const collected = collectPostEvents()
       scope = collected.scope
       const { pinia } = await openConfirm()
 
       await click('[data-test="confirm"]')
 
-      expect(useSnackbarStore(pinia).message).toBe(text)
+      expect(useSnackbarStore(pinia).message).toBe(
+        '削除に失敗しました。時間をおいて再度お試しください',
+      )
       expect(collected.events).toEqual([])
+    })
+
+    // 別のタブなどで消されていた投稿。残しておくと、消せないカードが一覧に残る
+    it('もう消えている投稿は文言を出し、消えたことを知らせる', async () => {
+      vi.mocked(postsApi.deletePost).mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { pinia } = await openConfirm()
+
+      await click('[data-test="confirm"]')
+
+      expect(useSnackbarStore(pinia).message).toBe('この投稿は見つかりません')
+      expect(collected.events).toEqual([{ type: 'deleted', id: 5 }])
     })
   })
 })

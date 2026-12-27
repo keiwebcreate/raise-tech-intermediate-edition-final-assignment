@@ -44,6 +44,8 @@ async function remove() {
         ? '削除に失敗しました。時間をおいて再度お試しください'
         : failure.message,
     )
+    // もう消えていた投稿は、一覧からも外す（詳細なら前の画面へ）
+    if (failure.code === 'POST_NOT_FOUND') emitPostEvent({ type: 'deleted', id: props.post.id })
   } finally {
     removing.value = false
     confirming.value = false
