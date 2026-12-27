@@ -7,8 +7,8 @@ module Api
     wrap_parameters false
 
     def create
-      post = PostCreator.call(user: current_user,
-                              attributes: sent_attributes(:type, :content, :media, :book_id, :group_id, :event))
+      attributes = sent_attributes(:type, :content, :media, :book_id, :group_id, :event, :request_key)
+      post = PostCreator.call(user: current_user, attributes: attributes)
       render_post(post, status: :created)
     end
 
