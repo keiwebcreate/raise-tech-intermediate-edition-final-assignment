@@ -7,6 +7,7 @@ import { VApp } from 'vuetify/components'
 
 import * as authApi from '@/features/auth/authApi'
 import { useAuthStore } from '@/features/auth/authStore'
+import { useReadSuggestionStore } from '@/features/bookshelf/readSuggestionStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
@@ -14,6 +15,7 @@ import { ApiError } from '@/shared/api/errors'
 import AppLayout from '@/shared/layout/AppLayout.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useSnackbarStore } from '@/shared/snackbarStore'
+import { entry } from '../../../features/books/__tests__/fixtures'
 import { stubBrowserForVuetify } from '../../__tests__/browserStubs'
 
 vi.mock('@/features/auth/authApi')
@@ -57,6 +59,15 @@ describe('AppLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
+  })
+
+  it('読了のおすすめは、どの画面でもここで出す', async () => {
+    const { pinia } = await mountAt(1280)
+
+    useReadSuggestionStore(pinia).suggest(entry({ status: 'read' }))
+    await flushPromises()
+
+    expect(body().text()).toContain('読み終えた感想を投稿しますか？')
   })
   afterEach(() => {
     vi.unstubAllGlobals()

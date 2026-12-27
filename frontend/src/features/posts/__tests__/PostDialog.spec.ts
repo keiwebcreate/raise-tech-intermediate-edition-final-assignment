@@ -1,11 +1,13 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
 import * as postsApi from '@/features/posts/postsApi'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
+import { book } from '../../books/__tests__/fixtures'
 import { post } from './fixtures'
 import { mountPart } from './mountPosts'
 
@@ -25,7 +27,7 @@ describe('PostDialog（M-01）', () => {
   enableAutoUnmount(afterEach)
 
   async function setup() {
-    const { pinia } = await mountPart(PostDialog)
+    const { wrapper, pinia } = await mountPart(PostDialog)
     const composer = useComposerStore(pinia)
     const type = async (text: string) => {
       await body().get('textarea[name="content"]').setValue(text)
@@ -37,7 +39,7 @@ describe('PostDialog（M-01）', () => {
     }
     const textareaValue = () =>
       (body().get('textarea[name="content"]').element as HTMLTextAreaElement).value
-    return { composer, type, open, textareaValue }
+    return { wrapper, composer, type, open, textareaValue }
   }
 
   it('何も書いていなければ、確かめずに閉じる', async () => {
@@ -79,6 +81,56 @@ describe('PostDialog（M-01）', () => {
     await type('直した本文')
     await click('[data-test="close"]')
     expect(body().text()).toContain(DISCARD)
+  })
+
+  it('本を付けただけ・外しただけでも、閉じるときに確かめる', async () => {
+    const { wrapper, composer, open } = await setup()
+    await open(() => composer.openNew())
+    wrapper.findComponent(BookPickerDialog).vm.$emit('pick', book)
+    await flushPromises()
+
+    await click('[data-test="close"]')
+    expect(body().text()).toContain(DISCARD)
+    await click('[data-test="confirm"]')
+
+    await open(() => composer.openEdit(post({ book })))
+    await click('[data-test="remove-book"]')
+    await click('[data-test="close"]')
+    expect(composer.target).not.toBeNull()
+  })
+
+  it('本の付いた形で開くと本を出し、触らずに閉じるときは確かめない', async () => {
+    vi.mocked(postsApi.createPost).mockResolvedValue(post())
+    const { composer, type, open } = await setup()
+    await open(() => composer.openNew({ book }))
+    expect(body().get('[data-test="attached-book"]').text()).toContain(book.title)
+
+    await click('[data-test="close"]')
+    expect(composer.target).toBeNull()
+
+    await open(() => composer.openNew({ book }))
+    await type('本文')
+    await body().get('form').trigger('submit')
+    await flushPromises()
+    expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文', bookId: 7 })
+
+    // 次にふつうに開いたときは、本は付いていない
+    await open(() => composer.openNew())
+    expect(body().find('[data-test="attached-book"]').exists()).toBe(false)
+  })
+
+  it('本文と注意書きを入れて開ける。触らずに閉じるときは確かめない', async () => {
+    const { composer, open, textareaValue } = await setup()
+    await open(() => composer.openNew({ book, content: 'よかった', notice: '見えます' }))
+
+    expect(textareaValue()).toBe('よかった')
+    expect(body().get('[data-test="notice"]').text()).toBe('見えます')
+    await click('[data-test="close"]')
+    expect(composer.target).toBeNull()
+
+    await open(() => composer.openNew())
+    expect(textareaValue()).toBe('')
+    expect(body().find('[data-test="notice"]').exists()).toBe(false)
   })
 
   it('送っているあいだは閉じない', async () => {

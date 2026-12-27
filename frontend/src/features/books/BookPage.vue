@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { mdiAccountCircle, mdiMenuDown } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
 import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
 import { statusLabel } from '@/features/bookshelf/status'
+import { useComposerStore } from '@/features/posts/composerStore'
+import PostCard from '@/features/posts/PostCard.vue'
+import { onPostEvent } from '@/features/posts/postEvents'
+import { fetchBookPosts, type Post } from '@/features/posts/postsApi'
 import { toApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useCursorList } from '@/shared/useCursorList'
@@ -14,11 +18,15 @@ import BookCredit from './BookCredit.vue'
 import { fetchBook, fetchReviews, type BookDetail, type Review } from './booksApi'
 import StarRating from './StarRating.vue'
 
-// 本のページ（S-09）。今は「感想」だけ。「投稿」「イベント」のタブは、その機能ができたら足す
+// 本のページ（S-09）。タブは「感想」「投稿」。「イベント」は、その機能ができたら足す
 const route = useRoute()
+const router = useRouter()
+const composer = useComposerStore()
 
 // ほかの画面へ移る途中は null
 const bookId = computed(() => (route.name === 'book' ? Number(route.params.id) : null))
+// タブは URL の tab。知らない値は「感想」
+const tab = computed(() => (route.query.tab === 'posts' ? 'posts' : 'reviews'))
 
 const book = ref<BookDetail | null>(null)
 const state = ref<'loading' | 'ready' | 'notFound' | 'failed'>('loading')
@@ -33,6 +41,17 @@ const {
   load: loadReviews,
   loadMore,
 } = useCursorList<Review>((cursor) => fetchReviews(shownId, cursor))
+
+const {
+  items: posts,
+  status: postStatus,
+  loadingMore: loadingMorePosts,
+  moreError: morePostsError,
+  hasMore: hasMorePosts,
+  load: loadPosts,
+  loadMore: loadMorePosts,
+  reset: resetPosts,
+} = useCursorList<Post>((cursor) => fetchBookPosts(shownId, cursor))
 
 let generation = 0
 
@@ -55,17 +74,54 @@ function open(id: number) {
   shownId = id
   book.value = null
   state.value = 'loading'
+  resetPosts()
   void loadBook()
   void loadReviews()
+  if (tab.value === 'posts') void loadPosts() // 読み直し（下の watch は、ここでは動かない）
 }
 
+// 「投稿」は、そのタブを開いたときに読む
 watch(
-  bookId,
-  (id) => {
-    if (id !== null) open(id)
+  [bookId, tab],
+  ([id, nextTab], [previousId]) => {
+    if (id === null) return
+    if (id !== previousId) open(id)
+    if (nextTab === 'posts' && postStatus.value === 'idle') void loadPosts()
   },
   { immediate: true },
 )
+
+function setTab(value: unknown) {
+  void router.replace({ path: route.path, query: value === 'posts' ? { tab: 'posts' } : {} })
+}
+
+function postAbout() {
+  if (!book.value) return
+  const { id, title, authors } = book.value
+  composer.openNew({ book: { id, title, authors } })
+}
+
+// この本の投稿だけを一覧に出す。本が替わった・外れた投稿は外す
+onPostEvent((event) => {
+  if (event.type === 'deleted') {
+    posts.value = posts.value.filter((item) => item.id !== event.id)
+    return
+  }
+  const about = event.post.book?.id === shownId
+  if (event.type === 'updated') {
+    posts.value = about
+      ? posts.value.map((item) => (item.id === event.post.id ? event.post : item))
+      : posts.value.filter((item) => item.id !== event.post.id)
+    return
+  }
+  // まだ読んでいなければ、タブを開いたときに読む。読み込み中・失敗のときは読み直す
+  if (!about || postStatus.value === 'idle') return
+  if (postStatus.value !== 'ready') {
+    void loadPosts()
+    return
+  }
+  posts.value = [event.post, ...posts.value.filter((item) => item.id !== event.post.id)]
+})
 
 const shelfTarget = ref<{ book: BookDetail; entry: BookshelfEntry | null } | null>(null)
 
@@ -113,24 +169,38 @@ const publication = computed(() =>
             読了 {{ book.statusCounts.read }}人・読書中 {{ book.statusCounts.reading }}人・読みたい
             {{ book.statusCounts.wantToRead }}人
           </p>
-          <v-btn
-            class="mt-3"
-            color="primary"
-            :variant="book.myEntry ? 'outlined' : 'flat'"
-            :append-icon="book.myEntry ? mdiMenuDown : undefined"
-            :aria-label="
-              book.myEntry ? `本棚の記録：${statusLabel(book.myEntry.status)}` : undefined
-            "
-            data-test="shelf"
-            @click="openShelf"
-          >
-            {{ book.myEntry ? statusLabel(book.myEntry.status) : '本棚に入れる' }}
-          </v-btn>
+          <div class="actions">
+            <v-btn
+              color="primary"
+              :variant="book.myEntry ? 'outlined' : 'flat'"
+              :append-icon="book.myEntry ? mdiMenuDown : undefined"
+              :aria-label="
+                book.myEntry ? `本棚の記録：${statusLabel(book.myEntry.status)}` : undefined
+              "
+              data-test="shelf"
+              @click="openShelf"
+            >
+              {{ book.myEntry ? statusLabel(book.myEntry.status) : '本棚に入れる' }}
+            </v-btn>
+            <v-btn color="primary" variant="outlined" data-test="post-about" @click="postAbout">
+              この本について投稿する
+            </v-btn>
+          </div>
         </div>
       </section>
 
-      <section aria-labelledby="reviews-heading">
-        <h2 id="reviews-heading" class="heading">感想</h2>
+      <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
+        <v-tab id="book-tab-reviews" value="reviews" aria-controls="book-tabpanel">感想</v-tab>
+        <v-tab id="book-tab-posts" value="posts" aria-controls="book-tabpanel">投稿</v-tab>
+      </v-tabs>
+
+      <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
+      <section
+        v-if="tab === 'reviews'"
+        id="book-tabpanel"
+        role="tabpanel"
+        aria-labelledby="book-tab-reviews"
+      >
         <v-skeleton-loader v-if="reviewStatus === 'loading'" type="list-item-avatar-three-line" />
         <div v-else-if="reviewStatus === 'failed'" class="text-center pa-4">
           <p role="alert" class="mb-2">読み込みに失敗しました</p>
@@ -162,6 +232,31 @@ const publication = computed(() =>
           :loading="loadingMore"
           :failed="moreError !== null"
           @load="loadMore"
+        />
+      </section>
+
+      <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-posts">
+        <v-skeleton-loader v-if="postStatus === 'loading'" type="list-item-avatar-three-line" />
+        <div v-else-if="postStatus === 'failed'" class="text-center pa-4">
+          <p role="alert" class="mb-2">読み込みに失敗しました</p>
+          <v-btn variant="outlined" color="primary" data-test="reload-posts" @click="loadPosts">
+            もう一度読み込む
+          </v-btn>
+        </div>
+        <p
+          v-else-if="posts.length === 0 && !hasMorePosts"
+          class="text-center text-medium-emphasis pa-6"
+        >
+          まだ投稿はありません
+        </p>
+        <template v-else>
+          <PostCard v-for="item in posts" :key="item.id" :post="item" />
+        </template>
+        <InfiniteScroll
+          :has-more="hasMorePosts"
+          :loading="loadingMorePosts"
+          :failed="morePostsError !== null"
+          @load="loadMorePosts"
         />
       </section>
 
@@ -202,10 +297,11 @@ const publication = computed(() =>
   font-size: 1.125rem;
   font-weight: 700;
 }
-.heading {
-  margin: 0;
-  padding: 12px 16px 0;
-  font-size: 1rem;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 .reviews {
   margin: 0;

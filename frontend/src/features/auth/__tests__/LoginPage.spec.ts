@@ -54,7 +54,8 @@ describe('ログイン画面（S-01）', () => {
     await submit()
 
     expect(authApi.login).toHaveBeenCalledWith(credentials)
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(to))
+    // 移る先の画面は、そのとき読み込む。忙しい PC では、初めの1秒では足りないことがある
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(to), { timeout: 3000 })
   })
 
   it.each([

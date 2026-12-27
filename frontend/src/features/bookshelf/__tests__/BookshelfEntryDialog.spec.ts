@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
 import * as bookshelfApi from '@/features/bookshelf/bookshelfApi'
+import { useReadSuggestionStore } from '@/features/bookshelf/readSuggestionStore'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
@@ -22,7 +23,7 @@ async function open(current: bookshelfApi.BookshelfEntry | null = null) {
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, snackbar: useSnackbarStore(pinia) }
+  return { wrapper, snackbar: useSnackbarStore(pinia), suggestion: useReadSuggestionStore(pinia) }
 }
 
 async function click(selector: string) {
@@ -61,6 +62,35 @@ describe('本棚の記録のモーダル（M-04）', () => {
     expect(checked).toEqual(['isPublic=true'])
     expect(body().find('input[name="rating"]').exists()).toBe(false)
     expect(body().find('[data-test="remove"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['本棚にない本を「読了」で入れたら、おすすめする', null, 'read', true],
+    ['読書中から「読了」にしたら、おすすめする', 'reading', 'read', true],
+    ['読みたいから「読了」にしたら、おすすめする', 'want_to_read', 'read', true],
+    ['もともと読了の記録を直したら、おすすめしない', 'read', 'read', false],
+    ['「読書中」にしただけなら、おすすめしない', null, 'reading', false],
+  ] as const)('%s', async (_name, before, after, suggested) => {
+    const saved = entry({ status: after })
+    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue(saved)
+    const { suggestion } = await open(before && entry({ status: before }))
+
+    await choose('status', after)
+    await submit()
+
+    expect(suggestion.entry).toEqual(suggested ? saved : null)
+  })
+
+  it('保存に失敗したら、おすすめしない', async () => {
+    vi.mocked(bookshelfApi.saveEntry).mockRejectedValue(
+      new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE),
+    )
+    const { suggestion } = await open()
+
+    await choose('status', 'read')
+    await submit()
+
+    expect(suggestion.entry).toBeNull()
   })
 
   it('状態を選ばないと、API を呼ばずに文言を出す', async () => {

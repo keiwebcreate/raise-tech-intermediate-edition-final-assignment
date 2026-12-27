@@ -13,6 +13,9 @@ export type Book = {
   source: 'ndl' | 'manual'
 }
 
+// 投稿に付ける本。本を選ぶモーダル（M-07）が返し、入力欄のカードに出す
+export type AttachedBook = Pick<Book, 'id' | 'title' | 'authors'>
+
 // NDL サーチの検索の結果（まだ取り込んでいないこともある）
 export type BookCandidate = {
   ndlId: string

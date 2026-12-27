@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth/authStore'
+import ReadSuggestionDialog from '@/features/bookshelf/ReadSuggestionDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
 import { toApiError } from '@/shared/api/errors'
@@ -204,6 +205,7 @@ async function logout() {
     </v-navigation-drawer>
 
     <PostDialog />
+    <ReadSuggestionDialog />
     <v-snackbar v-model="snackbar.visible">{{ snackbar.message }}</v-snackbar>
   </div>
 </template>

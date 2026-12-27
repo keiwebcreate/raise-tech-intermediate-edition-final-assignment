@@ -16,6 +16,7 @@ const confirming = ref(false)
 const editing = computed(() =>
   composer.target?.mode === 'edit' ? composer.target.post : undefined,
 )
+const draft = computed(() => (composer.target?.mode === 'create' ? composer.target : undefined))
 
 watch(
   () => composer.target,
@@ -55,7 +56,14 @@ function discard() {
         />
       </div>
       <v-card-text>
-        <PostForm ref="postForm" :post="editing" @done="composer.close()" />
+        <PostForm
+          ref="postForm"
+          :post="editing"
+          :initial-book="draft?.book"
+          :initial-content="draft?.content"
+          :notice="draft?.notice"
+          @done="composer.close()"
+        />
       </v-card-text>
     </v-card>
   </v-dialog>
