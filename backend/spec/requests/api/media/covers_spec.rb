@@ -63,6 +63,19 @@ RSpec.describe "画像の API：表紙を送る", type: :request, openapi: { tag
       expect(saved_image.get_fields.grep(/\A(exif|xmp|iptc)/)).to be_empty
     end
 
+    # iPhone の写真は、色の範囲が広い Display P3 のことが多い。色の情報は消すので、先に sRGB へ直す
+    it "Display P3 の写真も、色がずれない", openapi: false do
+      photo = picture(width: 400, height: 400).copy(interpretation: :srgb)
+                                              .icc_transform("p3", input_profile: "srgb")
+      expect(photo.getpoint(200, 200).map(&:round)).not_to eq([ 200, 100, 50 ]) # P3 では値が変わっている
+
+      send_file(upload(photo.write_to_buffer(".jpg"), "photo.jpg"))
+
+      saved_image.getpoint(200, 200).zip([ 200, 100, 50 ]).each do |actual, expected|
+        expect(actual).to be_within(6).of(expected)
+      end
+    end
+
     it "名前だけ .jpg の文字のファイルは 422" do
       send_file(upload("これは画像ではありません", "photo.jpg"))
 

@@ -31,9 +31,11 @@ class CoverImage
       header = Vips::Image.new_from_buffer(data, "")
       reject("画像の縦横が大きすぎます") if header.width * header.height > MAX_PIXELS
 
-      # thumbnail は向き（Exif）を直し、色を sRGB にする。小さい画像は大きくしない
+      # thumbnail は向き（Exif）を直す。小さい画像は大きくしない
+      # 色の情報（iPhone の写真の Display P3 など）は下で消すので、export_profile で先に sRGB の値へ直す（指定しないと色がくすむ）
       # 途中で切れた画像を断る指定は、読み込みの側（option_string）で渡す（fail_on を直接渡しても JPEG では効かない）
-      Vips::Image.thumbnail_buffer(data, LONG_SIDE, height: LONG_SIDE, size: :down, option_string: "fail_on=truncated")
+      Vips::Image.thumbnail_buffer(data, LONG_SIDE, height: LONG_SIDE, size: :down, export_profile: "srgb",
+                                                    option_string: "fail_on=truncated")
                  .write_to_buffer(".webp", keep: :none) # 位置情報などの付録は残さない
     rescue Vips::Error
       # 壊れた画像・途中で切れた画像
