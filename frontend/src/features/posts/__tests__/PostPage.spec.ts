@@ -1,16 +1,19 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as commentsApi from '@/features/comments/commentsApi'
+import { comment, myComment } from '@/features/comments/__tests__/fixtures'
 import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as followApi from '@/features/follows/followApi'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
-import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
+import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { user } from '../../follows/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
 
+vi.mock('@/features/comments/commentsApi')
 vi.mock('@/features/follows/followApi')
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -22,6 +25,7 @@ describe('PostPage（S-04）', () => {
     vi.mocked(postsApi.fetchPost).mockImplementation(async (id) =>
       postDetail({ id, content: `投稿${id}` }),
     )
+    vi.mocked(commentsApi.fetchComments).mockResolvedValue({ items: [], nextCursor: null })
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -155,5 +159,93 @@ describe('PostPage（S-04）', () => {
     await click('[data-test="like"]')
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+  })
+
+  describe('コメント', () => {
+    const count = () => body().get('[data-test="comment-count"]').text()
+    const one = (content: string) => ({ items: [comment({ content })], nextCursor: null })
+
+    it('投稿が読めてから、その投稿のコメントを出す', async () => {
+      vi.mocked(commentsApi.fetchComments).mockResolvedValue(one('参加します'))
+
+      const { wrapper } = await mountScreen('/posts/3')
+
+      expect(commentsApi.fetchComments).toHaveBeenCalledWith(3, null)
+      expect(wrapper.text()).toContain('参加します')
+    })
+
+    it('ない投稿では、コメントを読まない', async () => {
+      vi.mocked(postsApi.fetchPost).mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+
+      await mountScreen('/posts/99')
+
+      expect(commentsApi.fetchComments).not.toHaveBeenCalled()
+    })
+
+    it('書くと投稿の数が増え、消すと減る', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(postDetail({ commentCount: 4 }))
+      vi.mocked(commentsApi.createComment).mockResolvedValue(myComment({ id: 9 }))
+      vi.mocked(commentsApi.deleteComment).mockResolvedValue()
+      await mountScreen('/posts/1')
+      expect(count()).toBe('4')
+
+      await body().get('textarea[name="content"]').setValue('本文')
+      await body().get('form').trigger('submit')
+      await flushPromises()
+      expect(count()).toBe('5')
+
+      await click('[data-test="delete-comment"]')
+      await click('[data-test="confirm"]')
+      expect(count()).toBe('4')
+    })
+
+    it('数は 0 より小さくしない', async () => {
+      vi.mocked(commentsApi.fetchComments).mockResolvedValue({
+        items: [myComment()],
+        nextCursor: null,
+      })
+      vi.mocked(commentsApi.deleteComment).mockResolvedValue()
+      await mountScreen('/posts/1')
+
+      await click('[data-test="delete-comment"]')
+      await click('[data-test="confirm"]')
+
+      expect(count()).toBe('0')
+    })
+
+    it('投稿を直しても、コメントの数と一覧は残る', async () => {
+      vi.mocked(commentsApi.fetchComments).mockResolvedValue(one('残るコメント'))
+      const { wrapper } = await mountScreen('/posts/1')
+
+      emitPostEvent({ type: 'updated', post: post({ content: '直した', commentCount: 2 }) })
+      await flushPromises()
+
+      expect(count()).toBe('2')
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('別の投稿へ移ったら、前のコメントは残らない', async () => {
+      vi.mocked(commentsApi.fetchComments).mockImplementation(async (postId) =>
+        one(`投稿${postId}へのコメント`),
+      )
+      const { wrapper, router } = await mountScreen('/posts/1')
+
+      await router.push('/posts/2')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('投稿2へのコメント')
+      expect(wrapper.text()).not.toContain('投稿1へのコメント')
+    })
+
+    it('吹き出しを押すと、入力欄へカーソルが移る', async () => {
+      await mountScreen('/posts/1')
+
+      await click('[data-test="comment-count"]')
+
+      expect(document.activeElement).toBe(body().get('textarea[name="content"]').element)
+    })
   })
 })
