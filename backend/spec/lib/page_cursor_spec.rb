@@ -55,6 +55,17 @@ RSpec.describe PageCursor do
     end
   end
 
+  it "区切り（section）は 1 と 2 だけを読む" do
+    expect(described_class.decode(encoded(%({"s":1})), s: :section)).to eq(s: 1)
+    expect(described_class.decode(encoded(%({"s":2})), s: :section)).to eq(s: 2)
+  end
+
+  [ 0, 3, "1", 1.0, nil ].each do |value|
+    it "知らない区切り（#{value.inspect}）は 400" do
+      expect_bad_request { described_class.decode(encoded({ s: value }.to_json), s: :section) }
+    end
+  end
+
   it "文字列でない cursor（配列・ハッシュ）は 400" do
     expect_bad_request { described_class.decode([ "a" ], i: :id) }
   end

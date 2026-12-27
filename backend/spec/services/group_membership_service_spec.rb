@@ -1,0 +1,206 @@
+require "rails_helper"
+
+# 参加・申請・退会・取り下げ・承認・お断り（GR-04〜GR-06。group.md 4.4〜4.6・7章）
+RSpec.describe GroupMembershipService do
+  let(:owner) { create(:user) }
+  let(:user) { create(:user, username: "taro") }
+
+  def membership_of(group, member = user)
+    GroupMembership.find_by(group_id: group.id, user_id: member.id)
+  end
+
+  def expect_code(code, &block)
+    expect(&block).to raise_error(ApiError) { |error| expect(error.code).to eq(code) }
+  end
+
+  describe ".join" do
+    it "誰でも入れるグループは、すぐメンバーになる" do
+      group = create(:group, owner: owner)
+
+      freeze_time do
+        expect(described_class.join(group_id: group.id, user: user)).to eq("member")
+        expect(membership_of(group)).to have_attributes(status: "member", joined_at: Time.current)
+      end
+    end
+
+    it "承認制のグループは、承認待ちになる" do
+      group = create(:group, :approval, owner: owner)
+
+      expect(described_class.join(group_id: group.id, user: user)).to eq("pending")
+      expect(membership_of(group)).to have_attributes(status: "pending", joined_at: nil)
+    end
+
+    it "2回目は何もせず nil を返し、日時も変わらない" do
+      group = create(:group, owner: owner)
+      described_class.join(group_id: group.id, user: user)
+      joined_at = membership_of(group).joined_at
+
+      travel 1.day do
+        expect(described_class.join(group_id: group.id, user: user)).to be_nil
+      end
+      expect(membership_of(group).joined_at).to eq(joined_at)
+    end
+
+    it "承認待ちの人がもう一度呼んでも、承認待ちのまま" do
+      group = create(:group, :approval, owner: owner)
+      described_class.join(group_id: group.id, user: user)
+
+      expect(described_class.join(group_id: group.id, user: user)).to be_nil
+      expect(membership_of(group).status).to eq("pending")
+    end
+
+    it "管理者が呼んでも何も変わらない" do
+      group = create(:group, :approval, owner: owner)
+
+      expect(described_class.join(group_id: group.id, user: owner)).to be_nil
+      expect(GroupMembership.where(group_id: group.id).pluck(:status)).to eq([ "member" ])
+    end
+
+    it "ないグループは 404" do
+      expect_code("GROUP_NOT_FOUND") { described_class.join(group_id: 0, user: user) }
+    end
+  end
+
+  describe ".leave" do
+    let(:group) { create(:group, owner: owner) }
+
+    it "退会すると行が消え、入り直すと参加した日時が新しくなる" do
+      create(:group_membership, group: group, user: user, joined_at: 1.week.ago)
+
+      described_class.leave(group_id: group.id, user: user)
+      expect(membership_of(group)).to be_nil
+
+      freeze_time do
+        described_class.join(group_id: group.id, user: user)
+        expect(membership_of(group).joined_at).to eq(Time.current)
+      end
+    end
+
+    it "承認待ちなら、申請の取り下げになる" do
+      create(:group_membership, :pending, group: group, user: user)
+
+      described_class.leave(group_id: group.id, user: user)
+
+      expect(membership_of(group)).to be_nil
+    end
+
+    it "メンバーでも承認待ちでもない人は、何もしない" do
+      expect(described_class.leave(group_id: group.id, user: user)).to be_nil
+    end
+
+    it "ほかの人とほかのグループの行は消えない" do
+      other = create(:group)
+      create(:group_membership, group: group, user: user)
+      create(:group_membership, group: other, user: user)
+
+      expect { described_class.leave(group_id: group.id, user: user) }.to change(GroupMembership, :count).by(-1)
+      expect(membership_of(other)).to be_present
+    end
+
+    it "管理者は退会できない" do
+      group
+
+      expect_code("OWNER_CANNOT_LEAVE") { described_class.leave(group_id: group.id, user: owner) }
+      expect(membership_of(group, owner)).to be_present
+    end
+
+    it "ないグループは 404" do
+      expect_code("GROUP_NOT_FOUND") { described_class.leave(group_id: 0, user: user) }
+    end
+  end
+
+  describe ".approve" do
+    let(:group) { create(:group, :approval, owner: owner) }
+
+    def approve(by: owner, username: "taro")
+      described_class.approve(owner: by, group_id: group.id, username: username)
+    end
+
+    it "承認待ちの人をメンバーにする。申請した日時は変わらない" do
+      requested = create(:group_membership, :pending, group: group, user: user, created_at: 2.days.ago)
+
+      freeze_time do
+        membership, approved = approve
+
+        expect(approved).to be(true)
+        expect(membership.user).to eq(user)
+        expect(membership_of(group)).to have_attributes(status: "member", joined_at: Time.current,
+                                                       created_at: requested.reload.created_at)
+      end
+    end
+
+    it "大文字のユーザー名でも同じ人" do
+      create(:group_membership, :pending, group: group, user: user)
+
+      expect(approve(username: "TARO").last).to be(true)
+    end
+
+    it "もうメンバーなら、何も変えずに返す" do
+      create(:group_membership, group: group, user: user, joined_at: 1.day.ago)
+      joined_at = membership_of(group).joined_at
+
+      membership, approved = approve
+
+      expect(approved).to be(false)
+      expect(membership.joined_at).to eq(joined_at)
+    end
+
+    it "申請していない人・いない人は 404" do
+      user
+
+      expect_code("JOIN_REQUEST_NOT_FOUND") { approve }
+      expect_code("JOIN_REQUEST_NOT_FOUND") { approve(username: "nobody") }
+    end
+
+    it "管理者でない人（メンバーでも）は 404 で、行は変わらない" do
+      create(:group_membership, :pending, group: group, user: user)
+      member = create(:group_membership, group: group).user
+
+      expect_code("GROUP_NOT_FOUND") { approve(by: member) }
+      expect(membership_of(group).status).to eq("pending")
+    end
+
+    it "ないグループは 404" do
+      expect_code("GROUP_NOT_FOUND") { described_class.approve(owner: owner, group_id: 0, username: "taro") }
+    end
+  end
+
+  describe ".reject" do
+    let(:group) { create(:group, :approval, owner: owner) }
+
+    def reject(by: owner, username: "taro")
+      described_class.reject(owner: by, group_id: group.id, username: username)
+    end
+
+    it "承認待ちの行を消し、もう一度申請できる" do
+      create(:group_membership, :pending, group: group, user: user)
+
+      reject
+
+      expect(membership_of(group)).to be_nil
+      expect(described_class.join(group_id: group.id, user: user)).to eq("pending")
+    end
+
+    it "メンバーの行は消えず 404" do
+      create(:group_membership, group: group, user: user)
+
+      expect_code("JOIN_REQUEST_NOT_FOUND") { reject }
+      expect(membership_of(group)).to be_present
+    end
+
+    it "申請していない人・いない人は 404" do
+      user
+
+      expect_code("JOIN_REQUEST_NOT_FOUND") { reject }
+      expect_code("JOIN_REQUEST_NOT_FOUND") { reject(username: "nobody") }
+    end
+
+    it "管理者でない人は 404 で、行は変わらない" do
+      create(:group_membership, :pending, group: group, user: user)
+      stranger = create(:user)
+
+      expect_code("GROUP_NOT_FOUND") { reject(by: stranger) }
+      expect(membership_of(group)).to be_present
+    end
+  end
+end
