@@ -16,6 +16,9 @@ class Event < ApplicationRecord
   # 行は、イベントを消すと DB の連鎖削除で消える
   has_many :event_participations
 
+  # グループの中のイベント
+  scope :in_group, ->(group) { joins(:post).where(posts: { group_id: group.id }) }
+
   normalizes :title, :venue, :online_url, with: ->(value) { User.trim(value) }
 
   # 1つの項目には最初の誤りだけが返るので、確かめる順に書く
@@ -25,6 +28,13 @@ class Event < ApplicationRecord
   validate :check_location
   validate :check_capacity
   validate :check_deadline_at
+
+  # その人の申し込み（参加・キャンセル待ち）があり、中止しておらず、まだ終わっていないイベント。
+  # 承認制のグループを退会すると取り消しになるのは、これ
+  def self.applied_by(user, now:)
+    where(canceled_at: nil).where(arel_table[:ends_at].gt(now))
+                           .where(id: EventParticipation.where(user_id: user.id).select(:event_id))
+  end
 
   # 見るときの状態（event.md 3.1 の順）。participant_count は参加者の数
   def status_at(now, participant_count)

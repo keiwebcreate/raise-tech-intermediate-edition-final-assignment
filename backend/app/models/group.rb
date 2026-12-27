@@ -36,6 +36,12 @@ class Group < ApplicationRecord
     join_policy == "open" || member?(user)
   end
 
+  # 退会すると、中のイベントの申し込みが取り消しになる立場か（group.md 4.6）。
+  # status は member・pending・owner・nil。承認制のグループのメンバーだけ（管理者は退会できない）
+  def withdraws_applications?(status)
+    join_policy == "approval" && status == "member"
+  end
+
   private
 
   def name_must_be_visible

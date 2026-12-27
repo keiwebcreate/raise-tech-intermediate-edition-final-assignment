@@ -31,6 +31,29 @@ class EventParticipationService
     end
   end
 
+  # 退会で、その人の申し込みをまとめて取り消す（group.md 4.6）。events は対象にするイベントの範囲。
+  # 締め切りの前なら、空いた席は繰り上がる。
+  # ★いちばん外側が READ COMMITTED のトランザクションの中から呼ぶ
+  def self.withdraw_all(user:, events:)
+    ids = events.applied_by(user, now: Time.current).pluck(:id)
+    return if ids.empty?
+
+    # イベントは id の小さい順にまとめてロックする（別の退会と待ち合わないように。database-design.md 6.1）
+    locked = Event.where(id: ids).order(:id).lock.to_a
+    # 自分の申し込みも、ロックを取ったあとに、まとめてロックして読む
+    mine = EventParticipation.where(event_id: ids, user_id: user.id).lock.index_by(&:event_id)
+
+    locked.each do |event|
+      # ロックを待っている間に、中止・終了・取り消しになっていたら、何もしない
+      next if event.canceled_at || event.ended?(Time.current)
+
+      participation = mine[event.id] or next
+      participation.destroy!
+      # 通知 #8 は、ここに足す
+      promote!(event) if participation.status == "participating"
+    end
+  end
+
   # 中止（event.md 4.7）。開催者だけ。もう中止なら何もしない。
   # 申し込みの行は消さない（「終わったイベント」に出すため）
   def self.call_off(event_id:, host:)

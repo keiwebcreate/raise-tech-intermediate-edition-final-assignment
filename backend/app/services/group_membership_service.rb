@@ -17,12 +17,17 @@ class GroupMembershipService
       end
     end
 
-    # 退会も、申請の取り下げも、行を消すだけ。どちらでもなければ何もしない
+    # 退会も、申請の取り下げも、行を消す。どちらでもなければ何もしない。
+    # 承認制のグループの退会は、中のイベントの申し込みも取り消す
     def leave(group_id:, user:)
       with_locked(Group.all, group_id) do |group|
         raise ApiError.owner_cannot_leave if group.owner_id == user.id
 
-        GroupMembership.find_by(group_id: group.id, user_id: user.id)&.destroy!
+        membership = GroupMembership.find_by(group_id: group.id, user_id: user.id) or next
+        if group.withdraws_applications?(membership.status)
+          EventParticipationService.withdraw_all(user: user, events: Event.in_group(group))
+        end
+        membership.destroy!
         nil
       end
     end
@@ -59,9 +64,10 @@ class GroupMembershipService
     end
 
     # ★行のロックを、トランザクションの最初の読み取りにする。先にふつうに読むと、
-    # ロックのあとも古い状態が見える（database-design.md 6.1）
+    # ロックのあとも古い状態が見える（database-design.md 6.1）。
+    # 退会でイベントの申し込みを触るので、READ COMMITTED にする（同じ章の6）
     def with_locked(scope, group_id)
-      Group.transaction do
+      Group.transaction(isolation: :read_committed) do
         group = scope.lock.find_by(id: group_id) or raise ApiError.group_not_found
         yield group
       end
