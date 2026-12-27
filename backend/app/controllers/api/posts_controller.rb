@@ -13,7 +13,7 @@ module Api
     end
 
     def show
-      post = Post.visible_to(current_user).includes(:user, :book, :media, :event).find_by(id: params[:id])
+      post = Post.visible_to(current_user).includes(Post::CARD_ASSOCIATIONS).find_by(id: params[:id])
       raise ApiError.post_not_found unless post
 
       status = FollowStatus.for(viewer: current_user, user_ids: [ post.user_id ])

@@ -1,9 +1,9 @@
 # 申し込み・取り消し・繰り上げ・中止（event.md 4.3〜4.5・4.7、database-design.md 6章、detailed-design.md 5.2）。
 # 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
-# 行のロックの順番は 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
+# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
 class EventParticipationService
   def self.apply(event_id:, user:)
-    with_locked_event(event_id) do |event, participations|
+    with_locked_event(event_id, first: -> { check_group!(event_id, user) }) do |event, participations|
       next if participations.find_by(user_id: user.id) # もう申し込んでいる
 
       # 時刻はロックを取ったあとに読む（待っている間に締め切りを過ぎた人を入れない）
@@ -28,6 +28,29 @@ class EventParticipationService
         # 通知 #8 は、ここに足す
         promote!(event)
       end
+    end
+  end
+
+  # 退会で、その人の申し込みをまとめて取り消す（group.md 4.6）。events は対象にするイベントの範囲。
+  # 締め切りの前なら、空いた席は繰り上がる。
+  # ★いちばん外側が READ COMMITTED のトランザクションの中から呼ぶ
+  def self.withdraw_all(user:, events:)
+    ids = events.applied_by(user, now: Time.current).pluck(:id)
+    return if ids.empty?
+
+    # イベントは id の小さい順にまとめてロックする（別の退会と待ち合わないように。database-design.md 6.1）
+    locked = Event.where(id: ids).order(:id).lock.to_a
+    # 自分の申し込みも、ロックを取ったあとに、まとめてロックして読む
+    mine = EventParticipation.where(event_id: ids, user_id: user.id).lock.index_by(&:event_id)
+
+    locked.each do |event|
+      # ロックを待っている間に、中止・終了・取り消しになっていたら、何もしない
+      next if event.canceled_at || event.ended?(Time.current)
+
+      participation = mine[event.id] or next
+      participation.destroy!
+      # 通知 #8 は、ここに足す
+      promote!(event) if participation.status == "participating"
     end
   end
 
@@ -62,14 +85,30 @@ class EventParticipationService
   end
 
   # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
+  # first は、イベントの行をロックする前に、同じトランザクションの中で行うこと（ロックの順番のため）。
   # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
   # MySQL の初期の REPEATABLE READ だと、申し込みがまだない別々のイベントへ同時に申し込むと、
   # 行と行のすき間のロックを待ち合ってデッドロックになる
-  def self.with_locked_event(event_id)
+  def self.with_locked_event(event_id, first: nil)
     EventParticipation.transaction(isolation: :read_committed) do
+      first&.call
       event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
       yield event, event.event_participations.lock
     end
   end
-  private_class_method :with_locked_event
+
+  # グループの投稿のイベントは、グループの行を共有ロックしてから、見てよいかを確かめ直す。
+  # コントローラーの確かめのあとに退会した人を申し込ませない（退会は同じ行を排他ロックする）。
+  # 誰でも入れるグループでもロックする（参加方法の変更と順番にするため）。クエリキャッシュは使わない
+  def self.check_group!(event_id, user)
+    Post.uncached do
+      post_id, group_id = Post.joins(:event).where(events: { id: event_id }).pick(:id, :group_id)
+      raise ApiError.post_not_found unless post_id
+      next unless group_id
+
+      Group.lock("FOR SHARE").find_by(id: group_id)
+      raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
+    end
+  end
+  private_class_method :with_locked_event, :check_group!
 end

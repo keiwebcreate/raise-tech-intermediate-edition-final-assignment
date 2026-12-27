@@ -55,7 +55,7 @@ module EventPage
 
   # includes だと1つの大きな SQL になるので preload にする
   def self.joined(posts)
-    posts.joins(:event).preload(:user, :book, :media, :event)
+    posts.joins(:event).preload(Post::CARD_ASSOCIATIONS)
   end
 
   def self.column(name)

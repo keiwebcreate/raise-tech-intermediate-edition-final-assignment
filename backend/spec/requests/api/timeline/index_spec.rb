@@ -77,10 +77,10 @@ RSpec.describe "タイムラインの API：一覧", type: :request do
         .to contain_exactly("フォローしている人", "自分")
     end
 
-    it "知らない tab・まだ作っていない tab は 400", openapi: false do
+    it "知らない tab は 400", openapi: false do
       # 1つの例で同じ API を何回も呼ぶので、N+1 の見張り（Prosopite）は止める
       Prosopite.pause do
-        [ "groups", "xxx", "", [ "all" ] ].each do |tab|
+        [ "xxx", "", [ "all" ] ].each do |tab|
           timeline(tab: tab)
 
           expect(response).to have_http_status(:bad_request), "tab: #{tab.inspect}"
@@ -102,5 +102,31 @@ RSpec.describe "タイムラインの API：一覧", type: :request do
 
       expect(response).to have_http_status(:unauthorized)
     end
+  end
+end
+
+RSpec.describe "タイムラインの API：グループタブ", type: :request do
+  include GroupPostsHelpers
+  it "参加中だけを Post を包んだ形で返す", openapi: { description: "tab=following は、自分とフォローしている人の投稿だけ。tab=groups は、参加中のグループの投稿だけ" } do
+    user = create(:user)
+    group = create(:group, :approval)
+    create(:group_membership, group: group, user: user)
+    target = create(:post, group: group)
+    create(:post)
+    create(:post, group: create(:group))
+    sign_in(user)
+    get "/api/timeline", params: { tab: "groups" }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("items").map { |item| [ item["kind"], item.dig("post", "id") ] })
+      .to eq([ [ "post", target.id ] ])
+    expect(response.parsed_body.fetch("items").first.dig("post", "group")).to eq(group_option(group))
+    expect(response.parsed_body.fetch("headCursor")).to eq(target.reload.cursor)
+  end
+
+  it "参加していなければ空の成功", openapi: false do
+    sign_in(create(:user))
+    get "/api/timeline", params: { tab: "groups" }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to eq("items" => [], "nextCursor" => nil, "headCursor" => nil)
   end
 end

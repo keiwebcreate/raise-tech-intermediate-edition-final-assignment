@@ -137,3 +137,22 @@ RSpec.describe Group do
     end
   end
 end
+
+RSpec.describe Group, "参加中かの判定" do
+  %w[open approval].each do |policy|
+    %w[owner member pending stranger left].each do |role|
+      it "#{policy} の #{role} は member の行があるときだけ true" do
+        group = create(:group, join_policy: policy)
+        user = role == "owner" ? group.owner : create(:user)
+        create(:group_membership, group: group, user: user) if role == "member"
+        create(:group_membership, :pending, group: group, user: user) if role == "pending"
+        if role == "left"
+          create(:group_membership, group: group, user: user).destroy!
+        end
+
+        expect(group.member?(user)).to be(%w[owner member].include?(role))
+        expect(group.contents_visible_to?(user)).to be(policy == "open" || %w[owner member].include?(role))
+      end
+    end
+  end
+end

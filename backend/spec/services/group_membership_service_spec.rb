@@ -204,3 +204,90 @@ RSpec.describe GroupMembershipService do
     end
   end
 end
+
+RSpec.describe GroupMembershipService, "退会時のイベント取り消し" do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+  before { create(:group_membership, group: group, user: user) }
+
+  it "参加と待ちは消え、開催中も消えるが、終了・中止・外・別グループ・本人の開催は残る" do
+    active = group_event(group: group)
+    waiting_event = group_event(group: group)
+    ongoing = group_event(group: group, starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+    ended = group_event(group: group, starts_at: 2.hours.ago, ends_at: Time.current)
+    canceled = group_event(group: group, canceled_at: Time.current)
+    outside = create(:event)
+    another = group_event(group: create(:group, :approval))
+    hosted = group_event(group: group, user: user)
+    [ active, ongoing, ended, canceled, outside, another ].each { |event| create(:event_participation, event: event, user: user) }
+    create(:event_participation, :waiting, event: waiting_event, user: user)
+    other = create(:event_participation, event: active)
+
+    expect(described_class.leave(group_id: group.id, user: user)).to be_nil
+
+    expect(GroupMembership.where(group: group, user: user)).to be_empty
+    expect(EventParticipation.where(user: user).pluck(:event_id)).to match_array([ ended, canceled, outside, another ].map(&:id))
+    expect(Event.exists?(hosted.id)).to be(true)
+    expect(Post.exists?(hosted.post_id)).to be(true)
+    expect(EventParticipation.exists?(other.id)).to be(true)
+  end
+
+  [ -1, 0, 1 ].each do |seconds|
+    it "締め切りまで#{seconds}秒：参加者の退会では締め切り前だけ先頭を繰り上げる" do
+      freeze_time do
+        event = group_event(group: group, capacity: 2, deadline_at: Time.current + seconds)
+        create(:event_participation, event: event, user: user)
+        create(:event_participation, event: event)
+        first = create(:event_participation, :waiting, event: event, created_at: 2.minutes.ago)
+        last = create(:event_participation, :waiting, event: event, created_at: 1.minute.ago)
+        described_class.leave(group_id: group.id, user: user)
+        expect(EventParticipation.where(event: event, user: user)).to be_empty
+        expect(first.reload.status).to eq(seconds.positive? ? "participating" : "waiting")
+        expect(last.reload.status).to eq("waiting")
+      end
+    end
+  end
+
+  it "キャンセル待ちだった人の退会は、ほかの参加と待ちの状態を変えない" do
+    event = group_event(group: group)
+    seated = create_list(:event_participation, 2, event: event)
+    create(:event_participation, :waiting, event: event, user: user)
+    waiting = create(:event_participation, :waiting, event: event)
+    described_class.leave(group_id: group.id, user: user)
+    expect(EventParticipation.where(event: event).pluck(:id, :status))
+      .to match_array([ *seated.map { |row| [ row.id, "participating" ] }, [ waiting.id, "waiting" ] ])
+  end
+
+  it "誰でも入れるグループの退会は申し込みを残し withdraw_all を呼ばない" do
+    group.update!(join_policy: "open")
+    event = group_event(group: group)
+    participation = create(:event_participation, event: event, user: user)
+    queries = recorded_sql { described_class.leave(group_id: group.id, user: user) }
+    expect(queries.grep(/`events`|`event_participations`/)).to be_empty
+    expect(participation.reload.status).to eq("participating")
+    expect(GroupMembership.where(group: group, user: user)).to be_empty
+  end
+
+  it "承認待ちの取り下げは withdraw_all を呼ばない" do
+    GroupMembership.find_by!(group: group, user: user).update!(status: "pending", joined_at: nil)
+    queries = recorded_sql { described_class.leave(group_id: group.id, user: user) }
+    expect(queries.grep(/`events`|`event_participations`/)).to be_empty
+    expect(GroupMembership.where(group: group, user: user)).to be_empty
+  end
+
+  it "途中の繰り上げが失敗したら、先の取り消しも退会も戻る" do
+    events = 2.times.map { group_event(group: group) }
+    rows = events.map { |event| create(:event_participation, event: event, user: user) }
+    calls = 0
+    allow(EventParticipationService).to receive(:promote!).and_wrap_original do |original, event|
+      calls += 1
+      raise "繰り上げ失敗" if calls == 2
+      original.call(event)
+    end
+
+    expect { described_class.leave(group_id: group.id, user: user) }.to raise_error(RuntimeError, "繰り上げ失敗")
+    expect(GroupMembership.where(group: group, user: user).count).to eq(1)
+    expect(EventParticipation.where(id: rows.map(&:id)).count).to eq(2)
+  end
+end

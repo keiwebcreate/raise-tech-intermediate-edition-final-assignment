@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000070) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_000010) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -190,8 +190,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000070) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "request_key", limit: 32
+    t.bigint "group_id"
     t.index ["book_id", "created_at", "id"], name: "index_posts_on_book_id_and_created_at_and_id"
-    t.index ["created_at", "id"], name: "index_posts_on_created_at_and_id"
+    t.index ["group_id", "created_at", "id"], name: "index_posts_on_group_id_and_created_at_and_id"
     t.index ["user_id", "created_at", "id"], name: "index_posts_on_user_id_and_created_at_and_id"
     t.index ["user_id", "request_key"], name: "index_posts_on_user_id_and_request_key", unique: true
     t.check_constraint "(`post_type` = _utf8mb4'article') = (`content` is null)", name: "posts_content_by_type"
@@ -247,6 +248,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000070) do
   add_foreign_key "post_likes", "users", on_delete: :cascade
   add_foreign_key "post_media", "posts", on_delete: :cascade
   add_foreign_key "posts", "books"
+  add_foreign_key "posts", "groups", on_delete: :cascade
   add_foreign_key "posts", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade
 end

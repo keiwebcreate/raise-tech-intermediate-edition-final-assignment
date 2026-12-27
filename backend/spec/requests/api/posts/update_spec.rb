@@ -122,3 +122,48 @@ RSpec.describe "投稿の API：直す", type: :request do
     end
   end
 end
+
+RSpec.describe "投稿の API：退会後の編集と削除", type: :request, openapi: false do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+  let(:target) { create(:post, user: user, group: group) }
+  before do
+    create(:group_membership, group: group, user: user)
+    target
+    GroupMembership.where(group_id: group.id, user_id: user.id).delete_all
+    sign_in(user)
+  end
+
+  [ nil, 0 ].each do |value|
+    it "PATCH の groupId=#{value.inspect} を無視し、退会後も自分の本文を直せる" do
+      patch "/api/posts/#{target.id}", params: { groupId: value, content: "直した本文" }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(target.reload).to have_attributes(group_id: group.id, content: "直した本文")
+      expect(response.parsed_body.fetch("group")).to eq(group_option(group))
+    end
+  end
+
+  it "退会後も自分の投稿を削除できる" do
+    delete "/api/posts/#{target.id}"
+    expect(response).to have_http_status(:no_content)
+    expect(Post.exists?(target.id)).to be(false)
+  end
+end
+
+RSpec.describe "投稿の API：グループ投稿の更新", type: :request do
+  include GroupPostsHelpers
+
+  it "投稿を更新して Post を返す" do
+    user = create(:user)
+    group = create(:group, :approval, owner: user)
+    target = create(:post, user: user, group: group)
+    sign_in(user)
+
+    patch "/api/posts/#{target.id}", params: { content: "更新した本文" }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("id" => target.id, "content" => "更新した本文", "group" => group_option(group))
+    expect(target.reload.group_id).to eq(group.id)
+  end
+end

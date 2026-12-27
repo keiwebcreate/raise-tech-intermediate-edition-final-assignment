@@ -8,6 +8,27 @@ module PostInput
     (value.is_a?(Integer) && Book.find_by(id: value)) or raise ApiError.book_not_found
   end
 
+  # null は「グループの外」。整数で、参加中のグループだけを受ける。
+  # ほかは、ないグループも含めて 409（黙って全体に公開しない）
+  def self.find_group(value, user)
+    return nil if value.nil?
+
+    group = Group.find_by(id: value) if value.is_a?(Integer)
+    group&.member?(user) ? group : raise(ApiError.not_group_member)
+  end
+
+  # ★保存のトランザクションの、いちばん先に呼ぶ。グループの行を共有ロックして、もう一度確かめる。
+  # 退会は同じ行を排他ロックするので、確かめたあと保存が終わるまで抜けられない。
+  # クエリキャッシュは使わない（find_group のときの「参加中」が残っていると、そのあとの退会を見落とす）
+  def self.recheck_group!(post)
+    return unless post.group_id
+
+    Post.uncached do
+      group = Group.lock("FOR SHARE").find_by(id: post.group_id)
+      raise ApiError.not_group_member unless group&.member?(post.user)
+    end
+  end
+
   # 文字でない値は nil にする（モデルが「本文を入力してください」にする。数は AR が文字に変えてしまう）
   def self.content(value)
     value if value.is_a?(String)

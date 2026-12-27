@@ -954,6 +954,8 @@ paths:
                           - status
                           - myRole
                           - myWaitingNumber
+                        group:
+                          type: 'null'
                         createdAt:
                           type: string
                         editedAt:
@@ -976,6 +978,7 @@ paths:
                       - book
                       - media
                       - event
+                      - group
                       - createdAt
                       - editedAt
                       - mine
@@ -1149,6 +1152,8 @@ paths:
                           - status
                           - myRole
                           - myWaitingNumber
+                        group:
+                          type: 'null'
                         createdAt:
                           type: string
                         editedAt:
@@ -1173,6 +1178,7 @@ paths:
                       - book
                       - media
                       - event
+                      - group
                       - createdAt
                       - editedAt
                       - mine
@@ -2120,6 +2126,8 @@ paths:
                           - status
                           - myRole
                           - myWaitingNumber
+                        group:
+                          type: 'null'
                         createdAt:
                           type: string
                         editedAt:
@@ -2142,6 +2150,7 @@ paths:
                       - book
                       - media
                       - event
+                      - group
                       - createdAt
                       - editedAt
                       - mine
@@ -2400,6 +2409,8 @@ paths:
                     type: string
                   createdAt:
                     type: string
+                  applicationsToCancel:
+                    type: integer
                 required:
                 - id
                 - name
@@ -2409,6 +2420,7 @@ paths:
                 - owner
                 - myStatus
                 - createdAt
+                - applicationsToCancel
         '401':
           description: ログインしていなければ 401
           content:
@@ -2454,6 +2466,54 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/groups/postable":
+    get:
+      summary: postable
+      tags:
+      - Api::Group
+      responses:
+        '200':
+          description: 参加中だけを名前の正規形と id の昇順で、20件を超えて全部返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        joinPolicy:
+                          type: string
+                      required:
+                      - id
+                      - name
+                      - joinPolicy
+                required:
+                - items
+        '401':
+          description: 未ログインでは 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/groups/{id}":
     get:
       summary: show
@@ -2467,7 +2527,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: 説明がなければ null
+          description: グループの詳細を返す
           content:
             application/json:
               schema:
@@ -2507,6 +2567,8 @@ paths:
                     - 'null'
                   createdAt:
                     type: string
+                  applicationsToCancel:
+                    type: integer
                 required:
                 - id
                 - name
@@ -2516,6 +2578,7 @@ paths:
                 - owner
                 - myStatus
                 - createdAt
+                - applicationsToCancel
         '401':
           description: ログインしていなければ 401
           content:
@@ -2536,6 +2599,224 @@ paths:
                 - errors
         '404':
           description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/events":
+    get:
+      summary: events
+      tags:
+      - Api::Group
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: これからは開始順、そのあとに終了・中止を開始の逆順。普通の投稿と URL は返さない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        book:
+                          type: 'null'
+                        media:
+                          type: array
+                          items: {}
+                        event:
+                          type: object
+                          properties:
+                            title:
+                              type: string
+                            startsAt:
+                              type: string
+                            endsAt:
+                              type: string
+                            deadlineAt:
+                              type: string
+                            locationType:
+                              type: string
+                            venue:
+                              type:
+                              - string
+                              - 'null'
+                            capacity:
+                              type: integer
+                            participantCount:
+                              type: integer
+                            waitingCount:
+                              type: integer
+                            status:
+                              type: string
+                            myRole:
+                              type: 'null'
+                            myWaitingNumber:
+                              type: 'null'
+                          required:
+                          - title
+                          - startsAt
+                          - endsAt
+                          - deadlineAt
+                          - locationType
+                          - venue
+                          - capacity
+                          - participantCount
+                          - waitingCount
+                          - status
+                          - myRole
+                          - myWaitingNumber
+                        group:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            name:
+                              type: string
+                            joinPolicy:
+                              type: string
+                          required:
+                          - id
+                          - name
+                          - joinPolicy
+                        createdAt:
+                          type: string
+                        editedAt:
+                          type: 'null'
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        commentCount:
+                          type: integer
+                      required:
+                      - id
+                      - type
+                      - content
+                      - author
+                      - book
+                      - media
+                      - event
+                      - group
+                      - createdAt
+                      - editedAt
+                      - mine
+                      - canDelete
+                      - likeCount
+                      - liked
+                      - commentCount
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: missing：読めない目印の 400 が 404・409 より先
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: 401 は目印とグループの確認より先
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 承認制の stranger は 409
           content:
             application/json:
               schema:
@@ -2824,6 +3105,8 @@ paths:
                     type: 'null'
                   createdAt:
                     type: string
+                  applicationsToCancel:
+                    type: integer
                 required:
                 - id
                 - name
@@ -2833,6 +3116,7 @@ paths:
                 - owner
                 - myStatus
                 - createdAt
+                - applicationsToCancel
         '401':
           description: ログインしていなければ 401
           content:
@@ -2941,6 +3225,8 @@ paths:
                     type: string
                   createdAt:
                     type: string
+                  applicationsToCancel:
+                    type: integer
                 required:
                 - id
                 - name
@@ -2950,6 +3236,7 @@ paths:
                 - owner
                 - myStatus
                 - createdAt
+                - applicationsToCancel
         '401':
           description: ログインしていなければ 401
           content:
@@ -2970,6 +3257,184 @@ paths:
                 - errors
         '404':
           description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/posts":
+    get:
+      summary: posts
+      tags:
+      - Api::Group
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 普通の投稿とイベントを新しい順に20件ずつ返し、抜けた投稿者の投稿も残す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        book:
+                          type: 'null'
+                        media:
+                          type: array
+                          items: {}
+                        event:
+                          type: 'null'
+                        group:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            name:
+                              type: string
+                            joinPolicy:
+                              type: string
+                          required:
+                          - id
+                          - name
+                          - joinPolicy
+                        createdAt:
+                          type: string
+                        editedAt:
+                          type: 'null'
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        commentCount:
+                          type: integer
+                      required:
+                      - id
+                      - type
+                      - content
+                      - author
+                      - book
+                      - media
+                      - event
+                      - group
+                      - createdAt
+                      - editedAt
+                      - mine
+                      - canDelete
+                      - likeCount
+                      - liked
+                      - commentCount
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: missing：読めない目印の 400 が 404・409 より先
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: 401 は目印とグループの確認より先
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 承認制の stranger は 409
           content:
             application/json:
               schema:
@@ -3388,6 +3853,8 @@ paths:
                           - status
                           - myRole
                           - myWaitingNumber
+                        group:
+                          type: 'null'
                         createdAt:
                           type: string
                         editedAt:
@@ -3412,6 +3879,7 @@ paths:
                       - book
                       - media
                       - event
+                      - group
                       - createdAt
                       - editedAt
                       - mine
@@ -3736,12 +4204,15 @@ paths:
                   - onlineUrl
                   - capacity
                   - deadlineAt
+                groupId:
+                  type: integer
               required:
               - type
               - content
       responses:
         '201':
-          description: 'type: event でイベントを開くと、event の入った Post を返す。開催者にも URL は返さない'
+          description: 'type: event でイベントを開くと、event の入った Post を返す（開催者にも URL は返さない）。groupId
+            を送ると、参加中のグループの投稿になる'
           content:
             application/json:
               schema:
@@ -3853,6 +4324,21 @@ paths:
                     - status
                     - myRole
                     - myWaitingNumber
+                  group:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
                   createdAt:
                     type: string
                   editedAt:
@@ -3875,6 +4361,7 @@ paths:
                 - book
                 - media
                 - event
+                - group
                 - createdAt
                 - editedAt
                 - mine
@@ -3919,7 +4406,7 @@ paths:
                 - message
                 - errors
         '409':
-          description: グループはまだ使えないので 409
+          description: 投稿できないグループは 409
           content:
             application/json:
               schema:
@@ -4025,7 +4512,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: author には、見ている自分から見たフォローの状態が入る
+          description: 投稿の詳細を返す。author には、見ている自分から見たフォローの状態が入る
           content:
             application/json:
               schema:
@@ -4162,6 +4649,21 @@ paths:
                     - myRole
                     - myWaitingNumber
                     - participantsPreview
+                  group:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
                   createdAt:
                     type: string
                   editedAt:
@@ -4186,6 +4688,7 @@ paths:
                 - book
                 - media
                 - event
+                - group
                 - createdAt
                 - editedAt
                 - mine
@@ -4272,7 +4775,7 @@ paths:
                   type: 'null'
       responses:
         '200':
-          description: 'bookId: null で本を外す'
+          description: 投稿を更新して Post を返す
           content:
             application/json:
               schema:
@@ -4384,6 +4887,21 @@ paths:
                     - status
                     - myRole
                     - myWaitingNumber
+                  group:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
                   createdAt:
                     type: string
                   editedAt:
@@ -4408,6 +4926,7 @@ paths:
                 - book
                 - media
                 - event
+                - group
                 - createdAt
                 - editedAt
                 - mine
@@ -5613,7 +6132,7 @@ paths:
       - Api::Timeline
       responses:
         '200':
-          description: tab=following は、自分とフォローしている人の投稿だけ
+          description: tab=following は、自分とフォローしている人の投稿だけ。tab=groups は、参加中のグループの投稿だけ
           content:
             application/json:
               schema:
@@ -5729,6 +6248,21 @@ paths:
                               - status
                               - myRole
                               - myWaitingNumber
+                            group:
+                              type:
+                              - object
+                              - 'null'
+                              properties:
+                                id:
+                                  type: integer
+                                name:
+                                  type: string
+                                joinPolicy:
+                                  type: string
+                              required:
+                              - id
+                              - name
+                              - joinPolicy
                             createdAt:
                               type: string
                             editedAt:
@@ -5753,6 +6287,7 @@ paths:
                           - book
                           - media
                           - event
+                          - group
                           - createdAt
                           - editedAt
                           - mine
@@ -5838,7 +6373,7 @@ paths:
           type: string
       responses:
         '200':
-          description: since がなければ、自分以外の全部を数える
+          description: 自分以外の新しい投稿を数える（since がなければ全部）。tab=groups は、参加中のグループの投稿だけ
           content:
             application/json:
               schema:
@@ -6851,6 +7386,8 @@ paths:
                               - status
                               - myRole
                               - myWaitingNumber
+                            group:
+                              type: 'null'
                             createdAt:
                               type: string
                             editedAt:
@@ -6873,6 +7410,7 @@ paths:
                           - book
                           - media
                           - event
+                          - group
                           - createdAt
                           - editedAt
                           - mine

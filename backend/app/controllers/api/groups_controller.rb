@@ -2,6 +2,7 @@ module Api
   # グループを作る・読む（group.md 7章）。判断はモデルとサービスに書き、ここは受け渡しだけにする
   class GroupsController < ApplicationController
     include GroupRendering
+    include PostRendering
 
     TABS = %w[joined explore].freeze
 
@@ -32,6 +33,24 @@ module Api
       render json: { items: items, nextCursor: next_cursor }
     end
 
+    # 投稿やイベントを出せるグループ
+    def postable
+      render json: { items: GroupOptionResource.new(PostableGroups.call(user: current_user)).to_h }
+    end
+
+    # 400（目印の形）→ 404 → 409 の順に確かめる
+    def posts
+      position = PageCursor.decode(params[:cursor], t: :time, i: :id)
+      render_posts(*TimelineQuery.by_group(viewer: current_user, group: readable_group, position: position))
+    end
+
+    # 400（目印の形）→ 404 → 409 の順に確かめる
+    def events
+      EventPage.read_cursor(params[:cursor])
+      posts = Post.visible_to(current_user).where(group_id: readable_group.id)
+      render_posts(*EventPage.sections(posts, cursor: params[:cursor]))
+    end
+
     def join_requests
       memberships, next_cursor = GroupJoinRequestList.call(owner: current_user, group_id: params[:id],
                                                            cursor: params[:cursor])
@@ -40,6 +59,15 @@ module Api
     end
 
     private
+
+    def readable_group
+      ReadableGroup.find!(user: current_user, group_id: params[:id])
+    end
+
+    def render_posts(posts, next_cursor)
+      render json: { items: PostResource.new(posts, params: post_resource_params(posts)).to_h,
+                     nextCursor: next_cursor }
+    end
 
     # 「参加中」は q を使わない
     def list_of(tab)

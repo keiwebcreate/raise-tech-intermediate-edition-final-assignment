@@ -209,3 +209,25 @@ RSpec.describe "イベントの API：申し込み", type: :request do
     end
   end
 end
+
+RSpec.describe "申し込みの API：確認したあとに退会", type: :request, openapi: false do
+  include GroupPostsHelpers
+
+  it "コントローラーでは見えたが、サービスまでに退会したら 404 で行を作らない" do
+    user = create(:user)
+    group = create(:group, :approval)
+    membership = create(:group_membership, group: group, user: user)
+    event = group_event(group: group)
+    sign_in(user)
+    allow(EventParticipationService).to receive(:apply).and_wrap_original do |original, **arguments|
+      membership.destroy!
+      original.call(**arguments)
+    end
+
+    put "/api/posts/#{event.post_id}/participation"
+
+    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body["code"]).to eq("POST_NOT_FOUND")
+    expect(EventParticipation.where(user: user)).to be_empty
+  end
+end

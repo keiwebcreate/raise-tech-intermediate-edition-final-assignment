@@ -49,3 +49,37 @@ RSpec.describe Post do
     end
   end
 end
+
+RSpec.describe Post, "グループごとの公開範囲" do
+  let(:author) { create(:user) }
+  let(:approval) { create(:group, :approval) }
+  let(:open_group) { create(:group) }
+  let!(:outside) { create(:post, user: author) }
+  let!(:public_post) { create(:post, group: open_group, user: author) }
+  let!(:private_post) { create(:post, group: approval, user: author) }
+
+  %w[author owner member pending stranger other_group_member].each do |role|
+    it "#{role}：外と open は見え、approval は本人・管理者・メンバーだけ" do
+      viewer = case role
+      when "author" then author
+      when "owner" then approval.owner
+      else create(:user)
+      end
+      create(:group_membership, group: approval, user: viewer) if role == "member"
+      create(:group_membership, :pending, group: approval, user: viewer) if role == "pending"
+      create(:group_membership, group: create(:group, :approval), user: viewer) if role == "other_group_member"
+      expected = [ outside, public_post ]
+      expected << private_post if %w[author owner member].include?(role)
+
+      expect(Post.visible_to(viewer)).to match_array(expected)
+    end
+  end
+
+  it "参加後に見え、退会直後に他人の投稿は見えなくなる" do
+    viewer = create(:user)
+    membership = create(:group_membership, group: approval, user: viewer)
+    expect(Post.visible_to(viewer)).to include(private_post)
+    membership.destroy!
+    expect(Post.visible_to(viewer)).not_to include(private_post)
+  end
+end

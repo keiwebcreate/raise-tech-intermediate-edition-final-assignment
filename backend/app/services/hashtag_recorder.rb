@@ -12,7 +12,9 @@ class HashtagRecorder
     return if added.empty?
 
     ids = find_or_create(added, at)
-    Hashtag.where(id: ids).update_all(last_used_at: at)
+    # 承認制のグループの投稿では、もうある名前の日時を変えない（検索の並びから、中で使われたことが分かるのを防ぐ）。
+    # 新しい名前は、find_or_create が at で作る
+    Hashtag.where(id: ids).update_all(last_used_at: at) unless post.group&.approval?
     PostHashtag.insert_all!(ids.map { |id| { post_id: post.id, hashtag_id: id, created_at: at } },
                             record_timestamps: false)
   end

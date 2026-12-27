@@ -76,3 +76,30 @@ RSpec.describe HashtagRecorder do
     expect(Hashtag.count).to eq(0)
   end
 end
+
+RSpec.describe HashtagRecorder, "グループの検索順位の秘密" do
+  %w[outside open approval].each do |place|
+    %w[create edit].each do |action|
+      it "#{place}・#{action}：既存の言葉の日時は承認制だけ変えない。新しい言葉は作る" do
+        user = create(:user)
+        group = create(:group, owner: user, join_policy: place) unless place == "outside"
+        before = 2.days.ago.change(usec: 0)
+        existing = Hashtag.create!(name: "既存", last_used_at: before)
+        now = Time.current.change(usec: 0)
+        travel_to(now) do
+          if action == "create"
+            target = PostCreator.call(user: user, attributes: { type: "normal", content: "#既存 #新規", group_id: group&.id })
+          else
+            attributes = { user: user, content: "変更前" }
+            attributes[:group] = group if group
+            target = create(:post, **attributes)
+            PostEditor.call(user: user, post_id: target.id, attributes: { content: "#既存 #新規" })
+          end
+          expect(existing.reload.last_used_at).to eq(place == "approval" ? before : now)
+          expect(Hashtag.find_by!(name: "新規")).to have_attributes(created_at: now, last_used_at: now)
+          expect(PostHashtag.where(post_id: target.id).count).to eq(2)
+        end
+      end
+    end
+  end
+end

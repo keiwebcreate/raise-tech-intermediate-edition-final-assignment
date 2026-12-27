@@ -144,3 +144,18 @@ RSpec.describe "グループの API：一覧", type: :request do
     end
   end
 end
+
+RSpec.describe "グループの API：一覧には取り消し件数を含めない", type: :request, openapi: false do
+  %w[joined explore].each do |tab|
+    it "#{tab} の Group には applicationsToCancel のキーがない" do
+      user = create(:user)
+      group = create(:group, :approval)
+      create(:group_membership, group: group, user: user)
+      sign_in(user)
+      get "/api/groups", params: { tab: tab }
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("items").map { |item| item["id"] }).to include(group.id)
+      expect(response.parsed_body.fetch("items")).to all(satisfy { |item| !item.key?("applicationsToCancel") })
+    end
+  end
+end

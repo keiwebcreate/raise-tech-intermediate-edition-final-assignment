@@ -259,3 +259,88 @@ RSpec.describe TimelineQuery do
     end
   end
 end
+
+RSpec.describe TimelineQuery, "グループの一覧と数" do
+  include GroupPostsHelpers
+  let(:viewer) { create(:user) }
+  let(:author) { create(:user) }
+  let(:group) { create(:group, :approval) }
+  before do
+    create(:group_membership, group: group, user: viewer)
+    create(:follow, follower: viewer, following: author)
+  end
+
+  it "groups は参加中だけ。外・承認待ち・抜けたグループの自分の投稿は入らない" do
+    open_group = create(:group)
+    create(:group_membership, group: open_group, user: viewer)
+    accepted = [ create(:post, group: group, user: author), create(:post, group: open_group, user: author) ]
+    pending = create(:group, :approval)
+    create(:group_membership, :pending, group: pending, user: viewer)
+    create(:post, group: pending, user: author)
+    create(:post, group: create(:group), user: viewer)
+    create(:post, user: author)
+
+    page = described_class.page(user: viewer, position: nil, tab: "groups")
+
+    expect(page.posts).to eq(accepted.reverse)
+    expect(page.head_cursor).to eq(accepted.last.reload.cursor)
+    expect(described_class.new_count(user: viewer, position: nil, tab: "groups")).to eq(2)
+  end
+
+  %w[all following].each do |tab|
+    it "#{tab} は誰でも入れるグループも承認制も、一覧と数の両方から除く" do
+      create(:post, group: group, user: author)
+      create(:post, group: create(:group), user: author)
+      outside = create(:post, user: author)
+      expect(described_class.page(user: viewer, position: nil, tab: tab).posts).to eq([ outside ])
+      expect(described_class.new_count(user: viewer, position: nil, tab: tab)).to eq(1)
+    end
+  end
+
+  it "groups は退会直後に自分も他人も消え、在籍中は抜けた投稿者の投稿も見える" do
+    mine = create(:post, group: group, user: viewer)
+    others = create(:post, group: group, user: author)
+    expect(described_class.page(user: viewer, position: nil, tab: "groups").posts).to eq([ others, mine ])
+    GroupMembership.where(group: group, user: viewer).delete_all
+    expect(described_class.page(user: viewer, position: nil, tab: "groups").posts).to be_empty
+    expect(described_class.new_count(user: viewer, position: nil, tab: "groups")).to eq(0)
+  end
+
+  it "groups の20件の境目は同じ日時でも重複しない" do
+    rows = create_list(:post, 21, group: group, user: author, created_at: 1.day.ago.change(usec: 0))
+    first = described_class.page(user: viewer, position: nil, tab: "groups")
+    expect(first.posts.size).to eq(20)
+    position = PageCursor.decode(first.next_cursor, t: :time, i: :id)
+    second = described_class.page(user: viewer, position: position, tab: "groups")
+    expect(first.posts + second.posts).to eq(rows.reverse)
+    expect(second.next_cursor).to be_nil
+  end
+
+  it "groups の数は目印より新しい他人だけを数え、100で止まる" do
+    anchor = create(:post, group: group, user: author, created_at: 1.day.ago)
+    create(:post, group: group, user: viewer)
+    create_list(:post, 101, group: group, user: author)
+    position = { t: anchor.created_at, i: anchor.id }
+    expect(described_class.new_count(user: viewer, position: position, tab: "groups")).to eq(100)
+  end
+
+  it "by_group はそのグループだけを投稿日時の逆順に返す" do
+    rows = create_list(:post, 21, group: group, user: author, created_at: 1.day.ago.change(usec: 0))
+    create(:post, group: create(:group), user: author)
+    first, cursor = described_class.by_group(viewer: viewer, group: group, position: nil)
+    expect(first.size).to eq(20)
+    rest, last = described_class.by_group(viewer: viewer, group: group, position: PageCursor.decode(cursor, t: :time, i: :id))
+    expect(first + rest).to eq(rows.reverse)
+    expect(last).to be_nil
+  end
+
+  it "groups の実際の SQL の EXPLAIN に group_id・created_at・id の索引が出る" do
+    create(:post, group: group, user: author)
+    queries = recorded_sql { described_class.page(user: viewer, position: nil, tab: "groups") }
+    sql = queries.find { |query| query.match?(/SELECT .*FROM `posts`/i) }
+    index = ActiveRecord::Base.connection.indexes(:posts).find { |item| item.columns == %w[group_id created_at id] }
+    expect(index).to be_present
+    plan = ActiveRecord::Base.connection.select_all("EXPLAIN #{sql}").to_a
+    expect(plan.flat_map { |row| [ row["possible_keys"], row["key"] ] }.compact.join(",")).to include(index.name)
+  end
+end

@@ -82,3 +82,20 @@ RSpec.describe "投稿の API：詳細", type: :request do
     end
   end
 end
+
+RSpec.describe "投稿の API：グループ投稿の詳細", type: :request do
+  include GroupPostsHelpers
+
+  it "見られるグループの投稿の詳細を返す", openapi: { description: "投稿の詳細を返す。author には、見ている自分から見たフォローの状態が入る" } do
+    user = create(:user)
+    group = create(:group, :approval)
+    create(:group_membership, group: group, user: user)
+    target = create(:post, group: group)
+    sign_in(user)
+
+    get "/api/posts/#{target.id}"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("id" => target.id, "group" => group_option(group), "mine" => false)
+  end
+end

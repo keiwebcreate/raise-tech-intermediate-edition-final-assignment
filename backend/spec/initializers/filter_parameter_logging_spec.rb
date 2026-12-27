@@ -45,7 +45,7 @@ RSpec.describe "ログに出さない項目" do
     let(:params) { { "type" => "event", "event" => { "title" => "読書会", "onlineUrl" => "https://example.com/room" } } }
 
     it "入れ子の URL を隠す" do
-      expect(filtered["event"]).to eq("title" => "読書会", "onlineUrl" => "[FILTERED]")
+      expect(filtered["event"]).to eq("title" => "[FILTERED]", "onlineUrl" => "[FILTERED]")
     end
   end
 
@@ -54,6 +54,29 @@ RSpec.describe "ログに出さない項目" do
 
     it "URL を隠す" do
       expect(filtered).to eq("online_url" => "[FILTERED]", "venue" => "会場")
+    end
+  end
+end
+
+RSpec.describe "イベントの題名と会場のログ", type: :request, openapi: false do
+  include GroupPostsHelpers
+
+  [ :post, :patch ].each do |method|
+    it "#{method.upcase} の filtered_parameters では event.title と event.venue だけを隠す" do
+      user = create(:user)
+      sign_in(user)
+      input = event_input.transform_keys { |key| key.to_s.camelize(:lower) }
+      target = create(:event, post: create(:post, user: user, post_type: "event")) if method == :patch
+      path = target ? "/api/posts/#{target.post_id}" : "/api/posts"
+
+      public_send(method, path, params: { type: "event", content: "説明", event: input,
+                                         title: "本の題名", venue: "外の会場" }, as: :json)
+
+      expect(response).to have_http_status(method == :post ? :created : :ok)
+      filtered = request.filtered_parameters
+      expect(filtered.fetch("event")).to include("title" => "[FILTERED]", "venue" => "[FILTERED]", "capacity" => 2)
+      expect(filtered).to include("title" => "本の題名", "venue" => "外の会場")
+      expect(filtered.to_json).not_to include("読書会", "会議室")
     end
   end
 end
