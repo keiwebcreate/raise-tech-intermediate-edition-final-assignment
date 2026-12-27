@@ -173,6 +173,32 @@ describe('プロフィールの編集（S-06）', () => {
     expect(usersApi.updateProfile).not.toHaveBeenCalled()
   })
 
+  // 保存できると画面を移るので、送っている間に打ち足した文字が消えないようにする
+  it('送っているあいだは、表示名と自己紹介を書き換えられない', async () => {
+    vi.mocked(usersApi.updateProfile).mockReturnValue(new Promise(() => {}))
+    await open()
+    expect(nameInput().attributes('readonly')).toBeUndefined()
+    expect(bioInput().attributes('readonly')).toBeUndefined()
+
+    await save()
+
+    expect(nameInput().attributes('readonly')).toBeDefined()
+    expect(bioInput().attributes('readonly')).toBeDefined()
+  })
+
+  // 画面が移るまでの間にもう一度送ると、2回「戻る」して、1つ余計に前の画面へ戻る
+  it('保存できたあとは、もう一度送らない', async () => {
+    const { router } = await open()
+    router.options.history.state.back = '/users/taro'
+    const back = vi.spyOn(router, 'back').mockImplementation(() => {})
+
+    await save()
+    await save()
+
+    expect(usersApi.updateProfile).toHaveBeenCalledTimes(1)
+    expect(back).toHaveBeenCalledTimes(1)
+  })
+
   it('入力の誤りは欄の下に出して、送らない', async () => {
     const { wrapper } = await open()
     await type('', 'あ'.repeat(161))

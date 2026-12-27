@@ -91,7 +91,7 @@ async function goToProfile() {
 }
 
 function onSubmit() {
-  if (uploading.value) return
+  if (uploading.value || saved) return // 保存できたあと、画面が移るまでの間は送らない
   const form = { displayName: displayName.value, bio: bio.value }
   return submit(validateProfile(form), async () => {
     const changed = await updateProfile({
@@ -166,6 +166,7 @@ function onSubmit() {
         label="表示名"
         variant="outlined"
         autocomplete="nickname"
+        :readonly="submitting"
         :error-messages="errors.displayName"
         hide-details="auto"
         @keydown.enter="ignoreComposingEnter"
@@ -180,6 +181,7 @@ function onSubmit() {
         variant="outlined"
         rows="3"
         auto-grow
+        :readonly="submitting"
         :error-messages="errors.bio"
         hide-details="auto"
       />
