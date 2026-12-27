@@ -1,0 +1,85 @@
+import { expect, type Page } from '@playwright/test'
+
+// DB は消さず、ほかのテストのグループも並ぶので、名前は毎回違う言葉を頭に付ける
+export const newWord = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+
+// はみ出しを確かめるための、50文字の英字の名前（頭の言葉で探せる）
+export const longGroupName = () =>
+  `${newWord()}${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(2)}`.slice(0, 50)
+
+export const createDialog = (page: Page) => page.getByRole('dialog', { name: 'グループを作る' })
+
+export type NewGroup = { name: string; description?: string; policy?: 'open' | 'approval' }
+
+// モーダルを開いて入力する（「作る」は押さない）
+export async function fillGroup(page: Page, { name, description, policy = 'open' }: NewGroup) {
+  await page.locator('[data-test="create-group"]').click()
+  const dialog = createDialog(page)
+  await dialog.getByRole('textbox', { name: 'グループ名', exact: true }).fill(name)
+  if (description) {
+    await dialog.getByRole('textbox', { name: '説明', exact: true }).fill(description)
+  }
+  await dialog.locator(`input[name="joinPolicy"][value="${policy}"]`).check()
+}
+
+// 画面から作って、グループのページまで進む。返すのはページの URL（パス）と ID
+export async function createGroup(page: Page, group: NewGroup) {
+  await page.goto('/groups')
+  await fillGroup(page, group)
+  await createDialog(page).getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page).toHaveURL(/\/groups\/\d+$/)
+  await expect(page.locator('[data-test="group-name"]')).toHaveText(group.name)
+  const path = new URL(page.url()).pathname
+  return { path, id: Number(path.split('/').pop()) }
+}
+
+export const groupAction = (page: Page) => page.locator('[data-test="group-action"]')
+export const memberRows = (page: Page) => page.locator('[data-test="member"]')
+export const requestRows = (page: Page) => page.locator('[data-test="request"]')
+export const groupCard = (page: Page, name: string) =>
+  page.locator('[data-test="group-card"]').filter({ hasText: name })
+
+// 「探す」を、言葉で絞った形で出す（画面の欄に打つ）
+export async function searchGroups(page: Page, words: string) {
+  await page.goto('/groups?tab=explore')
+  await page.getByRole('textbox', { name: 'グループ名で探す' }).fill(words)
+  await expect(page).toHaveURL(new RegExp(`[?&]q=${encodeURIComponent(words)}`))
+}
+
+// 立場のボタンを押して、サーバーの返事を確かめる（直後に読み直しても、結果が変わらないように）
+export async function pressGroupAction(page: Page, label: '参加する' | '参加を申請する') {
+  await pressAndWait(page, 'PUT', label)
+}
+
+export async function withdraw(page: Page) {
+  await pressAndWait(page, 'DELETE', '申請を取り下げる')
+}
+
+async function pressAndWait(page: Page, method: 'PUT' | 'DELETE', label: string) {
+  await expect(groupAction(page)).toHaveText(label)
+  const reply = page.waitForResponse(
+    (response) => response.url().endsWith('/membership') && response.request().method() === method,
+  )
+  await groupAction(page).click()
+  expect((await reply).status()).toBe(200)
+}
+
+// 退会は確認がある。「退会する」は画面に2つ出るので、確認の中に絞る
+export async function leave(page: Page, name: string) {
+  await expect(groupAction(page)).toHaveText('退会する')
+  await groupAction(page).click()
+  const confirmation = page.getByRole('dialog', { name: '確認', exact: true })
+  await expect(confirmation).toContainText(`『${name}』を退会しますか？`)
+  await confirmation.getByRole('button', { name: '退会する', exact: true }).click()
+  await expect(page.getByText('グループを退会しました', { exact: true })).toBeVisible()
+}
+
+// このグループのメンバーの一覧の API を、呼んだ回数を数える。ページを開く前に付ける
+export function countMemberRequests(page: Page, id: number) {
+  const count = { value: 0 }
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') return
+    if (new URL(request.url()).pathname === `/api/groups/${id}/members`) count.value += 1
+  })
+  return count
+}
