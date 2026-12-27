@@ -1,0 +1,53 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { useAuthStore } from '@/features/auth/authStore'
+import { useComposerStore } from '@/features/posts/composerStore'
+import { post } from './fixtures'
+
+const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
+
+describe('composerStore（M-01 の開け閉め）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    useAuthStore().user = me
+  })
+
+  it('新しく作る・直すで開き、閉じると空になる', () => {
+    const composer = useComposerStore()
+    expect(composer.target).toBeNull()
+
+    composer.openNew()
+    expect(composer.target).toEqual({ mode: 'create' })
+
+    const target = post()
+    composer.openEdit(target)
+    expect(composer.target).toEqual({ mode: 'edit', post: target })
+
+    composer.close()
+    expect(composer.target).toBeNull()
+  })
+
+  // 前の人の下書きを、次の人に見せない
+  it.each([
+    ['ログアウト', () => (useAuthStore().user = null)],
+    ['期限切れ', () => useAuthStore().expire()],
+    ['別の人のログイン', () => (useAuthStore().user = { ...me, id: 2 })],
+  ])('%sで、閉じて空にする', (_name, change) => {
+    const composer = useComposerStore()
+    composer.openEdit(post())
+
+    change()
+
+    expect(composer.target).toBeNull()
+  })
+
+  it('同じ人の情報が入れ直されただけでは、閉じない', () => {
+    const composer = useComposerStore()
+    composer.openNew()
+
+    useAuthStore().user = { ...me }
+
+    expect(composer.target).not.toBeNull()
+  })
+})

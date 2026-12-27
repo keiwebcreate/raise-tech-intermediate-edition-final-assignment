@@ -3,7 +3,8 @@ import { computed, ref, shallowRef } from 'vue'
 import { toApiError, type ApiError } from '@/shared/api/errors'
 
 // サーバーの一覧の返事の形（detailed-design.md 2.6）
-export type CursorPage<T> = { items: T[]; nextCursor: string | null }
+// headCursor（一覧の一番上の位置）は、タイムラインの返事だけに付く
+export type CursorPage<T> = { items: T[]; nextCursor: string | null; headCursor?: string | null }
 
 // 一覧の読み込み・続き・失敗。あとから始めた読み込みがあれば、古い返事は捨てる
 export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<CursorPage<T>>) {
@@ -13,6 +14,7 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
   const loadingMore = ref(false)
   const moreError = shallowRef<ApiError | null>(null) // 続きの読み込みの失敗（一覧は残す）
   const nextCursor = ref<string | null>(null)
+  const headCursor = ref<string | null>(null) // 最初の読み込みのときだけ入る
   const hasMore = computed(() => nextCursor.value !== null)
 
   let generation = 0 // 何回目の読み込みか
@@ -21,6 +23,7 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
     generation += 1
     items.value = []
     nextCursor.value = null
+    headCursor.value = null
     error.value = null
     moreError.value = null
     loadingMore.value = false
@@ -40,6 +43,7 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
       if (current !== generation) return
       items.value = page.items
       nextCursor.value = page.nextCursor
+      headCursor.value = page.headCursor ?? null
       status.value = 'ready'
     } catch (failure) {
       if (current !== generation) return
@@ -66,5 +70,16 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
     }
   }
 
-  return { items, status, error, loadingMore, moreError, hasMore, load, loadMore, reset }
+  return {
+    items,
+    status,
+    error,
+    loadingMore,
+    moreError,
+    hasMore,
+    headCursor,
+    load,
+    loadMore,
+    reset,
+  }
 }
