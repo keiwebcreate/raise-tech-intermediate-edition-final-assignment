@@ -11,7 +11,11 @@ module Api
 
     def show
       post = Post.visible_to(current_user).includes(:user, :book).find_by(id: params[:id])
-      render_post(post || raise(ApiError.post_not_found))
+      raise ApiError.post_not_found unless post
+
+      status = FollowStatus.for(viewer: current_user, user_ids: [ post.user_id ])
+      render json: PostDetailResource.new(post, params: { current_user: current_user, viewer: current_user,
+                                                          follow_status: status }).serialize
     end
 
     def update

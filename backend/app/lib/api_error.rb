@@ -60,6 +60,10 @@ class ApiError < StandardError
     not_found(code: "USER_NOT_FOUND", message: "このアカウントは存在しません")
   end
 
+  def self.cannot_follow_self
+    new(status: :unprocessable_content, code: "CANNOT_FOLLOW_SELF", message: "自分自身はフォローできません")
+  end
+
   def self.book_candidate_expired
     new(status: :conflict, code: "BOOK_CANDIDATE_EXPIRED",
         message: "本の情報の期限が切れました。もう一度検索してください")

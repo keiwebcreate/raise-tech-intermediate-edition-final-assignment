@@ -49,6 +49,13 @@ Rails.application.routes.draw do
       scope :users, controller: :users do
         get ":username", action: :show
         get ":username/bookshelf", action: :bookshelf
+        get ":username/following", action: :following
+        get ":username/followers", action: :followers
+      end
+      # フォローする・やめる（profile.md 7.2）
+      scope :users, controller: :follows do
+        put ":username/follow", action: :update
+        delete ":username/follow", action: :destroy
       end
     end
 

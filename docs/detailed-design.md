@@ -2,8 +2,8 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.8 |
-| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映 |
+| 版 | 1.9 |
+| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
 
@@ -180,7 +180,7 @@
 
 **UserProfile**（プロフィール S-05・メニューの自分の数 M-08）＝ UserListItem に次を足す
 
-（版1.6：作る順 4〈プロフィール・フォロー〉までは、`id`・`username`・`displayName`・`iconUrl`・`isMe`・`bio`・`joinedAt`・`readCount` だけを返す。フォローの項目と `draftCount` は、その機能を作るときに足す）
+（版1.6：作る順 4〈プロフィール・フォロー〉までは、`id`・`username`・`displayName`・`iconUrl`・`isMe`・`bio`・`joinedAt`・`readCount` だけを返す。フォローの項目と `draftCount` は、その機能を作るときに足す。版1.9：UserListItem と、UserProfile の `followingCount`・`followerCount` を返すようになった。まだないのは `draftCount` だけ）
 
 | 項目 | 型 | 内容 |
 |---|---|---|
@@ -235,7 +235,7 @@
 
 **Post**（タイムライン・プロフィール・本のページ・ハッシュタグ・グループのページで1件を出す形）
 
-（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail も今は同じ形、TimelineItem は `kind`（いつも `post`）と `post`。ほかの項目は、その機能を作るときに足す）
+（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。ほかの項目は、その機能を作るときに足す）
 
 | 項目 | 型 | 内容 |
 |---|---|---|
@@ -532,6 +532,9 @@ end
 | `Post.visible_to(user)`（scope） | `app/models/post.rb` | 見せる相手の絞り込み（5.3） | **投稿を読むすべての所**（一覧・詳細・数・検索・通知の行き先・リポスト） | 承認制のグループの投稿が、メンバーでない人の一覧・詳細・ハッシュタグ・本のページ・数に出ない |
 | `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4） | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
 | `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で） | いいね・コメント・イベントなどのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`） |
+| `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9） | フォローの API | 自分は 422・同時に呼んでも1件 |
+| `FollowList`・`UserProfile` | `app/services/` | フォローの一覧／プロフィールの数と状態（版1.9） | ユーザーの API | 新しくフォローした順・ページの境目 |
+| `FollowStatus` | `app/queries/` | 見ている人と並んだ人の間のフォローを、SQL 2回で読む（版1.9） | フォローの一覧・プロフィール・投稿の詳細 | 見ている自分から見た値 |
 | `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
@@ -597,7 +600,7 @@ end
 
 ### 5.4 タイムラインの SQL（[database-design.md](database-design.md) 5.2 の持ち越し）
 
-版1.8：リポスト・グループ・フォローを作るまで（#37 の時点）の `TimelineQuery` は、投稿だけを ActiveRecord で読む（目印は「日時・id」）。下の SQL は、リポストを作るときの形。
+版1.8：リポスト・グループ・フォローを作るまで（#37 の時点）の `TimelineQuery` は、投稿だけを ActiveRecord で読む（目印は「日時・id」）。下の SQL は、リポストを作るときの形。版1.9（#44）：「フォロー中」は、`Post.visible_to` に下の `follows` から始める形を `JOIN` で足す。
 
 投稿とリポストを、それぞれ「新しい順に20件」取ってから `UNION ALL` で混ぜ、もう一度並べて20件にする。目印は「日時・種類（投稿0・リポスト1）・id」で、並び順は**日時↓ → 種類↓ → id↓**（同じ日時の投稿とリポストがあっても、順番が1つに決まる）。
 
@@ -899,7 +902,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | P-05 | POST `/api/posts`・PATCH `/api/posts/{id}`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
 | P-06 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` | US-01 | GET `/api/users` |
 | P-07 | POST `/api/media/videos` → POST `/api/posts`（`media`） | US-02 | 画面だけ（リンク） |
-| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups`（版1.8：今は `all` だけ。ほかは作るまで 400） | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
+| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups`（版1.9：今は `all`・`following`。`groups` は作るまで 400） | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
 | TL-04 | GET `/api/timeline`（`cursor`） | HT-02 | GET `/api/hashtags/{言葉}/posts` |
 | TL-05 | 形の中（Post・TimelineItem） | HT-03 | GET `/api/hashtags` |
 | TL-06 | GET `/api/timeline/new_count` | NT-01 | サーバーの中（`NotificationCreator`） |
@@ -1027,3 +1030,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.6 | 2026-12-26 | 本・本棚の実装（#31）の反映：7.2 を実装に合わせた（題名と ISBN だけで探す・図書に絞る指定・20秒・同時に待つのは2つまで・巻と著者の整え方・取り込み済みの印）。3.1 の UserProfile の今の項目 |
 | 1.7 | 2026-12-27 | 本の表紙の実装（#35）の反映：7.4 に作り（クラスと順番） |
 | 1.8 | 2026-12-27 | 投稿・タイムラインのサーバーの実装（#37）の反映：今の返事の項目（3.3）・目印（2.6）・`PostDeletionService`（5.1）・`Post.visible_to`（5.3）・`TimelineQuery`（5.4）・今ある `tab`（11.2） |
+| 1.9 | 2026-12-27 | フォローのサーバーの実装（#44）の反映：今の返事の項目（3.1・3.3）・作ったクラス（5.1）・`TimelineQuery`（5.4）・今ある `tab`（11.2） |
