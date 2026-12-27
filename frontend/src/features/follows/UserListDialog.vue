@@ -5,6 +5,7 @@ import { watch } from 'vue'
 import type { UserListItem as ListUser } from '@/features/users/usersApi'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
+import { isSameTabLinkClick } from '@/shared/links'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import { useFollowStore } from './followStore'
 import UserListItem from './UserListItem.vue'
@@ -34,11 +35,9 @@ watch(open, (value) => {
   else reset()
 })
 
-// 名前・アイコンを押したら、閉じてから移る。今いる画面と同じ行き先だと URL が変わらないので、
-// 画面が替わったことではなく、リンクが押されたことで閉じる
+// 名前・アイコンを押したら、閉じてから移る
 function closeOnLink(event: MouseEvent) {
-  if (event.ctrlKey || event.metaKey || event.shiftKey) return // 別のタブで開くときは残す
-  if ((event.target as HTMLElement).closest('a')) open.value = false
+  if (isSameTabLinkClick(event)) open.value = false
 }
 </script>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiCalendarOutline, mdiClockOutline, mdiLinkVariant, mdiMapMarkerOutline } from '@mdi/js'
-import { computed } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import BookLink from '@/features/books/BookLink.vue'
 import type { Book } from '@/features/books/booksApi'
@@ -9,6 +9,7 @@ import { formatDeadline, formatEventPeriod } from '@/shared/date'
 import EventActions from './EventActions.vue'
 import type { EventDetail, EventSummary } from './eventsApi'
 import { countText, roleText, statusText } from './eventStatus'
+import ParticipantsDialog from './ParticipantsDialog.vue'
 
 // 投稿の中のイベントのカード（event.md 4.2）。detail は投稿の詳細（S-04）の形
 const props = defineProps<{
@@ -31,6 +32,16 @@ const role = computed(() => roleText(props.event))
 const tone = computed(() => {
   const { status } = props.event
   return status === 'open' || status === 'full' ? status : 'stop'
+})
+
+const listOpen = ref(false)
+const peopleButton = useTemplateRef<HTMLButtonElement>('people')
+
+// 開くボタンを Vuetify に渡していないので、閉じたあとのフォーカスは自分で戻す
+watch(listOpen, async (open) => {
+  if (open) return
+  await nextTick()
+  peopleButton.value?.focus({ preventScroll: true })
 })
 </script>
 
@@ -70,24 +81,29 @@ const tone = computed(() => {
 
     <BookLink v-if="book" :book="book" />
 
-    <div class="state">
-      <p class="status" :class="{ apart: event.status !== 'open' }">
-        <strong data-test="event-status">{{ statusText(event) }}</strong>
-        <span data-test="event-count">{{ countText(event) }}</span>
-      </p>
-      <ul
-        v-if="detailEvent && detailEvent.participantsPreview.length > 0"
-        class="faces"
-        aria-label="参加者"
+    <p class="status" :class="{ apart: event.status !== 'open' }">
+      <strong data-test="event-status">{{ statusText(event) }}</strong>
+      <!-- 詳細では、人数と参加者のアイコンを押すと一覧（M-05）が開く -->
+      <button
+        v-if="detailEvent"
+        ref="people"
+        type="button"
+        class="people"
+        :aria-label="`参加者の一覧（${event.participantCount}人）`"
         data-test="event-participants"
+        @click="listOpen = true"
       >
-        <li v-for="person in detailEvent.participantsPreview" :key="person.id">
-          <span role="img" :aria-label="person.displayName" :title="person.displayName">
-            <UserAvatar :icon-url="person.iconUrl" :size="24" />
+        <span class="people-count" data-test="event-count">{{ countText(event) }}</span>
+        <span v-if="detailEvent.participantsPreview.length > 0" class="faces" aria-hidden="true">
+          <span v-for="person in detailEvent.participantsPreview" :key="person.id" class="face">
+            <span :title="person.displayName">
+              <UserAvatar :icon-url="person.iconUrl" :size="24" />
+            </span>
           </span>
-        </li>
-      </ul>
-    </div>
+        </span>
+      </button>
+      <span v-else data-test="event-count">{{ countText(event) }}</span>
+    </p>
     <p v-if="role" class="role" data-test="event-role">{{ role }}</p>
 
     <EventActions
@@ -97,6 +113,7 @@ const tone = computed(() => {
       @change="(changed) => emit('event-change', changed)"
       @stale="emit('event-stale')"
     />
+    <ParticipantsDialog v-if="detailEvent" v-model="listOpen" :post-id="postId" />
   </div>
 </template>
 
@@ -140,29 +157,45 @@ const tone = computed(() => {
 .muted {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
-.state {
+/* 狭い画面では、人数をひとまとまりで次の行に送る（「参」と「加」の間で折らない） */
+.event .status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
   margin-top: 8px;
-}
-/* 狭い画面では、人数をひとまとまりで次の行に送る（「参」と「加」の間で折らない） */
-.status {
-  display: flex;
-  flex-wrap: wrap;
   color: var(--tone);
   font-weight: 700;
 }
 .status.apart {
   column-gap: 8px;
 }
+/* 押せることは、人数の下線で示す（下の立場の札と形を分ける）。文字の色と大きさは周りに合わせる */
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 24px; /* 押せる高さ */
+  padding: 0;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.people-count {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.people:hover {
+  background: rgba(var(--v-theme-primary), 0.06);
+}
 .faces {
   display: flex;
   gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+}
+.face {
+  display: flex;
 }
 .event .role {
   display: inline-block;
