@@ -103,6 +103,18 @@ describe('PostForm（投稿の入力欄）', () => {
     expect(postsApi.createPost).toHaveBeenCalledTimes(1)
   })
 
+  // 投稿できると欄を空にするので、送っている間に打ち足した文字が消えないようにする
+  it('送っているあいだは、本文を書き換えられない', async () => {
+    vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+    const { textarea, submit } = await setup()
+    await textarea.setValue('本文')
+    expect(textarea.attributes('readonly')).toBeUndefined()
+
+    await submit()
+
+    expect(textarea.attributes('readonly')).toBeDefined()
+  })
+
   it('空のときは、フォームを送っても何もしない', async () => {
     const { submit } = await setup()
 

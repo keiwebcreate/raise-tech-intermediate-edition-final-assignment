@@ -60,6 +60,7 @@ defineExpose({ dirty: computed(() => content.value !== initial), submitting })
       variant="plain"
       rows="3"
       auto-grow
+      :readonly="submitting"
       :error-messages="errors.content"
       hide-details="auto"
     />
