@@ -98,6 +98,8 @@ function openFound(found: PostDetail) {
   // 自分の投稿でなければ、別の人に切り替わっているかもしれないので、何も知らせない
   if (!found.mine || !found.event) return snackbar.show('読み込みに失敗しました')
   if (canEdit(found.event)) {
+    // 読む間に別の M-01 が開いていたら、差し替えない（書きかけの文が、この投稿に保存されてしまう）
+    if (composer.target) return
     editingEvent = true
     return composer.openEdit(found)
   }
