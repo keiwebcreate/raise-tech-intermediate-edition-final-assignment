@@ -13,8 +13,13 @@ import { emitPostEvent } from './postEvents'
 import { createPost, updatePost, type Post } from './postsApi'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
-// initialBook は、新しい投稿にはじめから付ける本
-const props = defineProps<{ post?: Post; initialBook?: AttachedBook }>()
+// initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意
+const props = defineProps<{
+  post?: Post
+  initialBook?: AttachedBook
+  initialContent?: string
+  notice?: string
+}>()
 const emit = defineEmits<{ done: [] }>()
 
 const MAX_LENGTH = 280
@@ -27,7 +32,7 @@ const { errors, message, submitting, submit } = useForm({
     : '投稿に失敗しました。時間をおいて再度お試しください',
 })
 
-const initial = props.post?.content ?? ''
+const initial = props.post?.content ?? props.initialContent ?? ''
 const content = ref(initial)
 const trimmed = computed(() => trimContent(content.value))
 const remaining = computed(() => MAX_LENGTH - countCharacters(trimmed.value))
@@ -70,6 +75,7 @@ defineExpose({
 <template>
   <form ref="form" novalidate @submit.prevent="onSubmit">
     <v-alert v-if="message" type="error" variant="tonal" class="mb-3">{{ message }}</v-alert>
+    <p v-if="notice" class="notice" data-test="notice">{{ notice }}</p>
     <v-textarea
       v-model="content"
       name="content"
@@ -133,6 +139,11 @@ defineExpose({
 </template>
 
 <style scoped>
+.notice {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
 .book {
   display: flex;
   align-items: center;

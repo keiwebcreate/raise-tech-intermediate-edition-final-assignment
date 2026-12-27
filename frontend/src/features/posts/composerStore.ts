@@ -6,7 +6,7 @@ import type { AttachedBook } from '@/features/books/booksApi'
 import type { Post } from './postsApi'
 
 // 新しい投稿に、はじめから入れておくもの（本のページから開いたときの本など）
-export type ComposerDraft = { book?: AttachedBook }
+export type ComposerDraft = { book?: AttachedBook; content?: string; notice?: string }
 
 // M-01（投稿・編集）の開け閉め。target があるあいだ開く
 export type ComposerTarget = ({ mode: 'create' } & ComposerDraft) | { mode: 'edit'; post: Post }

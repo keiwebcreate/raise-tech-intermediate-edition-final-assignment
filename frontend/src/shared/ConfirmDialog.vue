@@ -3,6 +3,7 @@
 defineProps<{
   message: string
   confirmLabel: string
+  cancelLabel?: string // 初めは「キャンセル」
   danger?: boolean // 消す操作は赤
   loading?: boolean
 }>()
@@ -16,7 +17,9 @@ const emit = defineEmits<{ confirm: [] }>()
       <v-card-text class="pt-6">{{ message }}</v-card-text>
       <v-card-actions>
         <v-spacer />
-        <v-btn :disabled="loading" data-test="cancel" @click="open = false">キャンセル</v-btn>
+        <v-btn :disabled="loading" data-test="cancel" @click="open = false">
+          {{ cancelLabel ?? 'キャンセル' }}
+        </v-btn>
         <v-btn
           :color="danger ? 'error' : 'primary'"
           variant="flat"

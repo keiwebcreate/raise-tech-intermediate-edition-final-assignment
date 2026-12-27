@@ -119,6 +119,20 @@ describe('PostDialog（M-01）', () => {
     expect(body().find('[data-test="attached-book"]').exists()).toBe(false)
   })
 
+  it('本文と注意書きを入れて開ける。触らずに閉じるときは確かめない', async () => {
+    const { composer, open, textareaValue } = await setup()
+    await open(() => composer.openNew({ book, content: 'よかった', notice: '見えます' }))
+
+    expect(textareaValue()).toBe('よかった')
+    expect(body().get('[data-test="notice"]').text()).toBe('見えます')
+    await click('[data-test="close"]')
+    expect(composer.target).toBeNull()
+
+    await open(() => composer.openNew())
+    expect(textareaValue()).toBe('')
+    expect(body().find('[data-test="notice"]').exists()).toBe(false)
+  })
+
   it('送っているあいだは閉じない', async () => {
     vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
     const { composer, type, open } = await setup()

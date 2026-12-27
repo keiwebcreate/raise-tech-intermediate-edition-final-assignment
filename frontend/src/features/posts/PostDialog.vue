@@ -60,6 +60,8 @@ function discard() {
           ref="postForm"
           :post="editing"
           :initial-book="draft?.book"
+          :initial-content="draft?.content"
+          :notice="draft?.notice"
           @done="composer.close()"
         />
       </v-card-text>

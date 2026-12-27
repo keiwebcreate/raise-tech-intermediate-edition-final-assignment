@@ -17,6 +17,7 @@ import {
   type BookshelfEntry,
   type ShelfStatus,
 } from './bookshelfApi'
+import { useReadSuggestionStore } from './readSuggestionStore'
 import StarInput from './StarInput.vue'
 import { SHELF_STATUSES } from './status'
 
@@ -28,6 +29,7 @@ const REVIEW_MAX_LENGTH = 1000
 const COVER_MAX_BYTES = 5 * 1024 * 1024
 
 const snackbar = useSnackbarStore()
+const readSuggestion = useReadSuggestionStore()
 const { errors, message, submitting, submit } = useForm({
   serverErrorMessage: SAVE_FAILED_MESSAGE,
 })
@@ -148,6 +150,8 @@ function onSubmit() {
     snackbar.show('本棚に保存しました')
     emit('saved', saved)
     emit('close')
+    // 読了に「変えた」ときだけ、感想の投稿をおすすめする（もともと読了の記録を直したときは出さない）
+    if (chosen === 'read' && target.entry?.status !== 'read') readSuggestion.suggest(saved)
   })
 }
 
