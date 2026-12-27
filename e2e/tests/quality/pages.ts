@@ -14,8 +14,10 @@ import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
 import { like, likeCount, likedUsers } from '../../fixtures/likes.ts'
 import {
   attachedBook,
+  attachImages,
   bookPicker,
   composeDialog,
+  imageViewer,
   newText,
   openCompose,
   openPost,
@@ -58,6 +60,18 @@ async function openBookPage(page: Page) {
 
 // はみ出しを確かめるための、長い英字の本文（毎回違う言葉で探せるようにする）
 const longText = () => newText(`長い本文${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)}`)
+
+// 画像を4枚付けた投稿を、ホームに出す
+async function writeImagePost(page: Page) {
+  await signUp(page)
+  await openCompose(page)
+  const text = longText()
+  await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(text)
+  await attachImages(page, 4)
+  await composeDialog(page).getByRole('button', { name: '投稿する' }).click()
+  await postCard(page, text).getByRole('img', { name: '画像4' }).waitFor()
+  return text
+}
 
 // はみ出しを確かめるための、長い表示名（50文字）の相手を作る。相手は自分をフォローしている
 async function withLongNameFollower(page: Page) {
@@ -113,6 +127,30 @@ export const TARGET_PAGES: TargetPage[] = [
       const text = longText()
       await writePost(page, text)
       await like(page, text)
+    },
+  },
+  {
+    name: 'ホーム（画像4枚の投稿）',
+    open: async (page) => {
+      await writeImagePost(page)
+    },
+  },
+  {
+    name: '画像の大きな表示',
+    open: async (page) => {
+      const text = await writeImagePost(page)
+      await postCard(page, text).getByRole('button', { name: '画像2' }).click()
+      await imageViewer(page).getByRole('button', { name: '次の画像' }).waitFor()
+    },
+  },
+  {
+    name: '投稿のモーダル（画像4枚と本を付けた形）',
+    open: async (page) => {
+      await openBookPage(page)
+      await page.getByRole('button', { name: 'この本について投稿する' }).click()
+      await attachedBook(page).waitFor()
+      await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(longText())
+      await attachImages(page, 4)
     },
   },
   {

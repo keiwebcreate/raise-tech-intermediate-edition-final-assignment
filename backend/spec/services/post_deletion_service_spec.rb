@@ -23,10 +23,20 @@ RSpec.describe PostDeletionService do
     expect { delete_post(post.id) }.to change(PostLike, :count).by(-1)
   end
 
-  it "他人の投稿は POST_NOT_FOUND で、消えない" do
-    post = create(:post)
+  it "画像は、行を消して、S3 のファイルを消す仕事を予約する" do
+    post = create(:post, user: user)
+    keys = [ 1, 2 ].map { |position| create(:post_medium, post: post, position: position).s3_key }
 
-    expect(post_error { delete_post(post.id) }).to eq("POST_NOT_FOUND")
+    expect { delete_post(post.id) }.to have_enqueued_job(S3ObjectsDeleteJob).with(match_array(keys))
+
+    expect(PostMedium.count).to eq(0)
+  end
+
+  it "他人の投稿は POST_NOT_FOUND で、消えない" do
+    post = create(:post_medium).post
+
+    expect { expect(post_error { delete_post(post.id) }).to eq("POST_NOT_FOUND") }
+      .not_to have_enqueued_job(S3ObjectsDeleteJob)
     expect(Post.exists?(post.id)).to be(true)
   end
 

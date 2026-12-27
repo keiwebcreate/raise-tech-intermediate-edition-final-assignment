@@ -30,6 +30,20 @@ RSpec.describe "投稿の API：直す", type: :request do
       expect(response.parsed_body).to include("type" => "normal", "editedAt" => nil)
     end
 
+    it "media で画像を足す・外すと、直したあとの media を返す" do
+      kept = create(:post_medium, post: target, position: 1).s3_key
+      removed = create(:post_medium, post: target, position: 2).s3_key
+
+      expect { edit(media: [ tmp_image_key(user), kept ]) }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with([ removed ])
+
+      expect(response).to have_http_status(:ok)
+      keys = response.parsed_body["media"].map { |item| item["key"] }
+      expect(keys).to eq(PostMedium.order(:position).pluck(:s3_key))
+      expect(keys.last).to eq(kept)
+      expect(response.parsed_body["editedAt"]).to be_present
+    end
+
     it "bookId: null で本を外す" do
       edit(bookId: nil)
 

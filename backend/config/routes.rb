@@ -50,7 +50,8 @@ Rails.application.routes.draw do
         delete ":book_id", action: :destroy
       end
       scope :media, controller: :media do
-        post "covers" # 表紙の画像を一時置き場へ（post.md 7.1）
+        post "images" # 投稿の画像を一時置き場へ（post.md 7.1）
+        post "covers" # 表紙の画像を一時置き場へ（同上）
       end
       scope :users, controller: :users do
         get ":username", action: :show

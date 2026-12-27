@@ -13,6 +13,7 @@ import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useComposerStore } from './composerStore'
 import { emitPostEvent } from './postEvents'
 import { deletePost, type Post, type PostDetail } from './postsApi'
+import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
 const props = defineProps<{ post: Post | PostDetail; detail?: boolean }>()
@@ -139,6 +140,8 @@ async function remove() {
       </div>
 
       <p class="content" data-test="content">{{ post.content }}</p>
+
+      <PostMediaGrid v-if="post.media.length > 0" :media="post.media" />
 
       <RouterLink v-if="post.book" :to="bookTo" class="book">
         <BookCover :title="post.book.title" />
