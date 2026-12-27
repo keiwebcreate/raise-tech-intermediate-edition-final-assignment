@@ -60,6 +60,22 @@ class ApiError < StandardError
     new(status: :conflict, code: "NOT_GROUP_MEMBER", message: "このグループには投稿できません")
   end
 
+  def self.event_closed
+    new(status: :conflict, code: "EVENT_CLOSED", message: "申し込みは締め切りました")
+  end
+
+  def self.event_canceled
+    new(status: :conflict, code: "EVENT_CANCELED", message: "このイベントは中止されました")
+  end
+
+  def self.event_started
+    new(status: :conflict, code: "EVENT_STARTED", message: "開始したイベントは取り消し・変更できません")
+  end
+
+  def self.host_cannot_apply
+    new(status: :unprocessable_content, code: "HOST_CANNOT_APPLY", message: "開催者は申し込みできません")
+  end
+
   def self.bookshelf_entry_not_found
     not_found(code: "BOOKSHELF_ENTRY_NOT_FOUND", message: "この記録は見つかりません")
   end

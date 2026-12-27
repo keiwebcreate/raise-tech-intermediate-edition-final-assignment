@@ -34,6 +34,11 @@ Rails.application.routes.draw do
         patch ":id", action: :update, constraints: { id: /\d+/ }
         delete ":id", action: :destroy, constraints: { id: /\d+/ }
       end
+      # イベントの申し込み・取り消し（event.md 7.2）。投稿の id で指す
+      scope :posts, controller: :event_participations, constraints: { id: /\d+/ } do
+        put ":id/participation", action: :update
+        delete ":id/participation", action: :destroy
+      end
       # いいね（like.md 7章）
       scope :posts, controller: :post_likes, constraints: { id: /\d+/ } do
         put ":id/like", action: :update

@@ -74,4 +74,14 @@ RSpec.describe PostDeletionService do
     expect { delete_post(post.id) }.to change(PostHashtag, :count).by(-1)
     expect(Hashtag.count).to eq(1)
   end
+
+  it "申し込みのあるイベントの投稿を消すと、イベントと申し込みも消える" do
+    event = create(:event, post: create(:post, user: user, post_type: "event"))
+    create(:event_participation, event: event)
+    create(:event_participation, :waiting, event: event)
+
+    delete_post(event.post_id)
+
+    expect([ Event.count, EventParticipation.count ]).to eq([ 0, 0 ])
+  end
 end

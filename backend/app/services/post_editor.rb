@@ -1,6 +1,6 @@
 # 投稿を直す（post.md 4.4・7.2）。本人だけ。送られた項目だけ変える（type と出す場所は変えられないので読まない）
 class PostEditor
-  # attributes は content・media・book_id（送られたものだけ。book_id: nil は本を外す）
+  # attributes は content・media・book_id・event（送られたものだけ。book_id: nil は本を外す）
   def self.call(user:, post_id:, attributes:)
     new(user, post_id, attributes).call
   end
@@ -18,7 +18,9 @@ class PostEditor
     assign(post)
     existing = post.media.map(&:s3_key)
     post.validate
-    @media.check(post, existing) # validate は errors を消すので、あとに呼ぶ
+    # イベントの変更は、まだ作っていない。黙って捨てずに断る（validate は errors を消すので、あとに呼ぶ）
+    post.errors.add(:event, "イベントの内容は、まだ変えられません") unless @attributes[:event].nil?
+    @media.check(post, existing)
     raise ActiveRecord::RecordInvalid, post if post.errors.any?
 
     @media.copying(post, existing) { |keys| save(keys) }

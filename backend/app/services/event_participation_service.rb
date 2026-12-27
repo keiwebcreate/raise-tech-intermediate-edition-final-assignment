@@ -1,0 +1,60 @@
+# 申し込み・取り消し・繰り上げ（event.md 4.3〜4.5、database-design.md 6章、detailed-design.md 5.2）。
+# 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
+# 行のロックの順番は 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
+class EventParticipationService
+  def self.apply(event_id:, user:)
+    with_locked_event(event_id) do |event, participations|
+      next if participations.find_by(user_id: user.id) # もう申し込んでいる
+
+      # 時刻はロックを取ったあとに読む（待っている間に締め切りを過ぎた人を入れない）
+      raise ApiError.event_canceled if event.canceled_at
+      raise ApiError.event_closed if event.closed?(Time.current)
+      raise ApiError.host_cannot_apply if event.post.user_id == user.id
+
+      seated = participations.where(status: "participating").count
+      participations.create!(user: user, status: seated < event.capacity ? "participating" : "waiting")
+      # 通知 #7（event_applied・event_waitlisted）は、通知の機能でここに足す
+    end
+  end
+
+  def self.cancel(event_id:, user:)
+    with_locked_event(event_id) do |event, participations|
+      mine = participations.find_by(user_id: user.id) or next # 申し込んでいない
+      raise ApiError.event_canceled if event.canceled_at
+      raise ApiError.event_started if event.started?(Time.current)
+
+      mine.destroy!
+      if mine.status == "participating"
+        # 通知 #8 は、ここに足す
+        promote!(event)
+      end
+    end
+  end
+
+  # 繰り上げ（event.md 4.5）。必ず、イベントの行をロックしたトランザクションの中から呼ぶ
+  def self.promote!(event)
+    return if event.canceled_at
+    return if event.closed?(Time.current) # 締め切りのあとは繰り上げない（要件 6.1 #3）
+
+    participations = event.event_participations.lock
+    free = event.capacity - participations.where(status: "participating").count
+    return if free <= 0
+
+    participations.where(status: "waiting").applied_order.limit(free).each do |participation|
+      participation.update!(status: "participating")
+      # 通知 #9 は、ここに足す
+    end
+  end
+
+  # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
+  # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
+  # MySQL の初期の REPEATABLE READ だと、申し込みがまだない別々のイベントへ同時に申し込むと、
+  # 行と行のすき間のロックを待ち合ってデッドロックになる
+  def self.with_locked_event(event_id)
+    EventParticipation.transaction(isolation: :read_committed) do
+      event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
+      yield event, event.event_participations.lock
+    end
+  end
+  private_class_method :with_locked_event
+end

@@ -64,8 +64,8 @@ RSpec.describe PostCreator do
         .to eq(content: [ "本文を入力してください" ])
     end
 
-    it "type は normal だけ" do
-      [ nil, "event", "article", "video", 1 ].each do |value|
+    it "type は normal と event だけ" do
+      [ nil, "article", "video", 1 ].each do |value|
         expect(post_error { create_post(type: value) })
           .to eq(type: [ "投稿の種類を選び直してください" ]), "type: #{value.inspect}"
       end
@@ -79,7 +79,7 @@ RSpec.describe PostCreator do
     end
 
     it "いくつも誤りがあれば、項目ごとに返す" do
-      expect(post_error { create_post(type: "event", content: " ", media: [ "a" ]) }.keys)
+      expect(post_error { create_post(type: "video", content: " ", media: [ "a" ]) }.keys)
         .to contain_exactly(:content, :type, :media)
     end
   end
@@ -158,6 +158,88 @@ RSpec.describe PostCreator do
 
     it "本の 404 が、入力の 422 より先" do
       expect(post_error { create_post(book_id: 0, content: "") }).to eq("BOOK_NOT_FOUND")
+    end
+  end
+
+  describe "イベント" do
+    let(:event_attributes) do
+      { "title" => "  読書会  ", "starts_at" => 3.days.from_now.change(min: 0, sec: 0).iso8601,
+        "ends_at" => (3.days.from_now.change(min: 0, sec: 0) + 2.hours).iso8601,
+        "location_type" => "venue", "venue" => "渋谷の会議室", "capacity" => 6,
+        "deadline_at" => 2.days.from_now.iso8601 }
+    end
+
+    def create_event_post(overrides = {}, **attributes)
+      create_post(type: "event", event: event_attributes.merge(overrides), **attributes)
+    end
+
+    it "会場のイベントを開く。開催者の申し込みの行は作らない" do
+      post = create_event_post
+
+      expect(post.reload).to have_attributes(post_type: "event", content: "本文")
+      expect(post.event).to have_attributes(title: "読書会", location_type: "venue", venue: "渋谷の会議室",
+                                            online_url: nil, capacity: 6)
+      expect(EventParticipation.count).to eq(0)
+    end
+
+    it "オンラインのイベントを開く。課題本も付けられる" do
+      book = create(:book)
+      post = create_event_post({ "location_type" => "online", "online_url" => "https://example.com/room" },
+                               book_id: book.id)
+
+      expect(post.reload.book).to eq(book)
+      expect(post.event).to have_attributes(location_type: "online", venue: nil,
+                                            online_url: "https://example.com/room")
+    end
+
+    it "本文とイベントの誤りを、1回で全部返す" do
+      errors = post_error { create_event_post({ "title" => "", "capacity" => "6", "starts_at" => nil }, content: " ") }
+
+      expect(errors).to eq(content: [ "本文を入力してください" ], "event.title": [ "題名を入力してください" ],
+                           "event.starts_at": [ "開始日時を入力してください" ],
+                           "event.capacity": [ "定員は2〜100人で入力してください" ])
+      expect([ Post.count, Event.count ]).to eq([ 0, 0 ])
+    end
+
+    it "イベントの誤りがあれば、投稿も画像も残らない" do
+      errors = post_error { create_event_post({ "venue" => "" }, media: [ tmp_image_key(user) ]) }
+
+      expect(errors.keys).to eq([ :"event.venue" ])
+      expect(s3_copies).to be_empty
+      expect(Post.count).to eq(0)
+    end
+
+    it "event がない・ハッシュでないときは、項目ごとの誤り" do
+      [ nil, [ "a" ], "a" ].each do |value|
+        errors = post_error { create_post(type: "event", event: value) }
+
+        expect(errors.keys).to contain_exactly(
+          :"event.title", :"event.starts_at", :"event.ends_at", :"event.location_type", :"event.capacity",
+          :"event.deadline_at"
+        ), value.inspect
+      end
+    end
+
+    it "ふつうの投稿に event が付いていれば断る" do
+      expect(post_error { create_post(event: event_attributes) }).to eq(type: [ "投稿の種類を選び直してください" ])
+      expect([ Post.count, Event.count ]).to eq([ 0, 0 ])
+    end
+
+    it "グループは 409 のまま" do
+      expect(post_error { create_event_post({}, group_id: 1) }).to eq("NOT_GROUP_MEMBER")
+    end
+
+    it "イベントの保存に失敗したら、投稿も残らない" do
+      allow_any_instance_of(Event).to receive(:save!).and_raise(ActiveRecord::StatementInvalid, "失敗")
+
+      expect { create_event_post }.to raise_error(ActiveRecord::StatementInvalid)
+      expect([ Post.count, Event.count ]).to eq([ 0, 0 ])
+    end
+
+    it "説明のハッシュタグも記録する" do
+      post = create_event_post({}, content: "一緒に読みます #読書会")
+
+      expect(PostHashtag.where(post_id: post.id).count).to eq(1)
     end
   end
 
