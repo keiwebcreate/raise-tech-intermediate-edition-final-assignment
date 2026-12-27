@@ -44,6 +44,15 @@ describe('toApiError', () => {
     expect(error.message).toBe(NETWORK_ERROR_MESSAGE)
   })
 
+  it('本の検索が止まっているとき（503）は、サーバーの文言を通す', () => {
+    const message = '今は本を探せません。時間をおいて再度お試しください'
+    const error = toApiError(
+      responseError(503, { code: 'BOOK_SEARCH_UNAVAILABLE', message, errors: [] }),
+    )
+
+    expect(error.message).toBe(message)
+  })
+
   it('返事が届かないときは、status がなく、通信の失敗の文言', () => {
     const error = toApiError(new AxiosError('Network Error', 'ERR_NETWORK'))
 

@@ -2,17 +2,17 @@
 import { reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import AuthCard from './AuthCard.vue'
 import { useAuthStore } from './authStore'
 import { safeRedirect } from './redirect'
-import { ignoreComposingEnter, useAuthForm } from './useAuthForm'
 import { validateLogin } from './validation'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const input = reactive({ email: '', password: '' })
-const { errors, message, submitting, submit } = useAuthForm()
+const { errors, message, submitting, submit } = useForm()
 
 function onSubmit() {
   return submit(

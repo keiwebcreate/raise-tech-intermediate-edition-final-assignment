@@ -11,6 +11,9 @@ import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { ApiError } from '@/shared/api/errors'
 import AppLayout from '@/shared/layout/AppLayout.vue'
+import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
+import { useSnackbarStore } from '@/shared/snackbarStore'
+import { stubBrowserForVuetify } from '../../__tests__/browserStubs'
 
 vi.mock('@/features/auth/authApi')
 
@@ -25,13 +28,13 @@ const me = {
 // メニューや引き出しは body の下に出るので、body の中を探す
 const body = () => new DOMWrapper(document.body)
 
-async function mountAt(width: number) {
+async function mountAt(width: number, path = '/') {
   vi.stubGlobal('innerWidth', width) // Vuetify は、作るときに画面の幅を読む
   const pinia = createPinia()
   const auth = useAuthStore(pinia)
   auth.user = me
   const router = createRouter({ history: createMemoryHistory(), routes })
-  await router.push('/')
+  await router.push(path)
   // 引き出しは、v-app の中でないと動かない
   const inApp = defineComponent(
     () => () => h(VApp, () => h(AppLayout, null, { default: () => h('p', '中身') })),
@@ -41,7 +44,7 @@ async function mountAt(width: number) {
     attachTo: document.body,
   })
   await flushPromises()
-  return { wrapper, router, auth }
+  return { wrapper, router, auth, pinia }
 }
 
 async function click(selector: string) {
@@ -52,19 +55,7 @@ async function click(selector: string) {
 describe('AppLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    // jsdom にないので、部品が使う分だけ用意する
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    )
-    vi.stubGlobal(
-      'visualViewport',
-      Object.assign(new EventTarget(), { width: 1280, height: 800, offsetLeft: 0, offsetTop: 0 }),
-    )
+    stubBrowserForVuetify()
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -84,7 +75,12 @@ describe('AppLayout', () => {
     const { wrapper } = await mountAt(1280)
 
     const links = wrapper.get('nav[aria-label="メニュー"]').findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['ホーム'])
+    expect(links.map((link) => link.text())).toEqual(['ホーム', '検索', 'プロフィール'])
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/',
+      '/search?tab=books',
+      '/users/taro',
+    ])
     expect(links[0]?.attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-test="side-menu"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('たろう')
@@ -111,6 +107,103 @@ describe('AppLayout', () => {
     expect(document.body.textContent).toContain('たろう')
     expect(document.body.textContent).toContain('@taro')
     expect(document.body.textContent).toContain('ログアウト')
+  })
+
+  it('スマホの幅：下はホームと検索、プロフィールは引き出しの中', async () => {
+    const { wrapper, router } = await mountAt(375)
+
+    const bottom = wrapper.get('[data-test="bottom-menu"]').findAll('a')
+    expect(bottom.map((link) => link.attributes('aria-label'))).toEqual(['ホーム', '検索'])
+
+    await click('button[aria-label="メニューを開く"]')
+    await body().get('a[href="/users/taro"]').trigger('click')
+
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro'))
+  })
+
+  // 「←」のある画面を開く。「前の画面があるか」は、ルーターが履歴に書く back で見る
+  async function openDetail(previous: string | null) {
+    const mounted = await mountAt(375)
+    mounted.router.addRoute({
+      path: '/detail',
+      component: { render: () => null },
+      meta: { title: '本', back: true },
+    })
+    await mounted.router.push('/detail')
+    await flushPromises()
+    mounted.router.options.history.state.back = previous
+    const goBack = vi.spyOn(mounted.router, 'back').mockImplementation(() => {})
+    return { ...mounted, goBack }
+  }
+
+  it('「←」のある画面：前の画面があれば、ひとつ前へ戻る', async () => {
+    const { wrapper, router, goBack } = await openDetail('/search')
+
+    // スマホの帯は、自分のアイコンの代わりに「←」
+    expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(false)
+    await click('button[aria-label="戻る"]')
+
+    expect(goBack).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/detail')
+  })
+
+  it('「←」のある画面：URL を直接開いたときは、ホームへ移る', async () => {
+    const { router, goBack } = await openDetail(null)
+
+    await click('button[aria-label="戻る"]')
+
+    expect(goBack).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
+  })
+
+  it('スマホの幅：自分のプロフィールは「←」でなく自分のアイコン（ここからログアウトできる）', async () => {
+    const { wrapper } = await mountAt(375, '/users/taro')
+
+    expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(true)
+  })
+
+  it.each([
+    [375, '/users/hanako'],
+    [1280, '/users/taro'],
+  ])('幅 %i の %s は「←」', async (width, path) => {
+    const { wrapper } = await mountAt(width, path)
+
+    expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(false)
+  })
+
+  it('スマホの幅：引き出しで今いる画面を押しても、引き出しは閉じる', async () => {
+    await mountAt(375, '/users/taro')
+    await click('button[aria-label="メニューを開く"]')
+    const drawer = () => body().get('.v-navigation-drawer')
+    expect(drawer().classes()).toContain('v-navigation-drawer--active')
+
+    await click('.v-navigation-drawer a[href="/users/taro"]')
+
+    expect(drawer().classes()).not.toContain('v-navigation-drawer--active')
+  })
+
+  it('画面が決めた見出しは、その URL でだけ出す', async () => {
+    const { wrapper, router, pinia } = await mountAt(1280)
+
+    usePageTitleStore(pinia).set('/', 'はなこ')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('はなこ')
+
+    router.addRoute({ path: '/other', component: { render: () => null }, meta: { title: '本' } })
+    await router.push('/other')
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('本')
+  })
+
+  it('画面の下の文言を出す', async () => {
+    const { pinia } = await mountAt(1280)
+
+    useSnackbarStore(pinia).show('本棚に保存しました')
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('本棚に保存しました')
   })
 
   it.each([
