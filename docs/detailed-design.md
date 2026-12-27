@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.20 |
+| 版 | 1.21 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -101,6 +101,7 @@
 - いくつもの条件に当てはまるときは、**次の順番**で確かめ、最初に当てはまったものを返す。① 403（CSRF）・401（ログイン）→ ② 409 `USER_CHANGED`（4.3）→ ③ 400（URL・問い合わせの形）→ ④ 404（ない・見てはいけない・他人のもの）→ ⑤ 何回呼んでも同じ操作で「もうそうなっている」なら何もせず 200（もう申し込んでいる・もうメンバー など）→ ⑥ 残りの 409（今の状態のせいでできない）→ ⑦ 422（入力の誤り）。request spec はこの順で期待する状態コードを決める（例：もう申し込んでいる人が締め切りのあとに申し込んだら 200、締め切りのあとに開催者が申し込んだら 409）
 - 版1.20：投稿・コメントを作る `requestKey`（[post.md](features/post.md) 7.2・[comment.md](features/comment.md) 7章）の形の誤りは ③ の 400。同じ番号のものがあるときの 201 は、投稿では ③ のすぐあと、コメントでは投稿がない 404（④）のあとに返す（返信先の 404・422 より先）
 - 版1.20：**検索の言葉はログに残さない**。`config.filter_parameters` で、名前がちょうど `q` の項目だけを隠す（URL の問い合わせにも効く。`:q` と書くと `sequence` など q を含む名前がすべて隠れるので、`/\Aq\z/`）。SQL の行は `debug` のときだけ出るので、対象にしない
+- 版1.21：**イベントの題名と会場はログに残さない**。`filter_parameters` に `/\Aevent\.(title|venue)\z/`（承認制のグループのイベントも通る。ログに書く時点ではどのグループか分からないので、外のイベントも隠す。本の題名など、`event` の中でない `title` は残る）
 - **入力の誤りは 422**（Rails の決まり `:unprocessable_content` に合わせる）。SNS アプリ（Spring Boot）は 400 だったので、ここが前と違う
 - 409 と 422 の分け方：**同じ入力を送り直したら通ることがあるか**で分ける。文字数の誤りは何度送ってもだめなので 422、締め切りは状態のせいなので 409
 - Rails の例外は `ApplicationController` の `rescue_from` で、この形にそろえる（`ActiveRecord::RecordNotFound` → 404、`ActionController::ParameterMissing` → 400、自分で作るエラーのクラス → 409 など）
@@ -119,7 +120,7 @@
 | 続き | 続きを読むときは `?cursor={nextCursor}` を付けて同じ URL を呼ぶ。`nextCursor` が `null` なら終わり |
 | 目印（カーソル） | サーバーが作る**中身を見せない文字列**（JSON を Base64url にしたもの）。画面は中身を読まない・作らない。読めない目印は 400 |
 | 目印の日時 | **マイクロ秒（6けた）まで**入れる（`iso8601(6)`）。DB は `datetime(6)` なので、画面に出すミリ秒（2.3）で切ると、同じミリ秒の中でマイクロ秒が大きい行が次のページで抜ける。版1.20：実在しない日時（60秒・24時・2月30日など）の目印は 400（読んだ日時を同じ形に直して、元の文字と違えば断る） |
-| 新しい順の一覧 | 目印は「日時＋id」。**タイムラインは「日時・種類（投稿かリポストか）・id」**（5.4。9章 #6 で抜け・重なりがないことを確かめた）。リポストを作るまでは、タイムラインも「日時＋id」。フォローの一覧といいねした人の一覧は、並びが id の新しい順なので「id」だけ（版1.10） |
+| 新しい順の一覧 | 目印は「日時＋id」。**タイムラインは「日時・種類（投稿かリポストか）・id」**（5.4。9章 #6 で抜け・重なりがないことを確かめた）。リポストを作るまでは、タイムラインも「日時＋id」。グループのページの「投稿」も「日時＋id」（版1.21）。フォローの一覧といいねした人の一覧は、並びが id の新しい順なので「id」だけ（版1.10） |
 | 並び順が複雑な一覧 | ユーザー検索（完全一致 → 前方一致 → 部分一致）・NDL の本の検索は、目印の中に「何件目から」を持つ |
 | 目印をいじられたら | 目印に署名はしない。いじっても、見てよいものの中で読む場所が変わるだけ（見せる相手は SQL で毎回絞るため。5.3） |
 | 2つの区切りがある一覧（版1.1） | 本のページとグループのページの「イベント」タブ（これから〈開始が近い順〉→ 終わった・中止〈開始の新しい順〉）・グループの「参加中」（メンバー〈参加した新しい順〉→ 承認待ち）は、目印の中に**どちらの区切りか**（`section`）も持つ。1つ目の区切りを読み終えたら、同じページの残りを2つ目の区切りの最初から埋める。版1.17：「参加中」の目印は、メンバーの区切りが `{ s: 1, t: 参加した日時, i: メンバーの行の id }`、承認待ちの区切りが `{ s: 2, i: 行の id }`。版1.18：「イベント」タブは `{ s: 1（これから）か 2（終わった）, t: 開始日時, i: イベントの id }`、自分のイベント（GET `/api/events`。区切りは1つ）は `{ t: 開始日時, i: イベントの id }` |
@@ -239,7 +240,7 @@
 
 **Post**（タイムライン・プロフィール・本のページ・ハッシュタグ・グループのページで1件を出す形）
 
-（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。版1.16：Post に `event`（EventSummary。イベントでなければ `null`）を足し、PostDetail では EventDetail にした。#66。ほかの項目は、その機能を作るときに足す）
+（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。版1.16：Post に `event`（EventSummary。イベントでなければ `null`）を足し、PostDetail では EventDetail にした。#66。版1.21：Post に `group`（グループの中なら `{ id, name, joinPolicy }`、外は `null`。GroupOption と同じ形）を足した。#86。ほかの項目は、その機能を作るときに足す）
 
 | 項目 | 型 | 内容 |
 |---|---|---|
@@ -322,6 +323,7 @@
 | `owner` | UserSummary | 管理者 |
 | `myStatus` | string? | `owner`・`member`・`pending`（承認待ち）。どれでもなければ `null` |
 | `createdAt` | string | |
+| `applicationsToCancel` | number | 版1.21：**1件の返事にだけ**入る（一覧にはキーがない）。いま退会すると取り消しになる申し込みの数。承認制のグループのメンバーだけが1以上になる（[group.md](features/group.md) 7章） |
 
 - 承認制のグループでも、ここに書いた項目は誰にでも返す（[features.md](features.md) 2.1）
 
@@ -347,7 +349,7 @@
 
 ### 3.7 そのほかの形（版1.1 で足した）
 
-**GroupOption**（投稿の「出す場所」の選ぶ欄）：`id`・`name`・`joinPolicy`
+**GroupOption**（投稿の「出す場所」の選ぶ欄と、Post の `group`。版1.21：`GroupOptionResource`）：`id`・`name`・`joinPolicy`
 
 **GroupJoinRequest**（グループの設定 S-13 の「承認待ち」）：`user`（UserListItem）・`requestedAt`
 
@@ -532,21 +534,23 @@ end
 
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
-| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange` | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
+| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
 | `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
 | `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」） | グループの削除の API・退会 | 中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
-| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。グループ②③で、グループの退会のときの申し込みの取り消し・メンバーを外す・参加方法を承認制に変える（7.2 の下の2行）を足す | グループの API | 同時の参加・承認と取り下げ。あとで：申し込みの取り消しと繰り上げ・リポストが消える・#13 の通知 |
+| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。版1.21：承認制の退会で、中のイベントの申し込みを取り消す（READ COMMITTED）。グループ③で、メンバーを外す・参加方法を承認制に変える（7.2 の下の2行）を足す | グループの API | 同時の参加・承認と取り下げ。あとで：申し込みの取り消しと繰り上げ・リポストが消える・#13 の通知 |
 | `GroupCreator` | `app/services/` | グループと管理者の `member` の行を、1つのトランザクションで作る（版1.17） | グループの API | どちらかが作れなければ、何も残らない |
 | `GroupSearch`・`JoinedGroups`・`GroupMemberList`・`GroupJoinRequestList` | `app/services/` | グループの一覧（探す・参加中・メンバー・承認待ち。版1.17） | グループの API | ページと区切りの境目・承認制のメンバーがメンバーでない人に出ない・承認待ちは管理者だけ |
 | `GroupStats` | `app/queries/` | 並んだグループのメンバー数と自分の立場を、SQL 2回で読む（版1.17） | グループの API | グループの数によらず SQL は2回 |
+| `PostableGroups`・`ReadableGroup` | `app/services/` | 投稿を出せるグループ（参加中の全部。名前の順）／中身を読むグループ（ない → 404、承認制でメンバーでない → 409。版1.21） | グループの API | 承認待ちは入らない・目印の 400 が 404・409 より先 |
 | `CommentTreeDeleter` | `app/services/` | コメントと下の返信を id の大きい順に消す（7.3）。呼ぶ側が投稿の行をロックしておく | コメントの削除・投稿の削除・上の2つ | 16段以上の返信 |
 | `CommentCreator`・`CommentRemover` | `app/services/` | コメント・返信を書く・消す。最初に投稿の行をロックする（版1.12） | コメントの API | 同時の返信・削除・投稿の削除でデッドロックしない・他人のものは 404 |
 | `CommentList` | `app/services/` | コメントと返信の一覧（版1.12） | コメントの API | 古い順・50件のページの境目 |
 | `CommentStats` | `app/queries/` | 並んだコメントのいいね・返信の数と「自分がしたか」を、SQL 4回で読む（版1.12） | コメントの API | コメントの数によらず SQL は4回 |
 | `CommentLikeCreator`・`CommentLikeRemover`・`CommentLikeList` | `app/services/` | コメントのいいね・取り消し・いいねした人の一覧（版1.12） | いいねの API | 同時に呼んでも1件・見られない投稿のコメントは 404 |
 | `Post.visible_to(user)`（scope） | `app/models/post.rb` | 見せる相手の絞り込み（5.3） | **投稿を読むすべての所**（一覧・詳細・数・検索・通知の行き先・リポスト） | 承認制のグループの投稿が、メンバーでない人の一覧・詳細・ハッシュタグ・本のページ・数に出ない |
-| `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4） | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
+| `PostInput.find_group`・`recheck_group!` | `app/services/post_input.rb` | グループへの投稿の確かめ（版1.21）。`recheck_group!` は保存のトランザクションのいちばん先で、グループの行を共有ロックして確かめ直す | 投稿の作成 | メンバーでなければ 409・確かめたあとの退会は 409 で何も残らない |
+| `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4）。版1.21：`tab=groups` と、グループのページの `by_group` | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
 | `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で） | いいね・コメント・イベントなどのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`） |
 | `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9） | フォローの API | 自分は 422・同時に呼んでも1件 |
 | `FollowList`・`UserProfile` | `app/services/` | フォローの一覧／プロフィールの数と状態（版1.9） | ユーザーの API | 新しくフォローした順・ページの境目 |
@@ -579,10 +583,10 @@ end
 ```ruby
 # 申し込み・取り消し・繰り上げ・中止（event.md 4.3〜4.5・4.7、database-design.md 6章、detailed-design.md 5.2）。
 # 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
-# 行のロックの順番は 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
+# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
 class EventParticipationService
   def self.apply(event_id:, user:)
-    with_locked_event(event_id) do |event, participations|
+    with_locked_event(event_id, first: -> { check_group!(event_id, user) }) do |event, participations|
       next if participations.find_by(user_id: user.id) # もう申し込んでいる
 
       # 時刻はロックを取ったあとに読む（待っている間に締め切りを過ぎた人を入れない）
@@ -644,15 +648,32 @@ class EventParticipationService
   # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
   # MySQL の初期の REPEATABLE READ だと、申し込みがまだない別々のイベントへ同時に申し込むと、
   # 行と行のすき間のロックを待ち合ってデッドロックになる
-  def self.with_locked_event(event_id)
+  def self.with_locked_event(event_id, first: nil)
     EventParticipation.transaction(isolation: :read_committed) do
+      first&.call # イベントの行より先にロックするもの
       event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
       yield event, event.event_participations.lock
     end
   end
-  private_class_method :with_locked_event
+
+  # グループの投稿のイベントは、グループの行を共有ロックしてから、見てよいかを確かめ直す（版1.21）
+  def self.check_group!(event_id, user)
+    Post.uncached do
+      post_id, group_id = Post.joins(:event).where(events: { id: event_id }).pick(:id, :group_id)
+      raise ApiError.post_not_found unless post_id
+      next unless group_id
+
+      Group.lock("FOR SHARE").find_by(id: group_id)
+      raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
+    end
+  end
+  private_class_method :with_locked_event, :check_group!
 end
 ```
+
+- 版1.21（#86）：**グループのメンバーを確かめ直すときは、グループの行を `FOR SHARE` でロックしたあと、クエリキャッシュを使わずに読む**（`Post.uncached`）。ロック付きの読み取りはキャッシュを使わないが、キャッシュを消すこともしない。同じリクエストの中で先に確かめた「参加中」が残り、そのあとの退会を見落とす（`PostInput.recheck_group!` で実測）
+- 版1.21：申し込みの共有ロックがないと、退会と申し込みを同時に行ったとき、抜けた人の申し込みが20回中19回残った。ロックありは0回（MySQL 8.4.13）
+- 版1.21：`withdraw_all` は、**いちばん外側が READ COMMITTED のトランザクション**の中から呼ぶ。対象のイベント（`Event.applied_by`。中止しておらず、終了の前で、自分の申し込みがある）の id を集め、id の小さい順にまとめてロックし、自分の申し込みもまとめてロックして読む。消した人が参加者なら `promote!`
 
 - **決まり（9章 #5 の落とし穴）**：**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**（READ COMMITTED でも、ロックなしの読み取りは、ほかの人が確定する前の人数を数えてしまう）
 - **分離レベルは、いちばん外側のトランザクションでしか指定できない**（中から指定すると `ActiveRecord::TransactionIsolationError`）。いくつものイベントを触るとき（退会・グループの削除・グループの退会）は、外側を `isolation: :read_committed` にして、`Event.where(id: ids).order(:id).lock.to_a` で**先に id の小さい順にまとめてロック**する（[database-design.md](database-design.md) 6.1 の5）
@@ -663,26 +684,27 @@ end
 
 ```ruby
 class Post < ApplicationRecord
-  scope :visible_to, ->(user) {
-    left_joins(:group).where(<<~SQL.squish, uid: user.id)
-      posts.group_id IS NULL
-      OR `groups`.join_policy = 'open'
-      OR posts.user_id = :uid
-      OR EXISTS (SELECT 1 FROM group_memberships gm
-                 WHERE gm.group_id = posts.group_id AND gm.user_id = :uid AND gm.status = 'member')
-    SQL
-  }
+  VISIBLE = <<~SQL.squish.freeze
+    posts.group_id IS NULL OR posts.user_id = :me
+    OR EXISTS (SELECT 1 FROM `groups` g WHERE g.id = posts.group_id AND g.join_policy = 'open')
+    OR EXISTS (SELECT 1 FROM group_memberships gm
+               WHERE gm.group_id = posts.group_id AND gm.user_id = :me AND gm.status = 'member')
+  SQL
+
+  def self.visible_to(user)
+    where(VISIBLE, me: user.id)
+  end
 end
 ```
 
-- 版1.8：グループを作るまで（#37 の時点）、`Post.visible_to` は全部を返す。上の形はグループを作るときに入れる。投稿を読む所は、今から必ず通す
-- 値は必ず `:uid` のように**名前で渡す**（N-26。文字のはめ込みで SQL を作らない）
-- 詳細・コメント・いいね・申し込みなど、**1件を触る API はすべて `Post.visible_to(current_user).find(id)` で探す**。見てはいけなければ `RecordNotFound` → 404（2.5）
+- 版1.21（#86）：`LEFT JOIN` でなく `EXISTS` にした（`visible_to(…).lock` で `groups` の行まで排他ロックがかからないように。[database-design.md](database-design.md) 5.1）。投稿を読む所は必ずここを通す。通らないのは、本人の投稿だけを読む所（送り直し・編集・削除）と、行のロックだけの所（コメントの削除）
+- 値は必ず `:me` のように**名前で渡す**（N-26。文字のはめ込みで SQL を作らない）
+- 詳細・コメント・いいね・申し込みなど、**1件を触る API はすべて `Post.visible_to(current_user).find_by(id:)` で探す**。見てはいけなければ `RecordNotFound` → 404（2.5）
 - 本棚は `BookshelfEntry.visible_to(user)`（`is_public = TRUE OR user_id = :uid`）。オンラインの URL は Alba のクラスの中で、開催者・参加者のときだけキーを足す（3.4）
 
 ### 5.4 タイムラインの SQL（[database-design.md](database-design.md) 5.2 の持ち越し）
 
-版1.8：リポスト・グループ・フォローを作るまで（#37 の時点）の `TimelineQuery` は、投稿だけを ActiveRecord で読む（目印は「日時・id」）。下の SQL は、リポストを作るときの形。版1.9（#44）：「フォロー中」は、`Post.visible_to` に下の `follows` から始める形を `JOIN` で足す。版1.13：プロフィールの「投稿」タブは `TimelineQuery.by_author(viewer:, author:, position:)`。`Post.visible_to(viewer)` をその人の投稿に絞り、タイムラインと同じ読み方（目印・20件・`includes`）を使う。
+版1.8：リポスト・グループ・フォローを作るまで（#37 の時点）の `TimelineQuery` は、投稿だけを ActiveRecord で読む（目印は「日時・id」）。下の SQL は、リポストを作るときの形。版1.9（#44）：「フォロー中」は、`Post.visible_to` に下の `follows` から始める形を `JOIN` で足す。版1.13：プロフィールの「投稿」タブは `TimelineQuery.by_author(viewer:, author:, position:)`。`Post.visible_to(viewer)` をその人の投稿に絞り、タイムラインと同じ読み方（目印・20件・`includes`）を使う。版1.21（#86）：「すべて」「フォロー中」は `group_id IS NULL` を足す。「グループ」タブは `group_memberships`（自分が `member`）を `JOIN` し、グループごとに索引 `(group_id, created_at, id)` を使う。グループのページは `TimelineQuery.by_group(viewer:, group:, position:)`。`includes` には `group` も入る（`Post::CARD_ASSOCIATIONS`）。
 
 投稿とリポストを、それぞれ「新しい順に20件」取ってから `UNION ALL` で混ぜ、もう一度並べて20件にする。目印は「日時・種類（投稿0・リポスト1）・id」で、並び順は**日時↓ → 種類↓ → id↓**（同じ日時の投稿とリポストがあっても、順番が1つに決まる）。
 
@@ -711,7 +733,7 @@ LIMIT 20
 
 - **「フォロー中」タブは `follows` から始める**：`FROM (SELECT following_id AS uid FROM follows WHERE follower_id = :me UNION ALL SELECT :me) f JOIN posts p ON p.user_id = f.uid`（リポストも同じく `JOIN reposts r ON r.user_id = f.uid`）。こうすると、フォローした人ごとに索引 `(user_id, created_at, id)` を使う（9章 #6）。`p.user_id IN (サブクエリ)` の形は、公開の投稿を全部たどってしまった
 - Rails では `TimelineQuery` の中で `Post.find_by_sql([sql, { at:, kind:, id:, me: }])` のように**名前で値を渡す**。取った id から、投稿・リポストをまとめて読み（`includes`）、1件ずつ SQL を送らない（N+1 を避ける）
-- 「グループ」タブはリポストを出さないので、`posts` だけを `group_id IN (自分が member のグループ)` で読む
+- 「グループ」タブはリポストを出さないので、`posts` だけを、自分が `member` のグループ（`JOIN group_memberships`）で読む
 - 実装のときに、EXPLAIN（SQL の実行計画）で索引が使われていることをテストで確かめる。件数が少ないと MySQL は全件を読む計画を選ぶことがある（9章 #6：リポスト3,000件では全件、32,000件では索引を使った）
 
 ### 5.5 消すときと S3 のファイル（[database-design.md](database-design.md) 7章の持ち越し）
@@ -1126,3 +1148,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.18 | 2026-12-27 | イベントの変更・中止・参加者の一覧・自分のイベントのサーバーの実装（#75）の反映：409 の `errors`（2.5）・目印（2.6）・`waiting` の上限（3.7）・作ったクラス（5.1）・変更と中止（5.2） |
 | 1.19 | 2026-12-27 | アカウントの切り替え（#77）で、確認の順番と `USER_CHANGED`（2.5・11.4）、書き込みに付ける ID と返事の扱い（4.3）を更新 |
 | 1.20 | 2026-12-28 | 小さな弱点の直し（#78）：`requestKey` の確かめる順と、検索の言葉をログに残さないこと（2.5）、実在しない日時の目印は 400（2.6） |
+| 1.21 | 2026-12-28 | グループの中に投稿するサーバーの実装（#86）の反映：ログで隠す項目（2.5）・目印（2.6）・Post の `group`（3.3）・`applicationsToCancel`（3.6）・作ったクラス（5.1）・申し込みの確かめ直しと退会の取り消し（5.2）・見せる相手（5.3）・グループのタイムライン（5.4） |
