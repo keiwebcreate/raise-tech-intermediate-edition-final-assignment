@@ -27,6 +27,14 @@ import {
 } from '../../fixtures/posts.ts'
 import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
+import {
+  apply,
+  eventDialog,
+  eventValues,
+  fillEvent,
+  openEvent,
+  writeEvent,
+} from '../../fixtures/events.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
@@ -128,6 +136,50 @@ export async function openLikedUsers(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: 'イベントのモーダル（入力の誤り）',
+    open: async (page) => {
+      await signUp(page)
+      await openEvent(page)
+      await fillEvent(page, eventValues({ locationType: 'venue' }))
+      await eventDialog(page).getByRole('textbox', { name: '題名', exact: true }).fill('')
+      await eventDialog(page).getByRole('textbox', { name: '会場', exact: true }).fill('')
+      await eventDialog(page).getByRole('button', { name: '投稿する', exact: true }).click()
+      await eventDialog(page).getByText('題名を入力してください', { exact: true }).waitFor()
+    },
+  },
+  {
+    name: 'ホーム（イベントあり）',
+    open: async (page) => {
+      await signUp(page)
+      await writeEvent(
+        page,
+        eventValues({ locationType: 'venue', venue: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(3) }),
+      )
+    },
+  },
+  {
+    name: 'イベントの詳細（参加中・長い題名とURL）',
+    open: async (page) => {
+      await signUp(page)
+      const host = await signUpAnother(page)
+      try {
+        const values = await writeEvent(
+          host.page,
+          eventValues({
+            title: newText('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+            onlineUrl: `https://meet.example/${'a'.repeat(450)}`,
+          }),
+        )
+        const path = await openPost(host.page, values.title)
+        await page.goto(path)
+        await apply(page)
+        await page.locator('[data-test="event-url"]').waitFor()
+      } finally {
+        await host.page.context().close()
+      }
+    },
+  },
   {
     name: 'ログイン',
     open: async (page) => {
