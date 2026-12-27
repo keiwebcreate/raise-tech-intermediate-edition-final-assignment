@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
 import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
 import { statusLabel } from '@/features/bookshelf/status'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
@@ -22,6 +23,7 @@ import StarRating from './StarRating.vue'
 const route = useRoute()
 const router = useRouter()
 const composer = useComposerStore()
+const likes = usePostLikeStore()
 
 // ほかの画面へ移る途中は null
 const bookId = computed(() => (route.name === 'book' ? Number(route.params.id) : null))
@@ -51,7 +53,12 @@ const {
   load: loadPosts,
   loadMore: loadMorePosts,
   reset: resetPosts,
-} = useCursorList<Post>((cursor) => fetchBookPosts(shownId, cursor))
+} = useCursorList<Post>(async (cursor) => {
+  const mark = likes.mark()
+  const page = await fetchBookPosts(shownId, cursor)
+  likes.learn(page.items, mark)
+  return page
+})
 
 let generation = 0
 

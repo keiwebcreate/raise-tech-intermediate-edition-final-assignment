@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { newText, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
-import { TARGET_PAGES } from './pages.ts'
+import { openLikedUsers, TARGET_PAGES } from './pages.ts'
 
 // 横幅 320px でも横にはみ出さない（要件 N-01）
 test.describe('横幅 320px（N-01）', () => {
@@ -21,6 +21,17 @@ test.describe('横幅 320px（N-01）', () => {
       )
     })
   }
+
+  // モーダルの中のはみ出しも、ページの幅には表れない
+  test('いいねしたユーザーの一覧の中が横にはみ出さない', async ({ page }) => {
+    await openLikedUsers(page)
+
+    const widths = await page
+      .getByRole('dialog', { name: 'いいねしたユーザー' })
+      .locator('.v-card-text')
+      .evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+    expect(widths.scroll, `中身の幅 ${widths.scroll}px`).toBeLessThanOrEqual(widths.client)
+  })
 
   // 画面の下のお知らせは固定の位置に出るので、はみ出してもページの幅には表れない
   test('画面の下のお知らせが横にはみ出さない', async ({ page }) => {

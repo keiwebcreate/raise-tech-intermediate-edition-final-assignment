@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { toApiError } from '@/shared/api/errors'
 import { useGoBack } from '@/shared/layout/useGoBack'
 import { useFollowStore } from '@/features/follows/followStore'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from './PostCard.vue'
 import { onPostEvent } from './postEvents'
 import { fetchPost, type PostDetail } from './postsApi'
@@ -13,6 +14,7 @@ import { fetchPost, type PostDetail } from './postsApi'
 const route = useRoute()
 const goBack = useGoBack()
 const follows = useFollowStore()
+const likes = usePostLikeStore()
 
 // ほかの画面へ移る途中は null
 const postId = computed(() => (route.name === 'post' ? Number(route.params.id) : null))
@@ -27,11 +29,13 @@ async function load() {
   const current = generation
   state.value = 'loading'
   post.value = null
-  const mark = follows.mark()
+  const followMark = follows.mark()
+  const likeMark = likes.mark()
   try {
     const found = await fetchPost(shownId)
     if (current !== generation) return
-    follows.learn([found.author], mark)
+    follows.learn([found.author], followMark)
+    likes.learn([found], likeMark)
     post.value = found
     state.value = 'ready'
   } catch (failure) {

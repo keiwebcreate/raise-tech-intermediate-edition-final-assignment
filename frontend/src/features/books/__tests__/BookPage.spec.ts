@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as booksApi from '@/features/books/booksApi'
 import * as bookshelfApi from '@/features/bookshelf/bookshelfApi'
 import { useComposerStore } from '@/features/posts/composerStore'
+import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
+import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { post } from '../../posts/__tests__/fixtures'
@@ -14,6 +16,7 @@ import { book, bookDetail, entry } from './fixtures'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
+vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
 
 const review = {
@@ -250,6 +253,35 @@ describe('本のページ（S-09）', () => {
       await click('[data-test="reload"]')
 
       expect(contents()).toEqual(['この本の投稿'])
+    })
+
+    it('読み始めたあとに押したハートは、届いた一覧で戻らない', async () => {
+      vi.mocked(likeApi.likePost).mockResolvedValue({ liked: true, likeCount: 1 })
+      vi.mocked(postsApi.fetchBookPosts).mockResolvedValueOnce({
+        items: [mine],
+        nextCursor: 'next',
+      })
+      const { wrapper } = await mountScreen('/books/7?tab=posts')
+      let resolve!: (value: { items: (typeof mine)[]; nextCursor: null }) => void
+      vi.mocked(postsApi.fetchBookPosts).mockReturnValue(new Promise((done) => (resolve = done)))
+      wrapper.findAllComponents(InfiniteScroll).at(-1)!.vm.$emit('load')
+      await click('[data-test="like"]')
+
+      resolve({ items: [mine], nextCursor: null })
+      await flushPromises()
+
+      expect(body().get('[data-test="like"]').attributes('aria-pressed')).toBe('true')
+    })
+
+    it('消されていた投稿のハートを押すと、一覧から外れる', async () => {
+      vi.mocked(likeApi.likePost).mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      await mountScreen('/books/7?tab=posts')
+
+      await click('[data-test="like"]')
+
+      expect(contents()).toEqual([])
     })
 
     it('投稿の中の、この本の欄を押しても「投稿」のまま', async () => {

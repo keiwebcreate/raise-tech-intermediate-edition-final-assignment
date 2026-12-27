@@ -3,6 +3,7 @@ import type { EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useComposerStore } from '@/features/posts/composerStore'
+import * as likeApi from '@/features/likes/likeApi'
 import PostCard from '@/features/posts/PostCard.vue'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
@@ -13,6 +14,7 @@ import { body, click } from '../../../shared/__tests__/mountScreen'
 import { post } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 
+vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
 
 describe('PostCard（投稿1件）', () => {
@@ -71,6 +73,20 @@ describe('PostCard（投稿1件）', () => {
 
       await mounted.wrapper.get('[data-test="author"]').trigger('click')
       await vi.waitFor(() => expect(path(mounted)).toBe('/users/taro'))
+    })
+
+    it.each([
+      ['ハート', '[data-test="like"]'],
+      ['いいねの数', '[data-test="like-count"]'],
+    ])('%sを押しても移らない', async (_name, selector) => {
+      vi.mocked(likeApi.unlikePost).mockResolvedValue({ liked: false, likeCount: 1 })
+      vi.mocked(likeApi.fetchPostLikes).mockResolvedValue({ items: [], nextCursor: null })
+      const mounted = await mountPart(PostCard, { post: post({ liked: true, likeCount: 2 }) })
+
+      await mounted.wrapper.get(selector).trigger('click')
+      await flushPromises()
+
+      expect(path(mounted)).toBe('/search')
     })
 
     it('「…」を押しても移らない', async () => {
