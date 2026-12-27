@@ -279,6 +279,16 @@ export const TARGET_PAGES: TargetPage[] = [
     },
   },
   {
+    name: '検索（ユーザーの結果）',
+    open: async (page) => {
+      // 長い表示名の人を探して、フォローのボタンと並べる
+      const { other } = await withLongNameFollower(page)
+      await other.page.context().close()
+      await page.goto(`/search?tab=users&q=${other.user.username}`)
+      await followButton(page, 'フォローバック', other.user.username).waitFor()
+    },
+  },
+  {
     name: '検索（手入力を開いた形）',
     open: async (page) => {
       await signUp(page)

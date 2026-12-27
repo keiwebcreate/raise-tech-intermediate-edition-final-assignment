@@ -1,4 +1,5 @@
 import { api } from '@/shared/api/client'
+import type { CursorPage } from '@/shared/useCursorList'
 
 // フォローのボタンを出す所で使う人の形（detailed-design.md 3.1 の UserListItem）
 export type UserListItem = {
@@ -22,5 +23,16 @@ export type UserProfile = UserListItem & {
 
 export async function fetchProfile(username: string): Promise<UserProfile> {
   const { data } = await api.get<UserProfile>(`/users/${encodeURIComponent(username)}`)
+  return data
+}
+
+// ユーザー名・表示名の一部で探す（user-search.md 7章）
+export async function searchUsers(
+  q: string,
+  cursor: string | null,
+): Promise<CursorPage<UserListItem>> {
+  const { data } = await api.get<CursorPage<UserListItem>>('/users', {
+    params: cursor === null ? { q } : { q, cursor },
+  })
   return data
 }
