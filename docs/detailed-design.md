@@ -1022,7 +1022,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | C-05 | POST `/api/posts/{id}/comments`（`parentCommentId`） | RP-01 | PUT・DELETE `/api/posts/{id}/repost` |
 | L-01 | PUT・DELETE `/api/posts/{id}/like` | RP-02 | GET `/api/timeline`・GET `/api/users/{username}/posts`（`kind: repost`） |
 | L-02 | 形の中（Post の `likeCount`） | RP-03 | GET `/api/posts/{id}/reposts`（数は Post の `repostCount`） |
-| L-03 | GET `/api/posts/{id}/likes` | RP-04 | サーバーの中（409 `REPOST_NOT_ALLOWED`・削除のサービス・`GroupMembershipService`） |
+| L-03 | GET `/api/posts/{id}/likes` | RP-04 | サーバーの中（409 `REPOST_NOT_ALLOWED`・削除のサービス・`GroupEditor`） |
 | L-04 | PUT・DELETE `/api/comments/{id}/like`・GET `/api/comments/{id}/likes` | AR-01 | POST `/api/media/images`・POST `/api/articles/drafts`・POST `/api/articles` |
 | PF-01 | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | AR-02 | POST・PATCH `/api/articles/drafts…` |
 | PF-02 | PATCH `/api/users/me`・POST `/api/media/icons` | AR-03 | GET `/api/articles/drafts`・DELETE `/api/articles/drafts/{id}` |
@@ -1152,5 +1152,5 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.18 | 2026-12-27 | イベントの変更・中止・参加者の一覧・自分のイベントのサーバーの実装（#75）の反映：409 の `errors`（2.5）・目印（2.6）・`waiting` の上限（3.7）・作ったクラス（5.1）・変更と中止（5.2） |
 | 1.19 | 2026-12-27 | アカウントの切り替え（#77）で、確認の順番と `USER_CHANGED`（2.5・11.4）、書き込みに付ける ID と返事の扱い（4.3）を更新 |
 | 1.20 | 2026-12-28 | 小さな弱点の直し（#78）：`requestKey` の確かめる順と、検索の言葉をログに残さないこと（2.5）、実在しない日時の目印は 400（2.6） |
-| 1.22 | 2026-12-28 | グループの管理者の操作のサーバーの実装（#90）の反映：`canDelete`（3.3）・`GroupLock`・`GroupEditor`・`GroupDeletionService`・`PostDeletionService`・`recheck_group!`（5.1）・`withdraw_non_members`（5.2）・消す仕事の分け方（5.5） |
 | 1.21 | 2026-12-28 | グループの中に投稿するサーバーの実装（#86）の反映：ログで隠す項目（2.5）・目印（2.6）・Post の `group`（3.3）・`applicationsToCancel`（3.6）・作ったクラス（5.1）・申し込みの確かめ直しと退会の取り消し（5.2）・見せる相手（5.3）・グループのタイムライン（5.4）・`withdraw_all` の繰り上げと SQL の本数（5.2） |
+| 1.22 | 2026-12-28 | グループの管理者の操作のサーバーの実装（#90）の反映：`canDelete`（3.3）・`GroupLock`・`GroupEditor`・`GroupDeletionService`・`PostDeletionService`・`recheck_group!`（5.1）・`withdraw_non_members`（5.2）・消す仕事の分け方（5.5） |
