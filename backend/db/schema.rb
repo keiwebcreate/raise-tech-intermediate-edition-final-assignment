@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000040) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -80,6 +80,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
     t.index ["follower_id", "id"], name: "index_follows_on_follower_id_and_id"
     t.index ["following_id", "id"], name: "index_follows_on_following_id_and_id"
     t.check_constraint "`follower_id` <> `following_id`", name: "follows_not_self"
+  end
+
+  create_table "hashtags", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.string "name", limit: 30, null: false
+    t.datetime "last_used_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["name"], name: "index_hashtags_on_name", unique: true
+  end
+
+  create_table "post_hashtags", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.bigint "hashtag_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["hashtag_id", "post_id"], name: "index_post_hashtags_on_hashtag_id_and_post_id"
+    t.index ["post_id", "hashtag_id"], name: "index_post_hashtags_on_post_id_and_hashtag_id", unique: true
   end
 
   create_table "post_likes", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
@@ -155,6 +170,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000031) do
   add_foreign_key "comments", "users", on_delete: :cascade
   add_foreign_key "follows", "users", column: "follower_id", on_delete: :cascade
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
+  add_foreign_key "post_hashtags", "hashtags"
+  add_foreign_key "post_hashtags", "posts", on_delete: :cascade
   add_foreign_key "post_likes", "posts", on_delete: :cascade
   add_foreign_key "post_likes", "users", on_delete: :cascade
   add_foreign_key "post_media", "posts", on_delete: :cascade
