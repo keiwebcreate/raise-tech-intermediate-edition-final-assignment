@@ -41,6 +41,8 @@ jobs:
             frontend:
               - 'frontend/**'
               - '.github/workflows/ci-frontend.yml'
+              # ハッシュタグの決まりは、サーバーと同じ表でテストする（表だけを直した PR でも、画面のテストを流す）
+              - 'backend/spec/fixtures/hashtag_cases.json'
 
       # Node の版は frontend/.node-version。部品は次の実行に残す（cache: npm）
       - name: Node.js を用意する

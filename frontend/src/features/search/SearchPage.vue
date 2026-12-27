@@ -3,12 +3,14 @@ import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BookSearchTab from '@/features/books/BookSearchTab.vue'
+import HashtagSearchTab from '@/features/hashtags/HashtagSearchTab.vue'
 import UserSearchTab from '@/features/users/UserSearchTab.vue'
 
-// 検索の画面（S-08）。ここはタブと URL だけ。「ハッシュタグ」のタブは、ハッシュタグの機能で足す
+// 検索の画面（S-08）。ここはタブと URL だけ
 const TABS = [
   { value: 'users', label: 'ユーザー' },
   { value: 'books', label: '本' },
+  { value: 'hashtags', label: 'ハッシュタグ' },
 ] as const
 type Tab = (typeof TABS)[number]['value']
 
@@ -48,9 +50,9 @@ function setTab(value: unknown) {
   void router.replace(location(next, remembered.get(next)))
 }
 
-// ユーザーは打つたびに探すので、履歴を増やさない（「戻る」1回で、探す前の画面へ）
-function searchUsers(words: string) {
-  void router.replace(location('users', words))
+// ユーザーとハッシュタグは打つたびに探すので、履歴を増やさない（「戻る」1回で、探す前の画面へ）
+function searchAsTyped(name: Tab, words: string) {
+  void router.replace(location(name, words))
 }
 
 function searchBooks(words: string) {
@@ -74,7 +76,16 @@ function searchBooks(words: string) {
 
     <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
     <section id="search-tabpanel" role="tabpanel" :aria-labelledby="`search-tab-${tab}`">
-      <UserSearchTab v-if="tab === 'users'" :query="query" @search="searchUsers" />
+      <UserSearchTab
+        v-if="tab === 'users'"
+        :query="query"
+        @search="(words) => searchAsTyped('users', words)"
+      />
+      <HashtagSearchTab
+        v-else-if="tab === 'hashtags'"
+        :query="query"
+        @search="(words) => searchAsTyped('hashtags', words)"
+      />
       <BookSearchTab v-else :query="query" @search="searchBooks" />
     </section>
   </div>

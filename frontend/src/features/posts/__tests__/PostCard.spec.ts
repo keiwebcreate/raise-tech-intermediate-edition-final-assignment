@@ -60,6 +60,25 @@ describe('PostCard（投稿1件）', () => {
     expect(wrapper.text()).toContain('編集済み')
   })
 
+  describe('本文のハッシュタグ', () => {
+    it('改行と空白は本文のまま、ハッシュタグだけがリンクになる', async () => {
+      const content = '読了\n\n  #読書会　と #SF です '
+      const { wrapper } = await mountPart(PostCard, { post: post({ content }) })
+
+      const body = wrapper.get('[data-test="content"]')
+      expect(body.element.textContent).toBe(content)
+      expect(body.findAll('a').map((link) => link.text())).toEqual(['#読書会', '#SF'])
+    })
+
+    it('ハッシュタグを押すと一覧へ移り、詳細へは移らない', async () => {
+      const mounted = await mountPart(PostCard, { post: post({ content: '#読書会' }) })
+
+      await mounted.wrapper.get('[data-test="content"] a').trigger('click')
+
+      await vi.waitFor(() => expect(path(mounted)).toBe('/hashtags/%E8%AA%AD%E6%9B%B8%E4%BC%9A'))
+    })
+  })
+
   describe('カードを押す', () => {
     it('本文を押すと詳細へ移る', async () => {
       const mounted = await mountPart(PostCard, { post: post() })

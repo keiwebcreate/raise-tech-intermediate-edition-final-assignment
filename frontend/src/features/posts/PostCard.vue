@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import BookCover from '@/features/books/BookCover.vue'
 import FollowButton from '@/features/follows/FollowButton.vue'
+import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
@@ -147,7 +148,7 @@ async function remove() {
         </v-menu>
       </div>
 
-      <p class="content" data-test="content">{{ post.content }}</p>
+      <p class="content" data-test="content"><HashtagText :text="post.content" /></p>
 
       <PostMediaGrid v-if="post.media.length > 0" :media="post.media" />
 

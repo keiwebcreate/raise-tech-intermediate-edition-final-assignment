@@ -62,6 +62,21 @@ async function openBookPage(page: Page) {
 // はみ出しを確かめるための、長い英字の本文（毎回違う言葉で探せるようにする）
 const longText = () => newText(`長い本文${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)}`)
 
+// はみ出しを確かめるための、30文字の英字のハッシュタグ（毎回違うもの）
+const longTag = () =>
+  `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}${'w'.repeat(30)}`.slice(
+    0,
+    30,
+  )
+
+// 長いハッシュタグの付いた投稿を作る
+async function writeTaggedPost(page: Page) {
+  await signUp(page)
+  const name = longTag()
+  await writePost(page, `${longText()} #${name}`)
+  return name
+}
+
 // 画像を4枚付けた投稿を、ホームに出す
 async function writeImagePost(page: Page) {
   await signUp(page)
@@ -126,7 +141,7 @@ export const TARGET_PAGES: TargetPage[] = [
     open: async (page) => {
       await signUp(page)
       const text = longText()
-      await writePost(page, text)
+      await writePost(page, `${text} #読書会 の感想`)
       await like(page, text)
     },
   },
@@ -286,6 +301,22 @@ export const TARGET_PAGES: TargetPage[] = [
       await other.page.context().close()
       await page.goto(`/search?tab=users&q=${other.user.username}`)
       await followButton(page, 'フォローバック', other.user.username).waitFor()
+    },
+  },
+  {
+    name: 'ハッシュタグの投稿一覧',
+    open: async (page) => {
+      const name = await writeTaggedPost(page)
+      await page.goto(`/hashtags/${name}`)
+      await page.locator('article').first().waitFor()
+    },
+  },
+  {
+    name: '検索（ハッシュタグの結果）',
+    open: async (page) => {
+      const name = await writeTaggedPost(page)
+      await page.goto(`/search?tab=hashtags&q=${name}`)
+      await page.getByRole('link', { name: `#${name}`, exact: true }).waitFor()
     },
   },
   {

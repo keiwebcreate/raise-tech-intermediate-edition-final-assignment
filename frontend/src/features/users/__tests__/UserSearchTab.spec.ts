@@ -129,6 +129,20 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
     expect(searchUsers).toHaveBeenCalledWith('山田', null)
   })
 
+  it('Enter の押しっぱなしでは、続けて送らない', async () => {
+    await mountScreen('/search?tab=users&q=hana')
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    })
+
+    box().element.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+  })
+
   it('変換中の Enter では送らない', async () => {
     await mountScreen('/search?tab=users')
     const event = new KeyboardEvent('keydown', {

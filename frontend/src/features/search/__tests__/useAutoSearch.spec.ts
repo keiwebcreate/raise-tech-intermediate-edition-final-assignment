@@ -14,7 +14,7 @@ const reset = vi.fn<() => void>()
 // 画面の代わり。URL の q を言葉にして、素の input を1つ出す
 const Page = defineComponent(() => {
   const route = useRoute()
-  const { words, tooLong, onInput, onSubmit } = useAutoSearch({
+  const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
     query: () =>
       route.name === 'search' ? (typeof route.query.q === 'string' ? route.query.q : '') : null,
     normalize: (text) => text.trim().replace(/^@/, ''),
@@ -29,6 +29,7 @@ const Page = defineComponent(() => {
       {
         onInput,
         onCompositionend: onInput,
+        onKeydown,
         onSubmit: (event: Event) => {
           event.preventDefault()
           onSubmit()
@@ -124,6 +125,25 @@ describe('useAutoSearch（打つたびに探す）', () => {
 
     expect(onSearch).toHaveBeenCalledTimes(1)
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['1回目の Enter は送る', {}, false],
+    ['変換を決める Enter は送らない', { isComposing: true }, true],
+    ['押しっぱなしの2回目からの Enter は送らない', { repeat: true }, true],
+  ])('%s', async (_name, state, prevented) => {
+    const { input } = await open()
+    const event = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      ...state,
+    })
+
+    input().element.dispatchEvent(event)
+
+    // 止めると、ブラウザがフォームを送らない
+    expect(event.defaultPrevented).toBe(prevented)
   })
 
   it('URL と同じ言葉の Enter は読み直す', async () => {
