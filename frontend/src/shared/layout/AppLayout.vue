@@ -192,7 +192,7 @@ async function logout() {
     </nav>
 
     <v-btn
-      v-if="isMobile"
+      v-if="isMobile && !route.meta.hideFab"
       class="fab"
       color="primary"
       size="large"
@@ -326,6 +326,7 @@ async function logout() {
 .back,
 .open-drawer {
   display: flex;
+  flex: none;
   padding: 4px;
   border-radius: 50%;
 }
@@ -359,8 +360,13 @@ async function logout() {
   border-bottom: 1px solid var(--line);
   background: rgb(var(--v-theme-surface));
 }
+/* 長い見出し（グループ名など）は「…」で切る */
 .top h1 {
+  overflow: hidden;
+  min-width: 0;
   margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 1.25rem;
   font-weight: 700;
 }

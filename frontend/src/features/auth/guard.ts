@@ -10,6 +10,7 @@ declare module 'vue-router' {
     access?: 'guest' | 'public'
     title?: string // 画面の上の帯に出す見出し
     back?: boolean // 上の帯に「←」（戻る）を出す
+    hideFab?: boolean // スマホの右下の「＋」を出さない
   }
 }
 
