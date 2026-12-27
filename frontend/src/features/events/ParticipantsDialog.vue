@@ -62,7 +62,13 @@ function closeOnLink(event: MouseEvent) {
 </script>
 
 <template>
-  <v-dialog v-model="open" :fullscreen="isMobile" max-width="500" scrollable aria-label="参加者の一覧">
+  <v-dialog
+    v-model="open"
+    :fullscreen="isMobile"
+    max-width="500"
+    scrollable
+    aria-label="参加者の一覧"
+  >
     <v-card v-if="open">
       <div class="head">
         <h2 class="heading">参加者の一覧</h2>

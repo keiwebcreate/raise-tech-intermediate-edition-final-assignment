@@ -11,8 +11,7 @@ export type ComposerDraft = { book?: AttachedBook; content?: string; notice?: st
 // M-01（投稿・編集）の開け閉め。target があるあいだ開く。
 // イベントを直すときは、URL の入っている詳細の形（PostDetail）で開く
 export type ComposerTarget =
-  | ({ mode: 'create' } & ComposerDraft)
-  | { mode: 'edit'; post: Post | PostDetail }
+  ({ mode: 'create' } & ComposerDraft) | { mode: 'edit'; post: Post | PostDetail }
 
 export const useComposerStore = defineStore('composer', () => {
   const target = shallowRef<ComposerTarget | null>(null)
