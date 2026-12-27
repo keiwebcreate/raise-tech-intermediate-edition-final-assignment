@@ -524,7 +524,7 @@ end
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
 | `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・定員と締め切りの変更・中止（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
-| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥） | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。①〜⑥は、それぞれの機能を作るときに足す | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
 | `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」） | グループの削除の API・退会 | 中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
 | `GroupMembershipService` | `app/services/` | グループの退会・メンバーを外す・参加方法を承認制に変える（7.2 の下の2行） | グループの API | 申し込みの取り消しと繰り上げ・リポストが消える・#13 の通知 |
@@ -899,7 +899,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | P-05 | POST `/api/posts`・PATCH `/api/posts/{id}`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
 | P-06 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` | US-01 | GET `/api/users` |
 | P-07 | POST `/api/media/videos` → POST `/api/posts`（`media`） | US-02 | 画面だけ（リンク） |
-| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups` | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
+| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups`（版1.8：今は `all` だけ。ほかは作るまで 400） | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
 | TL-04 | GET `/api/timeline`（`cursor`） | HT-02 | GET `/api/hashtags/{言葉}/posts` |
 | TL-05 | 形の中（Post・TimelineItem） | HT-03 | GET `/api/hashtags` |
 | TL-06 | GET `/api/timeline/new_count` | NT-01 | サーバーの中（`NotificationCreator`） |
@@ -1026,4 +1026,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.5 | 2026-12-26 | 認証の画面と E2E（#29）の反映：4.3 にタブどうしの順番（Web Locks）・起動のときの順番・期限切れの文言を出す相手、8.3 に E2E の CI の形と必須のチェック `e2e` |
 | 1.6 | 2026-12-26 | 本・本棚の実装（#31）の反映：7.2 を実装に合わせた（題名と ISBN だけで探す・図書に絞る指定・20秒・同時に待つのは2つまで・巻と著者の整え方・取り込み済みの印）。3.1 の UserProfile の今の項目 |
 | 1.7 | 2026-12-27 | 本の表紙の実装（#35）の反映：7.4 に作り（クラスと順番） |
-| 1.8 | 2026-12-27 | 投稿・タイムラインのサーバーの実装（#37）の反映：今の返事の項目（3.3）・目印（2.6）・`Post.visible_to`（5.3）・`TimelineQuery`（5.4） |
+| 1.8 | 2026-12-27 | 投稿・タイムラインのサーバーの実装（#37）の反映：今の返事の項目（3.3）・目印（2.6）・`PostDeletionService`（5.1）・`Post.visible_to`（5.3）・`TimelineQuery`（5.4）・今ある `tab`（11.2） |
