@@ -113,6 +113,33 @@ describe('CommentSection（投稿の詳細のコメント欄）', () => {
     })
   })
 
+  describe('投稿が消されていた', () => {
+    const missing = () => new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません')
+
+    it('1ページ目で分かったら、その文言を出し、読み直すボタンは出さない', async () => {
+      fetchComments.mockRejectedValue(missing())
+
+      await open()
+
+      expect(body().text()).toContain('この投稿は見つかりません')
+      expect(body().text()).not.toContain('読み込みに失敗しました')
+      expect(body().find('[data-test="reload-comments"]').exists()).toBe(false)
+    })
+
+    it('続きで分かったら、読んだ分は残して、その文言を出す', async () => {
+      fetchComments
+        .mockResolvedValueOnce(pageOf([comment({ content: '1つ目' })], 'next'))
+        .mockRejectedValue(missing())
+      await open()
+
+      await click('[data-test="more-comments"]')
+
+      expect(texts()).toEqual(['1つ目'])
+      expect(body().text()).toContain('この投稿は見つかりません')
+      expect(body().find('[data-test="more-comments"]').exists()).toBe(false)
+    })
+  })
+
   describe('書く', () => {
     it('送ると一番下に出て、投稿の数が1つ増え、入力欄は空になる', async () => {
       fetchComments.mockResolvedValue(pageOf([comment({ id: 1, content: '先の人' })]))

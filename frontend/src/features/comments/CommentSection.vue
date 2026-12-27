@@ -28,6 +28,7 @@ const list = shallowRef(emptyList())
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const loadingMore = ref(false)
 const moreFailed = ref(false)
+const missing = ref('') // 投稿が消されていたときの文言（読み直しても同じなので、ボタンを出さない）
 const empty = computed(
   () =>
     status.value === 'ready' &&
@@ -37,6 +38,11 @@ const empty = computed(
 
 let alive = true // 画面を離れたあとに届いた返事は使わない
 onUnmounted(() => (alive = false))
+
+function learnMissing(error: unknown) {
+  const failure = toApiError(error)
+  if (failure.code === 'POST_NOT_FOUND') missing.value = failure.message
+}
 
 // 読んで、フォローといいねの状態も合わせる
 async function fetchPage(cursor: string | null) {
@@ -58,8 +64,10 @@ async function load() {
     if (!alive) return
     list.value = addPage(list.value, page)
     status.value = 'ready'
-  } catch {
-    if (alive) status.value = 'failed'
+  } catch (error) {
+    if (!alive) return
+    learnMissing(error)
+    status.value = 'failed'
   }
 }
 
@@ -71,7 +79,8 @@ async function loadMore() {
   try {
     const page = await fetchPage(cursor)
     if (alive) list.value = addPage(list.value, page)
-  } catch {
+  } catch (error) {
+    learnMissing(error)
     moreFailed.value = true
   } finally {
     loadingMore.value = false
@@ -170,8 +179,10 @@ defineExpose({ focusInput: () => form.value?.focus() })
 
     <v-skeleton-loader v-if="status === 'loading'" type="list-item-avatar-two-line@2" />
     <div v-else-if="status === 'failed'" class="text-center pa-8">
-      <p role="alert" class="mb-4">読み込みに失敗しました</p>
-      <v-btn color="primary" data-test="reload-comments" @click="load">もう一度読み込む</v-btn>
+      <p role="alert" class="mb-4">{{ missing || '読み込みに失敗しました' }}</p>
+      <v-btn v-if="!missing" color="primary" data-test="reload-comments" @click="load">
+        もう一度読み込む
+      </v-btn>
     </div>
     <p v-else-if="empty" class="text-center text-medium-emphasis pa-8">まだコメントはありません</p>
 
@@ -183,8 +194,9 @@ defineExpose({ focusInput: () => form.value?.focus() })
 
     <!-- 続きは、ボタンを押して読む。自分が書いたものは、この下に出る -->
     <div v-if="list.nextCursor !== null" class="text-center pa-3">
-      <p v-if="moreFailed" role="alert" class="mb-2">読み込みに失敗しました</p>
+      <p v-if="moreFailed" role="alert" class="mb-2">{{ missing || '読み込みに失敗しました' }}</p>
       <v-btn
+        v-if="!missing"
         variant="text"
         color="primary"
         :loading="loadingMore"

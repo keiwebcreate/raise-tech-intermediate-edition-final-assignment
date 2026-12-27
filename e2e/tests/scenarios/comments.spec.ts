@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { commentBox, commentInput, writeComment } from '../../fixtures/comments.ts'
 import { signUpAnother } from '../../fixtures/follows.ts'
@@ -9,12 +9,18 @@ import { newUser, signUp } from '../../fixtures/user.ts'
 const count = (page: Page, text: string) =>
   postCard(page, text).locator('[data-test="comment-count"]')
 
+// 押せる広さは 24px 以上
+async function expectTapHeight(button: Locator) {
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(24)
+}
+
 test.describe('コメント', () => {
   test('書いて、いいねして、消すまで（2人）', async ({ page }) => {
     await signUp(page)
     const text = newText()
     await writePost(page, text)
     await expect(count(page, text)).toHaveText('0')
+    await expectTapHeight(count(page, text))
     const other = await signUpAnother(page, { ...newUser(), displayName: 'コメントする人' })
     const b = other.page
 
@@ -48,6 +54,7 @@ test.describe('コメント', () => {
     await expect(
       forB.getByRole('button', { name: '1人がいいね。いいねしたユーザーを見る' }),
     ).toBeVisible()
+    await expectTapHeight(forB.getByRole('button', { name: '削除' }))
     await forB.getByRole('button', { name: '削除' }).click()
     await expect(b.getByText('このコメントを削除しますか？')).toBeVisible()
     await b.getByRole('button', { name: '削除する' }).click()

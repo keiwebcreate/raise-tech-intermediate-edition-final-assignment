@@ -119,6 +119,7 @@ function askRemove(event: Event) {
 }
 .remove {
   flex: none;
+  min-height: 24px; /* 押せる広さ */
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 .content {

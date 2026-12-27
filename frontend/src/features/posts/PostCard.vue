@@ -282,6 +282,7 @@ async function remove() {
   margin: 4px 0 -4px -4px; /* 左端の絵を、本文の左の端にそろえる */
 }
 .comment-count {
+  min-height: 24px; /* 押せる広さ */
   padding: 0 4px;
   letter-spacing: normal;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
