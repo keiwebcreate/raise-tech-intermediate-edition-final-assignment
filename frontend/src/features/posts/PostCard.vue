@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiDeleteOutline, mdiDotsHorizontal, mdiPencilOutline } from '@mdi/js'
+import {
+  mdiAccountCircle,
+  mdiCommentOutline,
+  mdiDeleteOutline,
+  mdiDotsHorizontal,
+  mdiPencilOutline,
+} from '@mdi/js'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -17,6 +23,8 @@ import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
 const props = defineProps<{ post: Post | PostDetail; detail?: boolean }>()
+// 詳細で吹き出しを押した（コメントの入力欄へ移る）
+const emit = defineEmits<{ comment: [] }>()
 
 // 投稿した人のフォローのボタンは、詳細だけに出す
 const followTarget = computed(() => {
@@ -156,7 +164,24 @@ async function remove() {
         <span v-if="post.editedAt"> · 編集済み</span>
       </p>
 
-      <LikeButton :post="post" />
+      <div class="actions">
+        <!-- 一覧では詳細へ。詳細では入力欄へ。数は 0 でも出す -->
+        <v-btn
+          class="comment-count"
+          variant="text"
+          size="small"
+          density="comfortable"
+          min-width="32"
+          :to="detail ? undefined : `/posts/${post.id}`"
+          :prepend-icon="mdiCommentOutline"
+          :aria-label="`コメント ${post.commentCount} 件`"
+          data-test="comment-count"
+          @click="detail && emit('comment')"
+        >
+          {{ post.commentCount }}
+        </v-btn>
+        <LikeButton :post="post" />
+      </div>
     </div>
 
     <ConfirmDialog
@@ -249,6 +274,18 @@ async function remove() {
 }
 .book-title {
   font-weight: 700;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 -4px -4px; /* 左端の絵を、本文の左の端にそろえる */
+}
+.comment-count {
+  min-height: 24px; /* 押せる広さ */
+  padding: 0 4px;
+  letter-spacing: normal;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 .exact {
   margin: 8px 0 0;

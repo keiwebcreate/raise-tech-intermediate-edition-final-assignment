@@ -209,4 +209,31 @@ describe('PostCard（投稿1件）', () => {
       expect(collected.events).toEqual([{ type: 'deleted', id: 5 }])
     })
   })
+
+  describe('コメントの吹き出し', () => {
+    const bubble = () => body().get('[data-test="comment-count"]')
+
+    it('0 でも数を出し、一覧では詳細へのリンク', async () => {
+      const mounted = await mountPart(PostCard, { post: post() })
+
+      expect(bubble().text()).toBe('0')
+      expect(bubble().attributes('aria-label')).toBe('コメント 0 件')
+      expect(bubble().element.tagName).toBe('A')
+      expect(bubble().attributes('href')).toBe('/posts/1')
+
+      await mounted.wrapper.get('[data-test="comment-count"]').trigger('click', { button: 0 })
+      await vi.waitFor(() => expect(path(mounted)).toBe('/posts/1'))
+    })
+
+    it('詳細では移らないボタンで、押したことを知らせる', async () => {
+      const mounted = await mountPart(PostCard, { post: post({ commentCount: 2 }), detail: true })
+
+      expect(bubble().text()).toBe('2')
+      expect(bubble().attributes('aria-label')).toBe('コメント 2 件')
+      expect(bubble().element.tagName).toBe('BUTTON')
+      await click('[data-test="comment-count"]')
+
+      expect(mounted.wrapper.emitted('comment')).toHaveLength(1)
+    })
+  })
 })

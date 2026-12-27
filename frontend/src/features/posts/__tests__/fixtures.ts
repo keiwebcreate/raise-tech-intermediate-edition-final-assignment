@@ -14,6 +14,7 @@ export function post(values: Partial<Post> = {}): Post {
     canDelete: true,
     likeCount: 0,
     liked: false,
+    commentCount: 0,
     ...values,
   }
 }

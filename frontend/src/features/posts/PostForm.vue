@@ -7,6 +7,7 @@ import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import type { AttachedBook } from '@/features/books/booksApi'
 import { useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
+import RemainingCount from '@/shared/RemainingCount.vue'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
@@ -198,13 +199,7 @@ defineExpose({
           @change="pickImages"
         />
       </div>
-      <span
-        class="remaining"
-        data-test="remaining"
-        :class="{ warning: remaining >= 0 && remaining <= 20, over: remaining < 0 }"
-      >
-        残り {{ remaining }}
-      </span>
+      <RemainingCount :remaining="remaining" />
       <v-btn
         type="submit"
         color="primary"
@@ -332,16 +327,5 @@ defineExpose({
   .image .broken {
     font-size: 0.625rem;
   }
-}
-.remaining {
-  font-size: 0.8125rem;
-}
-.remaining.warning {
-  color: #8a6100;
-  font-weight: 700;
-}
-.remaining.over {
-  color: rgb(var(--v-theme-error));
-  font-weight: 700;
 }
 </style>
