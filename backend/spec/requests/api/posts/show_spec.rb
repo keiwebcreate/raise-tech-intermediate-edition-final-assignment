@@ -86,7 +86,7 @@ end
 RSpec.describe "投稿の API：グループ投稿の詳細", type: :request do
   include GroupPostsHelpers
 
-  it "見られるグループの投稿の詳細を返す" do
+  it "見られるグループの投稿の詳細を返す", openapi: { description: "投稿の詳細を返す。author には、見ている自分から見たフォローの状態が入る" } do
     user = create(:user)
     group = create(:group, :approval)
     create(:group_membership, group: group, user: user)

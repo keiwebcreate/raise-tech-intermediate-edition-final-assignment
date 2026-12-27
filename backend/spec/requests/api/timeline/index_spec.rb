@@ -107,7 +107,7 @@ end
 
 RSpec.describe "タイムラインの API：グループタブ", type: :request do
   include GroupPostsHelpers
-  it "参加中だけを Post を包んだ形で返す" do
+  it "参加中だけを Post を包んだ形で返す", openapi: { description: "tab=following は、自分とフォローしている人の投稿だけ。tab=groups は、参加中のグループの投稿だけ" } do
     user = create(:user)
     group = create(:group, :approval)
     create(:group_membership, group: group, user: user)

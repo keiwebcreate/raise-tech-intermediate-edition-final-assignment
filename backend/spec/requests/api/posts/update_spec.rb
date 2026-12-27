@@ -23,7 +23,7 @@ RSpec.describe "投稿の API：直す", type: :request do
       expect(response.parsed_body["createdAt"]).to eq(target.reload.created_at.iso8601(3))
     end
 
-    it "何も変わらなければ editedAt は null", openapi: false do
+    it "何も変わらなければ editedAt は null" do
       edit(content: "はじめの本文", type: "article", groupId: 1)
 
       expect(response).to have_http_status(:ok)

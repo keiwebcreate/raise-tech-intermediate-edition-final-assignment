@@ -65,7 +65,7 @@ RSpec.describe "タイムラインの API：新しい投稿の数", type: :reque
 end
 
 RSpec.describe "タイムラインの API：グループの新しい数", type: :request do
-  it "groups を受け、参加中のグループの新しい他人だけ数える" do
+  it "groups を受け、参加中のグループの新しい他人だけ数える", openapi: { description: "自分以外の新しい投稿を数える（since がなければ全部）。tab=groups は、参加中のグループの投稿だけ" } do
     user = create(:user)
     group = create(:group)
     create(:group_membership, group: group, user: user)

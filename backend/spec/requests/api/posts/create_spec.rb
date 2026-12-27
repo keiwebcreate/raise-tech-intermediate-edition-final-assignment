@@ -188,10 +188,10 @@ RSpec.describe "投稿の API：グループ指定", type: :request do
   end
 
   %w[normal event].each do |type|
-    it "#{type} の投稿を groupId で作り、Post を返す" do
+    it "#{type} の投稿を groupId で作り、Post を返す", openapi: (type == "normal" ? { description: "type: event でイベントを開くと、event の入った Post を返す（開催者にも URL は返さない）。groupId を送ると、参加中のグループの投稿になる" } : false) do
       create(:group_membership, group: group, user: user)
       input = event_input.transform_keys { |key| key.to_s.camelize(:lower) }
-      submit(type: type, groupId: group.id, event: (input if type == "event"))
+      submit(type: type, groupId: group.id, **(type == "event" ? { event: input } : {}))
 
       expect(response).to have_http_status(:created)
       expect(response.parsed_body.fetch("group")).to eq(group_option(group))

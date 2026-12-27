@@ -24,7 +24,7 @@ RSpec.describe "グループの API：1件", type: :request do
     end
 
     { "member" => [], "pending" => [ :pending ] }.each do |status, traits|
-      it "myStatus は #{status}", openapi: false do
+      it "myStatus は #{status}" do
         create(:group_membership, *traits, group: group, user: user)
 
         get "/api/groups/#{group.id}"

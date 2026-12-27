@@ -36,7 +36,7 @@ RSpec.describe "投稿の API：グループの読み込み回数", type: :reque
       "my_events" => "自分が開いたグループのイベントを返す"
     }.fetch(place)
     # group の object / null の両方を仕様書に残す。SQL 本数の確認は、従来どおり同じ例で行う。
-    it description, openapi: true do
+    it description do
       Prosopite.pause do
         posts = 3.times.map do
           target = create(:post, group: group, user: viewer, book: book, post_type: "event", content: "#読書比較")
