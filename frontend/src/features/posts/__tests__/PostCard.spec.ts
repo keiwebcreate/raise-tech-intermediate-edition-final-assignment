@@ -13,6 +13,7 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
 import { post } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
+import { eventDetail, eventSummary } from '../../events/__tests__/fixtures'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -34,6 +35,70 @@ describe('PostCard（投稿1件）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('イベントのカード（#83）', () => {
+    it('本文と画像の下にイベントを出し、課題本のリンクはカードの中の1つだけ', async () => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({
+          type: 'event',
+          event: eventSummary(),
+          book,
+          media: [{ type: 'image', key: 'posts/1/a.webp', url: 'https://example.com/a.webp' }],
+        }),
+      })
+      const event = wrapper.get('[data-test="event-card"]')
+      expect(
+        wrapper.get('[data-test="content"]').element.compareDocumentPosition(event.element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        wrapper
+          .get('img[src="https://example.com/a.webp"]')
+          .element.compareDocumentPosition(event.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(wrapper.findAll(`a[href="/books/${book.id}"]`)).toHaveLength(1)
+      expect(event.find(`a[href="/books/${book.id}"]`).exists()).toBe(true)
+    })
+
+    it('自分のイベントでは編集を出さず、削除を出す', async () => {
+      await mountPart(PostCard, { post: post({ type: 'event', event: eventSummary() }) })
+      await click('[data-test="menu"]')
+      expect(body().find('[data-test="edit"]').exists()).toBe(false)
+      expect(body().get('[data-test="delete"]').text()).toBe('削除')
+    })
+
+    it('一覧のイベントの題名を押すと投稿の詳細へ移る', async () => {
+      const mounted = await mountPart(PostCard, {
+        post: post({ type: 'event', event: eventSummary() }),
+      })
+      await mounted.wrapper.get('[data-test="event-title"]').trigger('click')
+      await vi.waitFor(() => expect(path(mounted)).toBe('/posts/1'))
+    })
+
+    it('課題本を押すと本へ移り、投稿詳細へは移らない', async () => {
+      const mounted = await mountPart(PostCard, {
+        post: post({ type: 'event', event: eventSummary(), book }),
+      })
+      await mounted.wrapper
+        .get('[data-test="event-card"] a[href="/books/7"]')
+        .trigger('click', { button: 0 })
+      await vi.waitFor(() => expect(path(mounted)).toBe('/books/7'))
+    })
+
+    it('イベントの知らせを同じ名前で親へ渡す', async () => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ type: 'event', event: eventDetail() }),
+        detail: true,
+      })
+      const result = eventDetail({ myRole: 'participating' })
+      const card = wrapper.getComponent({ name: 'EventCard' })
+      card.vm.$emit('event-change', result)
+      card.vm.$emit('event-stale')
+      await flushPromises()
+      expect(wrapper.emitted('event-change')).toEqual([[result]])
+      expect(wrapper.emitted('event-stale')).toEqual([[]])
+    })
+  })
 
   const path = (mounted: Awaited<ReturnType<typeof mountPart>>) =>
     mounted.router.currentRoute.value.path

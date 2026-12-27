@@ -13,6 +13,8 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { book } from '../../books/__tests__/fixtures'
 import { post } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
+import { fillEvent } from '../../events/__tests__/fillEvent'
+import { eventInput } from '../../events/__tests__/fixtures'
 
 vi.mock('@/features/posts/postsApi')
 
@@ -31,6 +33,162 @@ describe('PostForm（投稿の入力欄）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('イベントの入力（#83）', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'))
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('説明の欄と本の下・ツールの上にイベント欄を出し、イベントを送る', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const { wrapper, textarea, submit } = await setup({ kind: 'event', initialBook: book })
+      expect(textarea.attributes('aria-label')).toBe('説明')
+      expect(textarea.attributes('placeholder')).toBe('説明')
+      const title = wrapper.get('input[name="event.title"]')
+      expect(
+        wrapper.get('[data-test="attached-book"]').element.compareDocumentPosition(title.element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        title.element.compareDocumentPosition(wrapper.get('[data-test="attach-book"]').element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      await textarea.setValue('説明')
+      await fillEvent(wrapper)
+      await submit()
+      expect(postsApi.createPost).toHaveBeenCalledWith({
+        content: '説明',
+        bookId: book.id,
+        event: eventInput(),
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
+    })
+
+    it('イベント欄が空でも本文があれば押せ、送ると欄の下に誤りを出してAPIを呼ばない', async () => {
+      const { wrapper, textarea, button, submit } = await setup({ kind: 'event' })
+      await textarea.setValue('説明')
+      expect(button.attributes('disabled')).toBeUndefined()
+      await submit()
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('題名を入力してください')
+      expect(document.activeElement).toBe(wrapper.get('input[name="event.title"]').element)
+    })
+
+    it('サーバーの event.capacity の誤りを欄の下に出して全入力を残す', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', '入力を確認してください', {
+          'event.capacity': '定員は2〜100人で入力してください',
+        }),
+      )
+      const { wrapper, textarea, submit } = await setup({ kind: 'event' })
+      await textarea.setValue('説明')
+      await fillEvent(wrapper)
+      await submit()
+      const capacity = wrapper.get<HTMLInputElement>('input[name="event.capacity"]')
+      const ids = capacity.attributes('aria-describedby')?.split(' ') ?? []
+      expect(ids.map((id) => document.getElementById(id)?.textContent).join(' ')).toContain(
+        '定員は2〜100人で入力してください',
+      )
+      expect(capacity.element.value).toBe('6')
+      expect(wrapper.get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '1月の読書会',
+      )
+      expect(wrapper.get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/reading',
+      )
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('説明')
+      for (const [name, value] of [
+        ['startsAt', '2027-01-10'],
+        ['endsAt', '2027-01-10'],
+        ['deadlineAt', '2027-01-09'],
+      ]) {
+        expect(wrapper.get<HTMLInputElement>(`input[name="event.${name}"]`).element.value).toBe(
+          value,
+        )
+      }
+      const selects = wrapper.findAllComponents({ name: 'VSelect' })
+      expect(selects).toHaveLength(6)
+      expect(selects.map((select) => select.props('modelValue'))).toEqual([
+        '14',
+        '00',
+        '16',
+        '00',
+        '23',
+        '55',
+      ])
+      expect(document.activeElement).toBe(capacity.element)
+    })
+
+    it('失敗後の同内容は同じ番号、定員だけ直すと別の番号、種類を変えても別の番号', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const { wrapper, textarea, submit } = await setup({ kind: 'event' })
+      await textarea.setValue('説明')
+      await fillEvent(wrapper)
+      await submit()
+      await submit()
+      await wrapper.get('input[name="event.capacity"]').setValue('7')
+      await submit()
+      await wrapper.setProps({ kind: 'normal' })
+      await submit()
+      const inputs = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+      const keys = inputs.map((input) => input.requestKey)
+      expect(keys).toHaveLength(4)
+      expect(keys[1]).toBe(keys[0])
+      expect(keys[2]).not.toBe(keys[1])
+      expect(keys[3]).not.toBe(keys[2])
+      expect(inputs[3]).not.toHaveProperty('event')
+      expect(inputs[2]).toHaveProperty('event.capacity', 7)
+    })
+
+    it('種類だけなら dirty は false、題名を入れて普通に戻しても true で、往復すると入力が残る', async () => {
+      const { wrapper, dirty } = await setup()
+      expect(dirty()).toBe(false)
+      await wrapper.setProps({ kind: 'event' })
+      expect(dirty()).toBe(false)
+      await wrapper.get('input[name="event.title"]').setValue('書きかけ')
+      expect(dirty()).toBe(true)
+      await wrapper.setProps({ kind: 'normal' })
+      expect(dirty()).toBe(true)
+      expect(wrapper.find('input[name="event.title"]').exists()).toBe(false)
+      await wrapper.setProps({ kind: 'event' })
+      expect(wrapper.get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '書きかけ',
+      )
+    })
+
+    it('ホームの上の欄は種類の切り替えもイベント欄も出さず、event を送らない', async () => {
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      const { wrapper, textarea, submit } = await setup()
+      expect(wrapper.find('[aria-label="投稿の種類"]').exists()).toBe(false)
+      expect(wrapper.find('input[name="event.title"]').exists()).toBe(false)
+      await textarea.setValue('本文')
+      await submit()
+      expect(vi.mocked(postsApi.createPost).mock.calls[0]?.[0]).not.toHaveProperty('event')
+    })
+
+    it('題名の日本語変換中の Enter は既定の送信を止め、APIを呼ばない', async () => {
+      const { wrapper, textarea } = await setup({ kind: 'event' })
+      await textarea.setValue('説明')
+      await fillEvent(wrapper)
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      wrapper.get('input[name="event.title"]').element.dispatchEvent(event)
+      await flushPromises()
+      // jsdom は Enter の既定動作で送信しないので、preventDefault も確かめる。
+      expect(event.defaultPrevented).toBe(true)
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+  })
 
   async function setup(props: Record<string, unknown> = {}) {
     const mounted = await mountPart(PostForm, props)

@@ -8,6 +8,7 @@ import {
   uploadImage,
 } from '@/features/posts/postsApi'
 import { api } from '@/shared/api/client'
+import { eventInput } from '../../events/__tests__/fixtures'
 
 vi.mock('@/shared/api/client', () => ({
   api: {
@@ -25,6 +26,25 @@ describe('投稿の API で送る項目', () => {
     vi.clearAllMocks()
     vi.mocked(api.post).mockResolvedValue({ data: {} })
     vi.mocked(api.patch).mockResolvedValue({ data: {} })
+  })
+
+  it('イベントがあれば種類を event にして、イベント・本・画像・番号をそのまま送る', async () => {
+    const input = {
+      content: '説明',
+      event: eventInput(),
+      bookId: 7,
+      media: ['tmp/1/a.webp'],
+      requestKey: 'a'.repeat(32),
+    }
+    await createPost(input)
+    expect(api.post).toHaveBeenCalledWith('/posts', { type: 'event', ...input })
+  })
+
+  it('イベントがなければ種類は normal、event のキーは送らない', async () => {
+    await createPost({ content: '本文' })
+    const payload = JSON.parse(sent(api.post)!)
+    expect(payload).toEqual({ type: 'normal', content: '本文' })
+    expect(payload).not.toHaveProperty('event')
   })
 
   it('作る：本がなければ bookId を送らず、あれば送る', async () => {
