@@ -34,6 +34,12 @@ Rails.application.routes.draw do
         patch ":id", action: :update, constraints: { id: /\d+/ }
         delete ":id", action: :destroy, constraints: { id: /\d+/ }
       end
+      # いいね（like.md 7章）
+      scope :posts, controller: :post_likes, constraints: { id: /\d+/ } do
+        put ":id/like", action: :update
+        delete ":id/like", action: :destroy
+        get ":id/likes", action: :index
+      end
       # タイムライン（timeline.md 7章）
       scope :timeline, controller: :timeline do
         get "/", action: :index
@@ -50,6 +56,13 @@ Rails.application.routes.draw do
       scope :users, controller: :users do
         get ":username", action: :show
         get ":username/bookshelf", action: :bookshelf
+        get ":username/following", action: :following
+        get ":username/followers", action: :followers
+      end
+      # フォローする・やめる（profile.md 7.2）
+      scope :users, controller: :follows do
+        put ":username/follow", action: :update
+        delete ":username/follow", action: :destroy
       end
     end
 

@@ -41,6 +41,24 @@ RSpec.describe "投稿の API：詳細", type: :request do
       expect(response.body).not_to include(other.user.email)
     end
 
+    it "author には、見ている自分から見たフォローの状態が入る" do
+      author = create(:user, bio: "本が好き")
+      create(:follow, follower: user, following: author)
+
+      get "/api/posts/#{create(:post, user: author).id}"
+
+      expect(response.parsed_body["author"]).to eq(
+        "id" => author.id, "username" => author.username, "displayName" => author.display_name, "iconUrl" => nil,
+        "isMe" => false, "following" => true, "followedBy" => false, "bio" => "本が好き"
+      )
+    end
+
+    it "自分の投稿の author は isMe が true", openapi: false do
+      get "/api/posts/#{create(:post, user: user).id}"
+
+      expect(response.parsed_body["author"]).to include("isMe" => true, "following" => false, "followedBy" => false)
+    end
+
     it "ない投稿は 404" do
       get "/api/posts/0"
 

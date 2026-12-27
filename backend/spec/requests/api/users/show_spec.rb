@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# プロフィールの基本（detailed-design.md 3.1。フォローの項目は作る順4で足す）
+# プロフィールの基本（detailed-design.md 3.1）
 RSpec.describe "ユーザーの API：プロフィール", type: :request do
   let(:user) { create(:user, username: "myself") }
   let(:taro) { create(:user, username: "taro", display_name: "山田太郎") }
@@ -8,7 +8,12 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
   before { sign_in(user) }
 
   describe "GET /api/users/{username}" do
-    it "名前・登録した日・読了した冊数（公開の記録だけ）を返す" do
+    it "名前・自己紹介・登録した日・フォローの数と状態・読了した冊数（公開の記録だけ）を返す" do
+      taro.update!(bio: "本が好き")
+      create(:follow, follower: user, following: taro)
+      create(:follow, follower: taro, following: user)
+      create(:follow, follower: taro)
+
       create(:bookshelf_entry, user: taro, status: "read")
       create(:bookshelf_entry, user: taro, status: "read")
       create(:bookshelf_entry, user: taro, status: "reading")
@@ -19,7 +24,8 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body).to eq(
         "id" => taro.id, "username" => "taro", "displayName" => "山田太郎", "iconUrl" => nil, "isMe" => false,
-        "bio" => nil, "joinedAt" => taro.created_at.iso8601(3), "readCount" => 2
+        "following" => true, "followedBy" => true, "bio" => "本が好き", "joinedAt" => taro.created_at.iso8601(3),
+        "followingCount" => 2, "followerCount" => 1, "readCount" => 2
       )
     end
 
@@ -37,6 +43,15 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
       get "/api/users/TARO"
 
       expect(response.parsed_body["id"]).to eq(taro.id)
+    end
+
+    it "me は自分のプロフィール" do
+      create(:follow, follower: user, following: taro)
+
+      get "/api/users/me"
+
+      expect(response.parsed_body).to include("username" => "myself", "isMe" => true, "following" => false,
+                                              "followedBy" => false, "followingCount" => 1, "followerCount" => 0)
     end
 
     it "いない人は 404" do

@@ -1,6 +1,8 @@
 module Api
   # 投稿の API（post.md 7.2）。判断はモデルとサービスに書き、ここは受け渡しだけにする
   class PostsController < ApplicationController
+    include PostRendering
+
     wrap_parameters false
 
     def create
@@ -11,7 +13,11 @@ module Api
 
     def show
       post = Post.visible_to(current_user).includes(:user, :book, :media).find_by(id: params[:id])
-      render_post(post || raise(ApiError.post_not_found))
+      raise ApiError.post_not_found unless post
+
+      status = FollowStatus.for(viewer: current_user, user_ids: [ post.user_id ])
+      resource_params = post_resource_params([ post ]).merge(viewer: current_user, follow_status: status)
+      render json: PostDetailResource.new(post, params: resource_params).serialize
     end
 
     def update
@@ -34,7 +40,7 @@ module Api
     end
 
     def render_post(post, status: :ok)
-      render json: PostResource.new(post, params: { current_user: current_user }).serialize, status: status
+      render json: PostResource.new(post, params: post_resource_params([ post ])).serialize, status: status
     end
   end
 end

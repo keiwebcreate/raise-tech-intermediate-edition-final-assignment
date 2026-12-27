@@ -30,8 +30,20 @@ RSpec.describe "タイムラインの API：新しい投稿の数", type: :reque
       expect(response.parsed_body).to eq("count" => 1)
     end
 
-    it "知らない tab は 400" do
+    it "tab=following は、フォローしている人の新しい投稿だけを数える", openapi: false do
+      followed = create(:user)
+      create(:follow, follower: user, following: followed)
+      create(:post, user: followed)
+      create(:post, user: user)
+      create(:post)
+
       new_count(tab: "following")
+
+      expect(response.parsed_body).to eq("count" => 1)
+    end
+
+    it "知らない tab は 400" do
+      new_count(tab: "groups")
 
       expect(response).to have_http_status(:bad_request)
     end

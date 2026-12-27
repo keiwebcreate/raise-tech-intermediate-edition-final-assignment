@@ -16,6 +16,13 @@ RSpec.describe PostDeletionService do
     expect(Book.exists?(book.id)).to be(true)
   end
 
+  it "いいねの付いた投稿を消すと、いいねも消える" do
+    post = create(:post, user: user)
+    create(:post_like, post: post)
+
+    expect { delete_post(post.id) }.to change(PostLike, :count).by(-1)
+  end
+
   it "画像は、行を消して、S3 のファイルを消す仕事を予約する" do
     post = create(:post, user: user)
     keys = [ 1, 2 ].map { |position| create(:post_medium, post: post, position: position).s3_key }

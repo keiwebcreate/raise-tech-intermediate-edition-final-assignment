@@ -1,5 +1,6 @@
 # 投稿を消す（post.md 4.5・7.2、database-design.md 7.2）。本人だけ。
-# コメント・いいね・通知・グループの管理者の削除は、それぞれの機能を作るときに足す
+# いいねは DB の連鎖削除で消える。
+# コメント・通知・グループの管理者の削除は、それぞれの機能を作るときに足す
 class PostDeletionService
   def self.call(user:, post_id:)
     Post.transaction do
