@@ -185,6 +185,15 @@ describe('本棚の記録のモーダル（M-04）', () => {
     expect(snackbar.message).toBe('本棚から外しました')
   })
 
+  it('保存しているあいだは、「本棚から外す」を押せない', async () => {
+    vi.mocked(bookshelfApi.saveEntry).mockReturnValue(new Promise(() => {}))
+    await open(entry())
+
+    await submit()
+
+    expect(body().get('[data-test="remove"]').attributes('disabled')).toBeDefined()
+  })
+
   it('何も変えていなければ、すぐ閉じる', async () => {
     const { wrapper } = await open(entry())
 

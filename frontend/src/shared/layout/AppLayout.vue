@@ -36,6 +36,12 @@ const { width } = useDisplay()
 const isMobile = computed(() => width.value < 768)
 const isDesktop = computed(() => width.value >= 1024)
 
+// 自分のプロフィールはメニューから開く画面なので、スマホでは「←」でなく自分のアイコンを出す
+// （引き出しが開けないと、このページからログアウトできない）
+const showBack = computed(
+  () => route.meta.back && !(isMobile.value && route.path === `/users/${auth.user?.username}`),
+)
+
 const drawer = ref(false) // M-08（スマホの引き出し）
 const loggingOut = ref(false)
 
@@ -107,8 +113,8 @@ async function logout() {
     </div>
 
     <div class="column">
-      <header v-if="isMobile || title || route.meta.back" class="top">
-        <button v-if="route.meta.back" type="button" class="back" aria-label="戻る" @click="goBack">
+      <header v-if="isMobile || title || showBack" class="top">
+        <button v-if="showBack" type="button" class="back" aria-label="戻る" @click="goBack">
           <v-icon :icon="mdiArrowLeft" />
         </button>
         <button

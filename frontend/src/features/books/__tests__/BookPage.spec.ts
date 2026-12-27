@@ -97,6 +97,37 @@ describe('本のページ（S-09）', () => {
     expect(body().get<HTMLTextAreaElement>('textarea[name="review"]').element.value).toBe('途中')
   })
 
+  const offline = new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+
+  it('保存できたあとの読み直しに失敗しても、画面は残し、保存した状態を出す', async () => {
+    vi.mocked(booksApi.fetchBook).mockResolvedValueOnce(bookDetail()).mockRejectedValue(offline)
+    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue(entry({ status: 'reading' }))
+    const { wrapper } = await mountScreen('/books/7')
+
+    await click('[data-test="shelf"]')
+    await body().get('input[name="status"][value="reading"]').setValue()
+    await body().get('[role="dialog"] form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('星を継ぐもの')
+    // 古い「本棚に入れる」のままだと、空のモーダルで開き直して、記録を上書きしてしまう
+    expect(body().get('[data-test="shelf"]').text()).toBe('読書中')
+  })
+
+  it('外せたあとの読み直しに失敗しても、「本棚に入れる」に戻す', async () => {
+    vi.mocked(booksApi.fetchBook)
+      .mockResolvedValueOnce(bookDetail({ myEntry: entry() }))
+      .mockRejectedValue(offline)
+    vi.mocked(bookshelfApi.removeEntry).mockResolvedValue()
+    await mountScreen('/books/7')
+
+    await click('[data-test="shelf"]')
+    await click('[data-test="remove"]')
+    await click('[data-test="confirm"]')
+
+    expect(body().get('[data-test="shelf"]').text()).toBe('本棚に入れる')
+  })
+
   it('ない本は「この本は見つかりません」', async () => {
     const notFound = new ApiError(404, 'BOOK_NOT_FOUND', 'この本は見つかりません')
     vi.mocked(booksApi.fetchBook).mockRejectedValue(notFound)

@@ -46,6 +46,7 @@ async function loadBook() {
     state.value = 'ready'
   } catch (failure) {
     if (current !== generation) return
+    if (book.value) return // 保存後の読み直しの失敗では、画面を残す
     state.value = toApiError(failure).code === 'BOOK_NOT_FOUND' ? 'notFound' : 'failed'
   }
 }
@@ -72,8 +73,10 @@ function openShelf() {
   if (book.value) shelfTarget.value = { book: book.value, entry: book.value.myEntry }
 }
 
-// 保存・外したあとは、平均・人数・感想も変わるので読み直す（画面は消さない）
-function refresh() {
+// 保存・外したあとは、平均・人数・感想も変わるので読み直す（画面は消さない）。
+// 先に自分の記録を書き換える。読み直しに失敗して古いままだと、空のモーダルで開き直して上書きしてしまう
+function refresh(myEntry: BookshelfEntry | null) {
+  if (book.value) book.value = { ...book.value, myEntry }
   void loadBook()
   void loadReviews()
 }
@@ -167,7 +170,7 @@ const publication = computed(() =>
         :target="shelfTarget"
         @close="shelfTarget = null"
         @saved="refresh"
-        @removed="refresh"
+        @removed="refresh(null)"
       />
     </template>
   </div>

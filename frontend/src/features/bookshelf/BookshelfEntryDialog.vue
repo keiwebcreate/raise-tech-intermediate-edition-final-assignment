@@ -183,7 +183,13 @@ async function remove() {
           </v-btn>
         </form>
         <div v-if="target.entry" class="text-center mt-3">
-          <v-btn variant="text" color="error" data-test="remove" @click="confirmingRemove = true">
+          <v-btn
+            variant="text"
+            color="error"
+            data-test="remove"
+            :disabled="submitting"
+            @click="confirmingRemove = true"
+          >
             本棚から外す
           </v-btn>
         </div>

@@ -40,9 +40,21 @@ describe('プロフィール（S-05 の「本棚」）', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight')
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight')
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  // jsdom は高さを測らないので、「全部の高さ」と「見えている高さ」を決めて渡す
+  function stubTextHeight(full: number, shown: number) {
+    for (const [name, value] of [
+      ['scrollHeight', full],
+      ['clientHeight', shown],
+    ] as const) {
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => value })
+    }
+  }
 
   it('名前・登録した月・読了の冊数と、本棚の一覧を出し、見出しに名前を入れる', async () => {
     const { wrapper, pinia } = await mountScreen('/users/taro')
@@ -97,10 +109,12 @@ describe('プロフィール（S-05 の「本棚」）', () => {
     expect(router.currentRoute.value.query.status).toBe('read')
   })
 
-  it('感想は押すと全部出る', async () => {
+  it('3行に収まらない感想は、押すと全部出る', async () => {
+    stubTextHeight(120, 60)
     await mountScreen('/users/taro')
     const review = () => body().get('[data-test="review"]')
     expect(review().classes()).toContain('clamped')
+    expect(review().attributes()).toMatchObject({ role: 'button', 'aria-expanded': 'false' })
 
     await click('[data-test="review"]')
 
@@ -108,20 +122,89 @@ describe('プロフィール（S-05 の「本棚」）', () => {
     expect(review().attributes('aria-expanded')).toBe('true')
   })
 
-  it('自分の本を押すと、その記録でモーダルを開く。保存すると、冊数と一覧を読み直す', async () => {
-    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue(mine)
+  it('3行に収まる短い感想は、押せる形にしない', async () => {
+    stubTextHeight(40, 40)
+
     await mountScreen('/users/taro')
 
+    const review = body().get('[data-test="review"]')
+    expect(review.element.tagName).toBe('P')
+    const attributes = review.attributes()
+    expect(attributes.role).toBeUndefined()
+    expect(attributes.tabindex).toBeUndefined()
+  })
+
+  async function saveFirstEntry(path: string) {
+    const mounted = await mountScreen(path)
     await click('[data-test="open-entry"]')
-    expect(body().get<HTMLTextAreaElement>('textarea[name="review"]').element.value).toBe(
-      '後半の展開に驚いた。',
-    )
     await body().get('[role="dialog"] form').trigger('submit')
     await flushPromises()
+    return mounted
+  }
 
+  it('自分の本を押すと、その記録でモーダルを開く。保存すると、その本だけ書き換えて、冊数を読み直す', async () => {
+    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue({ ...mine, review: '書き直した感想' })
+
+    const { wrapper } = await saveFirstEntry('/users/taro')
+
+    expect(bookshelfApi.saveEntry).toHaveBeenCalledWith(
+      book.id,
+      expect.objectContaining({ review: '後半の展開に驚いた。' }),
+    )
     expect(booksApi.fetchBook).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="entry"]').text()).toContain('書き直した感想')
     expect(usersApi.fetchProfile).toHaveBeenCalledTimes(2)
-    expect(bookshelfApi.fetchShelf).toHaveBeenCalledTimes(2)
+    // 一覧は読み直さない（下まで見ていた位置が、先頭の20件に戻らないように）
+    expect(bookshelfApi.fetchShelf).toHaveBeenCalledTimes(1)
+  })
+
+  it('絞り込み中に状態を変えた本は、一覧から抜く', async () => {
+    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue({ ...mine, status: 'reading' })
+
+    const { wrapper } = await saveFirstEntry('/users/taro?status=read')
+
+    expect(wrapper.find('[data-test="entry"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('読了の本はまだありません')
+  })
+
+  it('本棚から外した本は、一覧から抜く。続きがある間は、空の文言を出さない', async () => {
+    vi.mocked(bookshelfApi.fetchShelf).mockResolvedValue(shelf([mine], 'next'))
+    vi.mocked(bookshelfApi.removeEntry).mockResolvedValue()
+    const { wrapper } = await mountScreen('/users/taro')
+
+    await click('[data-test="open-entry"]')
+    await click('[data-test="remove"]')
+    await click('[data-test="confirm"]')
+
+    expect(wrapper.find('[data-test="entry"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('まだ')
+    expect(usersApi.fetchProfile).toHaveBeenCalledTimes(2)
+  })
+
+  it('保存できたあとの読み直しに失敗しても、画面は残す', async () => {
+    vi.mocked(bookshelfApi.saveEntry).mockResolvedValue(mine)
+    vi.mocked(usersApi.fetchProfile)
+      .mockResolvedValueOnce(profile())
+      .mockRejectedValue(new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE))
+
+    const { wrapper } = await saveFirstEntry('/users/taro')
+
+    expect(wrapper.text()).toContain('2026年12月から利用しています')
+    expect(wrapper.text()).not.toContain('読み込みに失敗しました')
+  })
+
+  it.each([
+    ['want_to_read', '読みたい本はまだありません'],
+    ['reading', '読書中の本はまだありません'],
+    ['read', '読了の本はまだありません'],
+  ])('絞り込み（%s）で0件なら「%s」', async (status, message) => {
+    vi.mocked(bookshelfApi.fetchShelf).mockResolvedValue(shelf([]))
+
+    const { wrapper } = await mountScreen(`/users/taro?status=${status}`)
+
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.text()).not.toContain('まだ本棚に本がありません')
+    expect(wrapper.text()).not.toContain('本を探す')
   })
 
   it('他の人の本を押すと、本のページへ', async () => {

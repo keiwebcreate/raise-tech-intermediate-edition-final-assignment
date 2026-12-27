@@ -10,6 +10,7 @@ import {
   fetchShelf,
   type BookshelfEntry,
   type ShelfFilter,
+  type ShelfStatus,
 } from '@/features/bookshelf/bookshelfApi'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
 import { toApiError } from '@/shared/api/errors'
@@ -17,6 +18,7 @@ import { formatMonth } from '@/shared/date'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useCursorList } from '@/shared/useCursorList'
+import ReviewText from './ReviewText.vue'
 import { fetchProfile, type UserProfile } from './usersApi'
 
 // プロフィール（S-05）。今は「本棚」だけ。「投稿」「記事」のタブは、その機能ができたら足す
@@ -28,6 +30,12 @@ const FILTERS: { value: ShelfFilter; label: string }[] = [
   { value: 'all', label: 'すべて' },
   ...SHELF_STATUSES,
 ]
+// 絞り込んで0件のときの文言（本棚が空とは限らない）
+const EMPTY_FILTERED: Record<ShelfStatus, string> = {
+  want_to_read: '読みたい本はまだありません',
+  reading: '読書中の本はまだありません',
+  read: '読了の本はまだありません',
+}
 
 // ほかの画面へ移る途中は null
 const username = computed(() => (route.name === 'profile' ? String(route.params.username) : null))
@@ -51,13 +59,6 @@ const {
   loadMore,
 } = useCursorList<BookshelfEntry>((cursor) => fetchShelf(shownName, shownFilter, cursor))
 
-const expanded = ref(new Set<number>()) // 感想を全部出している記録の id
-
-function loadShelf() {
-  expanded.value = new Set()
-  void load()
-}
-
 let generation = 0
 
 async function loadProfile() {
@@ -72,6 +73,7 @@ async function loadProfile() {
     pageTitle.set(path, loaded.displayName)
   } catch (failure) {
     if (current !== generation) return
+    if (profile.value) return // 保存後の読み直しの失敗では、前の表示を残す
     state.value = toApiError(failure).code === 'USER_NOT_FOUND' ? 'notFound' : 'failed'
   }
 }
@@ -80,7 +82,7 @@ function open() {
   profile.value = null
   state.value = 'loading'
   void loadProfile()
-  loadShelf()
+  void load()
 }
 
 watch(
@@ -90,19 +92,13 @@ watch(
     shownName = name
     shownFilter = nextFilter
     if (name !== previousName) open()
-    else loadShelf()
+    else void load()
   },
   { immediate: true },
 )
 
 function setFilter(value: ShelfFilter) {
   void router.replace({ path: route.path, query: { tab: 'bookshelf', status: value } })
-}
-
-function toggleReview(id: number) {
-  const next = new Set(expanded.value)
-  if (!next.delete(id)) next.add(id)
-  expanded.value = next
 }
 
 const shelfTarget = ref<{ book: BookshelfEntry['book']; entry: BookshelfEntry } | null>(null)
@@ -113,10 +109,18 @@ function openEntry(entry: BookshelfEntry) {
   else void router.push(`/books/${entry.book.id}`)
 }
 
-// 保存・外したあとは、冊数と一覧を読み直す
-function refresh() {
+// 保存・外したあとは、一覧はその1件だけ書き換え（下まで見ていた位置を保つ）、冊数は読み直す
+function onSaved(saved: BookshelfEntry) {
+  const stays = shownFilter === 'all' || saved.status === shownFilter
+  items.value = items.value.flatMap((item) => {
+    if (item.id !== saved.id) return [item]
+    return stays ? [saved] : []
+  })
   void loadProfile()
-  loadShelf()
+}
+function onRemoved(bookId: number) {
+  items.value = items.value.filter((item) => item.book.id !== bookId)
+  void loadProfile()
 }
 </script>
 
@@ -166,10 +170,14 @@ function refresh() {
         <v-skeleton-loader v-if="listStatus === 'loading'" type="list-item-avatar-three-line" />
         <div v-else-if="listStatus === 'failed'" class="text-center pa-4">
           <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn variant="outlined" color="primary" @click="loadShelf">もう一度読み込む</v-btn>
+          <v-btn variant="outlined" color="primary" @click="load">もう一度読み込む</v-btn>
         </div>
-        <div v-else-if="items.length === 0" class="text-center text-medium-emphasis pa-6">
-          <template v-if="profile.isMe">
+        <div
+          v-else-if="items.length === 0 && !hasMore"
+          class="text-center text-medium-emphasis pa-6"
+        >
+          <p v-if="filter !== 'all'">{{ EMPTY_FILTERED[filter] }}</p>
+          <template v-else-if="profile.isMe">
             <p class="mb-4">まだ本棚に本がありません。検索から本を探してみましょう</p>
             <v-btn color="primary" :to="{ path: '/search', query: { tab: 'books' } }">
               本を探す
@@ -199,17 +207,7 @@ function refresh() {
               </div>
               <p v-if="entry.book.authors" class="text-medium-emphasis">{{ entry.book.authors }}</p>
               <StarRating v-if="entry.rating" :rating="entry.rating" />
-              <button
-                v-if="entry.review"
-                type="button"
-                class="review"
-                data-test="review"
-                :class="{ clamped: !expanded.has(entry.id) }"
-                :aria-expanded="expanded.has(entry.id)"
-                @click="toggleReview(entry.id)"
-              >
-                {{ entry.review }}
-              </button>
+              <ReviewText v-if="entry.review" :text="entry.review" />
             </div>
           </li>
         </ul>
@@ -225,8 +223,8 @@ function refresh() {
     <BookshelfEntryDialog
       :target="shelfTarget"
       @close="shelfTarget = null"
-      @saved="refresh"
-      @removed="refresh"
+      @saved="onSaved"
+      @removed="onRemoved"
     />
   </div>
 </template>
@@ -329,25 +327,5 @@ function refresh() {
   text-align: left;
   text-decoration: underline;
   cursor: pointer;
-}
-.review {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  text-align: left;
-  white-space: pre-wrap;
-  cursor: pointer;
-}
-.review.clamped {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 </style>

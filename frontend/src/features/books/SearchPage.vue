@@ -101,11 +101,15 @@ const openBook = (item: BookCandidate) =>
 const addToShelf = (item: BookCandidate) => act(async () => openShelf(await ensureBookId(item)))
 
 const manualOpen = ref(false)
-const onCreated = (book: Book) =>
-  act(async () => {
-    manualOpen.value = false
+// 本はもうできている。このあと失敗したら本のページへ移る（入れ直して2冊にしないように）
+async function onCreated(book: Book) {
+  manualOpen.value = false
+  try {
     await openShelf(book.id)
-  })
+  } catch {
+    await router.push(`/books/${book.id}`)
+  }
+}
 
 function onSaved(entry: BookshelfEntry) {
   patch((item) => item.bookId === entry.book.id, { myStatus: entry.status })

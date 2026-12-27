@@ -251,6 +251,19 @@ describe('検索の画面（S-08 の「本」）', () => {
       expect(body().get('[role="dialog"]').text()).toContain(book.title)
     })
 
+    it('入れたあとの読み込みに失敗したら、できた本のページへ（入れ直して2冊にしない）', async () => {
+      vi.mocked(booksApi.createBook).mockResolvedValue(book)
+      vi.mocked(booksApi.fetchBook).mockRejectedValue(
+        new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const { router } = await mountScreen('/search')
+      await click('[data-test="open-manual"]')
+
+      await fillManual({ title: '本' })
+
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/books/7'))
+    })
+
     it('項目の誤りは欄の下に出す', async () => {
       vi.mocked(booksApi.createBook).mockRejectedValue(
         new ApiError(422, 'VALIDATION_ERROR', '確認してください', {

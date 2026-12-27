@@ -55,9 +55,7 @@ test('「自分だけ」の記録は、ほかの人のプロフィールと本�
   await page.goto(`/users/${owner.username}`)
   await expect(page.getByText('ないしょの感想')).toBeVisible()
   await expect(page.getByRole('img', { name: '自分だけ' })).toBeVisible()
-  // プロフィールは左上が「←」で、スマホではメニューを開けない。ホームへ移ってからログアウトする
-  await page.goto('/')
-  await logout(page)
+  await logout(page) // 自分のプロフィールからは、スマホでもメニューを開ける
   await signUp(page)
 
   await page.goto(`/users/${owner.username}`)

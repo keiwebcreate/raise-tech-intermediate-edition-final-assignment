@@ -156,6 +156,23 @@ describe('AppLayout', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 
+  it('スマホの幅：自分のプロフィールは「←」でなく自分のアイコン（ここからログアウトできる）', async () => {
+    const { wrapper } = await mountAt(375, '/users/taro')
+
+    expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(true)
+  })
+
+  it.each([
+    [375, '/users/hanako'],
+    [1280, '/users/taro'],
+  ])('幅 %i の %s は「←」', async (width, path) => {
+    const { wrapper } = await mountAt(width, path)
+
+    expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(true)
+    expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(false)
+  })
+
   it('画面が決めた見出しは、その URL でだけ出す', async () => {
     const { wrapper, router, pinia } = await mountAt(1280)
 
