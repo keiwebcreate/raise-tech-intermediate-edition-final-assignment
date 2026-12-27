@@ -2,7 +2,6 @@
 import { useFollowStore } from '@/features/follows/followStore'
 import UserListItem from '@/features/follows/UserListItem.vue'
 import { useAutoSearch } from '@/features/search/useAutoSearch'
-import { ignoreComposingEnter } from '@/shared/form/useForm'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { trimContent } from '@/shared/text'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
@@ -31,7 +30,7 @@ const { items, status, error, loadingMore, moreError, hasMore, load, loadMore, r
 // サーバーと同じ順で、前後の空白と先頭の @ を1つ取る
 const normalize = (text: string) => trimContent(trimContent(text).replace(/^[@＠]/, ''))
 
-const { words, tooLong, onInput, onSubmit } = useAutoSearch({
+const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
   query: () => props.query,
   normalize,
   maxLength: 50,
@@ -49,7 +48,7 @@ const { words, tooLong, onInput, onSubmit } = useAutoSearch({
       @input="onInput"
       @compositionend="onInput"
       @submit.prevent="onSubmit"
-      @keydown.enter="ignoreComposingEnter"
+      @keydown.enter="onKeydown"
     >
       <v-text-field
         v-model="words"

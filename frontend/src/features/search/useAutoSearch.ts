@@ -1,6 +1,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 
+import { ignoreComposingEnter } from '@/shared/form/useForm'
 import { countCharacters } from '@/shared/text'
 
 const DELAY = 300 // 入力が止まってから探すまで（ミリ秒）
@@ -14,7 +15,8 @@ type Options = {
   reset: () => void // 結果を片づける
 }
 
-// 打つたびに探す（user-search.md 4.1）。form の input・compositionend に onInput、submit に onSubmit を付ける。
+// 打つたびに探す（user-search.md 4.1）。form の input・compositionend に onInput、submit に onSubmit、
+// keydown.enter に onKeydown を付ける。
 // words を watch しない（Vuetify の欄は、日本語の変換の途中でも v-model を変える）
 export function useAutoSearch(options: Options) {
   const words = ref('')
@@ -42,6 +44,12 @@ export function useAutoSearch(options: Options) {
     else if (text) options.load()
   }
 
+  // 変換を決める Enter と、押しっぱなしの2回目からの Enter では送らない（1秒に何十回も読み直さないように）
+  function onKeydown(event: KeyboardEvent) {
+    ignoreComposingEnter(event)
+    if (event.repeat) event.preventDefault()
+  }
+
   watch(
     options.query,
     (query) => {
@@ -59,5 +67,5 @@ export function useAutoSearch(options: Options) {
   onBeforeRouteLeave(cancel)
   onUnmounted(cancel)
 
-  return { words, tooLong, onInput, onSubmit }
+  return { words, tooLong, onInput, onSubmit, onKeydown }
 }
