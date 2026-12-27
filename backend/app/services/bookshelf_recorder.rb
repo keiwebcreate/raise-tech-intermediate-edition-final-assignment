@@ -32,15 +32,14 @@ class BookshelfRecorder
     key = @attributes[:cover_key]
     return nil if key.nil?
     return :keep if key == entry.cover_image_key
-    # ★全体が「自分の一時置き場のキー」の形のときだけ受ける（他人の画像や、ほかの場所を指させない）
-    return key if key.is_a?(String) && key.match?(%r{\Atmp/#{@user.id}/[0-9a-f]{32}\.webp\z})
+    return key if TemporaryImage.own_key?(key, user: @user)
 
     reject_cover
   end
 
   # 一時置き場から正式な場所へ写して、新しいキーを返す
   def copy(tmp_key)
-    "covers/#{SecureRandom.hex(16)}.webp".tap { |key| MediaStorage.copy(from: tmp_key, to: key) }
+    TemporaryImage.copy(tmp_key, directory: "covers")
   rescue MediaStorage::NotFound
     reject_cover # 一時置き場のファイルは1日で消える
   end

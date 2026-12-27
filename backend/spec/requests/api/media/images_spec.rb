@@ -139,6 +139,12 @@ RSpec.describe "画像の API：投稿の画像を送る", type: :request, opena
       expect_file_error("画像の縦横が大きすぎます")
     end
 
+    it "1辺が 65,535 を超える画像は 422", openapi: false do
+      send_file(upload(Vips::Image.black(65_536, 3).write_to_buffer(".png"), "long.png", "image/png"))
+
+      expect_file_error("画像の縦横が大きすぎます")
+    end
+
     it "ファイルがない・文字が送られたら 422", openapi: false do
       post "/api/media/images"
       expect_file_error("JPEG・PNG・WebP・GIF の画像を選んでください")

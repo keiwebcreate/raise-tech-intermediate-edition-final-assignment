@@ -212,4 +212,50 @@ RSpec.describe TimelineQuery do
       new_count(nil)
     end
   end
+
+  describe ".by_author（プロフィールの「投稿」タブ）" do
+    let(:author) { create(:user) }
+
+    def by_author(cursor = nil, viewer: user)
+      TimelineQuery.by_author(viewer: viewer, author: author, position: PageCursor.decode(cursor, t: :time, i: :id))
+    end
+
+    it "その人の投稿だけ。見る人やほかの人の投稿は混ざらない" do
+      create(:follow, follower: user, following: other)
+      create_post("古い", at: base, user: author)
+      create_post("新しい", at: base + 1, user: author)
+      create_post("見る人", at: base + 2, user: user)
+      create_post("フォローしている人", at: base + 3)
+
+      posts, next_cursor = by_author
+
+      expect(posts.map(&:content)).to eq([ "新しい", "古い" ])
+      expect(next_cursor).to be_nil
+    end
+
+    it "20件ちょうどなら nextCursor はない" do
+      20.times { |i| create_post("投稿#{i}", at: base + i, user: author) }
+
+      posts, next_cursor = by_author
+
+      expect(posts.size).to eq(20)
+      expect(next_cursor).to be_nil
+    end
+
+    it "マイクロ秒だけ違う投稿がページの境目をまたいでも、抜けや重なりがない" do
+      45.times { |i| create_post("投稿#{i}", at: base + Rational(i, 1_000_000), user: author) }
+
+      pages = [ by_author ]
+      pages << by_author(pages.last.last) while pages.last.last
+
+      expect(pages.map { |posts, _| posts.size }).to eq([ 20, 20, 5 ])
+      expect(pages.flat_map(&:first).map(&:content)).to eq(44.downto(0).map { |i| "投稿#{i}" })
+    end
+
+    it "見せる相手（Post.visible_to）を、見る人で通す" do
+      expect(Post).to receive(:visible_to).with(user).and_call_original
+
+      by_author
+    end
+  end
 end

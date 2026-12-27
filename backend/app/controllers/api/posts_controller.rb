@@ -2,6 +2,7 @@ module Api
   # 投稿の API（post.md 7.2）。判断はモデルとサービスに書き、ここは受け渡しだけにする
   class PostsController < ApplicationController
     include PostRendering
+    include SentAttributes
 
     wrap_parameters false
 
@@ -32,12 +33,6 @@ module Api
     end
 
     private
-
-    # 送られた項目だけを、型を変えずに取り出す。params.permit は違う型（配列など）を黙って落とし、
-    # 「送られていない」と区別できなくなるので使わない。型の確かめはサービスで行う（決めた項目しか渡さない）
-    def sent_attributes(*names)
-      params.to_unsafe_h.symbolize_keys.slice(*names)
-    end
 
     def render_post(post, status: :ok)
       render json: PostResource.new(post, params: post_resource_params([ post ])).serialize, status: status
