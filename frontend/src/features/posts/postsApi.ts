@@ -1,4 +1,5 @@
 import type { Book } from '@/features/books/booksApi'
+import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
 
@@ -16,14 +17,17 @@ export type Post = {
   canDelete: boolean
 }
 
+// 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い
+export type PostDetail = Omit<Post, 'author'> & { author: UserListItem }
+
 // 値が undefined の項目は送られない
 export async function createPost(input: { content: string; bookId?: number }): Promise<Post> {
   const { data } = await api.post<Post>('/posts', { type: 'normal', ...input })
   return data
 }
 
-export async function fetchPost(id: number): Promise<Post> {
-  const { data } = await api.get<Post>(`/posts/${id}`)
+export async function fetchPost(id: number): Promise<PostDetail> {
+  const { data } = await api.get<PostDetail>(`/posts/${id}`)
   return data
 }
 

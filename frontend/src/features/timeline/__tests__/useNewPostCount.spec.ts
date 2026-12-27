@@ -30,14 +30,16 @@ describe('useNewPostCount（新しい投稿の数）', () => {
   function setup(initiallyReady = true, head: string | null = 'head') {
     const ready = ref(initiallyReady)
     const since = ref<string | null>(head)
+    const tab = ref<timelineApi.TimelineTab>('all')
     scope = effectScope()
     const state = scope.run(() =>
       useNewPostCount(
+        () => tab.value,
         () => ready.value,
         () => since.value,
       ),
     )!
-    return { ...state, ready, since }
+    return { ...state, tab, ready, since }
   }
 
   const minute = () => vi.advanceTimersByTimeAsync(60_000)
@@ -48,6 +50,15 @@ describe('useNewPostCount（新しい投稿の数）', () => {
     await flushPromises()
   }
 
+  it('今のタブで聞く', async () => {
+    const { tab } = setup()
+    tab.value = 'following'
+
+    await minute()
+
+    expect(fetchCount).toHaveBeenCalledWith('following', 'head')
+  })
+
   it('60秒ごとに、一番上より新しい数を聞く', async () => {
     const { count } = setup()
     await vi.advanceTimersByTimeAsync(59_999)
@@ -55,7 +66,7 @@ describe('useNewPostCount（新しい投稿の数）', () => {
 
     await vi.advanceTimersByTimeAsync(1)
 
-    expect(fetchCount).toHaveBeenCalledWith('head')
+    expect(fetchCount).toHaveBeenCalledWith('all', 'head')
     expect(count.value).toBe(3)
     await minute()
     expect(fetchCount).toHaveBeenCalledTimes(2)
@@ -66,7 +77,7 @@ describe('useNewPostCount（新しい投稿の数）', () => {
 
     await minute()
 
-    expect(fetchCount).toHaveBeenCalledWith(null)
+    expect(fetchCount).toHaveBeenCalledWith('all', null)
   })
 
   it('読み込み中・失敗のあいだは聞かない（目印がなく、全部を数えてしまうため）', async () => {

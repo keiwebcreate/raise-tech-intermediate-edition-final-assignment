@@ -4,14 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as timelineApi from '@/features/timeline/timelineApi'
 import type { TimelineItem } from '@/features/timeline/timelineApi'
+import * as usersApi from '@/features/users/usersApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import type { CursorPage } from '@/shared/useCursorList'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
+import { profile } from '../../follows/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
 
 vi.mock('@/features/posts/postsApi')
 vi.mock('@/features/timeline/timelineApi')
+vi.mock('@/features/users/usersApi')
 
 const fetchTimeline = vi.mocked(timelineApi.fetchTimeline)
 const fetchCount = vi.mocked(timelineApi.fetchNewCount)
@@ -27,7 +30,7 @@ const page = (
 
 const failure = new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE)
 
-describe('TimelinePage（S-03 の「すべて」）', () => {
+describe('TimelinePage（S-03）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
@@ -38,6 +41,7 @@ describe('TimelinePage（S-03 の「すべて」）', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    localStorage.clear()
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
@@ -52,7 +56,7 @@ describe('TimelinePage（S-03 の「すべて」）', () => {
   it('投稿を新しい順に出し、空の文言は出さない', async () => {
     const { wrapper } = await mountScreen('/')
 
-    expect(fetchTimeline).toHaveBeenCalledWith(null)
+    expect(fetchTimeline).toHaveBeenCalledWith('all', null)
     expect(contents(wrapper)).toEqual(['投稿2', '投稿1'])
     expect(wrapper.text()).not.toContain('まだ投稿がありません')
   })
@@ -105,7 +109,7 @@ describe('TimelinePage（S-03 の「すべて」）', () => {
       emitPostEvent({ type: 'created', post: post({ id: 3 }) })
       await minute()
 
-      expect(fetchCount).toHaveBeenCalledWith('head')
+      expect(fetchCount).toHaveBeenCalledWith('all', 'head')
     })
 
     it('読み込みに失敗しているときに作ったら、読み直す', async () => {
@@ -170,6 +174,113 @@ describe('TimelinePage（S-03 の「すべて」）', () => {
       expect(contents(wrapper)).toEqual(['投稿3', '投稿2', '投稿1'])
       expect(scroll).toHaveBeenCalledWith({ top: 0 })
       expect(button(wrapper).exists()).toBe(false)
+    })
+  })
+
+  describe('「フォロー中」のタブ', () => {
+    const following = '#timeline-tab-following'
+    const fetchProfile = vi.mocked(usersApi.fetchProfile)
+    const NOBODY = 'まだ誰もフォローしていません。『すべて』から、気になる人を探してみましょう'
+
+    beforeEach(() => {
+      fetchTimeline.mockImplementation(async (tab) =>
+        tab === 'all' ? page([item(2), item(1)]) : page([item(1, 'フォローした人')]),
+      )
+      fetchProfile.mockResolvedValue(profile({ isMe: true, followingCount: 1 }))
+    })
+
+    it('押すと、その一覧に替わる。次に開いても「フォロー中」', async () => {
+      const first = await mountScreen('/')
+
+      await click(following)
+
+      expect(fetchTimeline).toHaveBeenLastCalledWith('following', null)
+      expect(contents(first.wrapper)).toEqual(['フォローした人'])
+      first.wrapper.unmount()
+      const again = await mountScreen('/')
+      expect(contents(again.wrapper)).toEqual(['フォローした人'])
+    })
+
+    it('覚えたタブは、ほかの利用者には使わない', async () => {
+      localStorage.setItem('hontomo:timeline-tab:9', 'following')
+
+      await mountScreen('/')
+
+      expect(fetchTimeline).toHaveBeenCalledWith('all', null)
+      expect(fetchTimeline).not.toHaveBeenCalledWith('following', null)
+    })
+
+    it('切り替えの途中で届いた、前のタブの返事は出さない', async () => {
+      let resolve!: (value: CursorPage<TimelineItem>) => void
+      fetchTimeline.mockReturnValueOnce(new Promise((done) => (resolve = done)))
+      const { wrapper } = await mountScreen('/')
+
+      await click(following)
+      resolve(page([item(9, '遅れた')]))
+      await flushPromises()
+
+      expect(contents(wrapper)).toEqual(['フォローした人'])
+    })
+
+    it('同じタブを押し直すと、読み直す', async () => {
+      await mountScreen('/')
+
+      await click('#timeline-tab-all')
+
+      expect(fetchTimeline).toHaveBeenCalledTimes(2)
+      expect(fetchTimeline).toHaveBeenLastCalledWith('all', null)
+    })
+
+    it('新しい投稿の数は、今のタブで聞き、切り替えると0に戻す', async () => {
+      fetchCount.mockResolvedValue(2)
+      const { wrapper } = await mountScreen('/')
+      await minute()
+      expect(wrapper.find('[data-test="new-posts"]').exists()).toBe(true)
+
+      await click(following)
+      expect(wrapper.find('[data-test="new-posts"]').exists()).toBe(false)
+      await minute()
+
+      expect(fetchCount).toHaveBeenLastCalledWith('following', 'head')
+    })
+
+    it('自分の新しい投稿は、このタブでも一番上に足す', async () => {
+      const { wrapper } = await mountScreen('/')
+      await click(following)
+
+      emitPostEvent({ type: 'created', post: post({ id: 3, content: '新しい' }) })
+      await flushPromises()
+
+      expect(contents(wrapper)).toEqual(['新しい', 'フォローした人'])
+    })
+
+    it.each([
+      ['0人', () => fetchProfile.mockResolvedValue(profile({ followingCount: 0 })), NOBODY],
+      [
+        '1人以上',
+        () => fetchProfile.mockResolvedValue(profile({ followingCount: 1 })),
+        'まだ投稿がありません',
+      ],
+      ['数が読めない', () => fetchProfile.mockRejectedValue(failure), 'まだ投稿がありません'],
+    ])('空のとき、フォローが%s', async (_name, arrange, message) => {
+      arrange()
+      fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+      localStorage.setItem('hontomo:timeline-tab:1', 'following')
+
+      const { wrapper } = await mountScreen('/')
+
+      expect(fetchProfile).toHaveBeenCalledWith('me')
+      expect(wrapper.get('[data-test="empty"]').text()).toBe(message)
+    })
+
+    it('数が届くまで、空の文言は出さない', async () => {
+      fetchProfile.mockReturnValue(new Promise(() => {}))
+      fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+      localStorage.setItem('hontomo:timeline-tab:1', 'following')
+
+      const { wrapper } = await mountScreen('/')
+
+      expect(wrapper.text()).not.toContain('まだ')
     })
   })
 })
