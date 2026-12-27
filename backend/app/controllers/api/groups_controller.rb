@@ -1,8 +1,9 @@
 module Api
-  # グループを作る・読む（group.md 7章）。判断はモデルとサービスに書き、ここは受け渡しだけにする
+  # グループを作る・読む・変える・消す（group.md 7章）。判断はモデルとサービスに書き、ここは受け渡しだけにする
   class GroupsController < ApplicationController
     include GroupRendering
     include PostRendering
+    include SentAttributes
 
     TABS = %w[joined explore].freeze
 
@@ -24,6 +25,12 @@ module Api
     def create
       attributes = params.permit(:name, :description, :join_policy).to_h.symbolize_keys
       render_group(GroupCreator.call(user: current_user, attributes: attributes), status: :created)
+    end
+
+    def update
+      group = GroupEditor.call(owner: current_user, group_id: params[:id],
+                               attributes: sent_attributes(:name, :description, :join_policy))
+      render_group(group)
     end
 
     def members
