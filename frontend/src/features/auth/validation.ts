@@ -1,4 +1,9 @@
-import { countCharacters, hasVisibleCharacter, trimContent } from '@/shared/text'
+import {
+  countCharacters,
+  hasVisibleCharacter,
+  NAME_FORBIDDEN_CHARACTERS,
+  trimContent,
+} from '@/shared/text'
 import type { LoginInput, SignupInput } from './authApi'
 
 // 入力の決まり（docs/features/authentication.md 3章・5章）。サーバー（app/models/user.rb）と同じにする
@@ -11,7 +16,6 @@ const EMAIL_MAX_LENGTH = 254
 const USERNAME_FORMAT = /^[a-z0-9_]{3,15}$/
 const PASSWORD_FORMAT = /^[!-~]{8,64}$/ // 半角の英数字と記号（空白は含まない）
 const DISPLAY_NAME_MAX_LENGTH = 50
-const DISPLAY_NAME_FORBIDDEN = /[\p{Cc}\u2028\u2029]/u // 改行や NUL などの目に見えない文字
 
 const EMAIL_MESSAGE = 'メールアドレスの形式で入力してください'
 const PASSWORD_MESSAGE = 'パスワードは8〜64文字の半角英数字・記号で入力してください'
@@ -27,7 +31,7 @@ export function displayNameError(value: string) {
   const name = trimContent(value)
   if (!hasVisibleCharacter(name)) return '表示名を入力してください'
   if (countCharacters(name) > DISPLAY_NAME_MAX_LENGTH) return '表示名は50文字以内で入力してください'
-  if (DISPLAY_NAME_FORBIDDEN.test(name)) return '表示名に使えない文字が含まれています'
+  if (NAME_FORBIDDEN_CHARACTERS.test(name)) return '表示名に使えない文字が含まれています'
 }
 
 // ログインでは、パスワードの形は確かめない（空のまま送らないだけ）

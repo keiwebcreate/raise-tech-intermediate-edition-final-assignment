@@ -94,10 +94,17 @@ describe('AppLayout', () => {
     const { wrapper } = await mountAt(1280)
 
     const links = wrapper.get('nav[aria-label="メニュー"]').findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['ホーム', '検索', 'プロフィール', '設定'])
+    expect(links.map((link) => link.text())).toEqual([
+      'ホーム',
+      '検索',
+      'グループ',
+      'プロフィール',
+      '設定',
+    ])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/',
       '/search?tab=books',
+      '/groups?tab=joined',
       '/users/taro',
       '/settings/profile',
     ])
@@ -129,17 +136,76 @@ describe('AppLayout', () => {
     expect(document.body.textContent).toContain('ログアウト')
   })
 
-  it('スマホの幅：下はホームと検索、プロフィールと設定は引き出しの中', async () => {
+  it('スマホの幅：下はホーム・検索・グループ、プロフィールと設定は引き出しの中', async () => {
     const { wrapper, router } = await mountAt(375)
 
     const bottom = wrapper.get('[data-test="bottom-menu"]').findAll('a')
-    expect(bottom.map((link) => link.attributes('aria-label'))).toEqual(['ホーム', '検索'])
+    expect(bottom.map((link) => link.attributes('aria-label'))).toEqual([
+      'ホーム',
+      '検索',
+      'グループ',
+    ])
 
     await click('button[aria-label="メニューを開く"]')
     expect(body().get('.v-navigation-drawer a[href="/settings/profile"]').text()).toBe('設定')
     await body().get('a[href="/users/taro"]').trigger('click')
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro'))
+  })
+
+  it('「グループ」は、/groups にいるときだけ塗りのアイコンにする', async () => {
+    const icon = async (path: string) => {
+      const { wrapper } = await mountAt(1280, path)
+      const d = wrapper
+        .get('nav[aria-label="メニュー"] a[href="/groups?tab=joined"] path')
+        .attributes('d')
+      wrapper.unmount()
+      return d
+    }
+
+    const elsewhere = await icon('/')
+    const here = await icon('/groups?tab=explore')
+
+    expect(here).toBeTruthy()
+    expect(here).not.toBe(elsewhere)
+  })
+
+  // グループの中に書いたつもりの文が全員に見えないように、グループのページと設定では「＋」を出さない
+  it.each([
+    ['/groups', true],
+    ['/groups/5', false],
+    ['/groups/5/settings', false],
+  ])('スマホの幅：%s の右下の「＋」を出すか（%s）', async (path, shown) => {
+    const { wrapper } = await mountAt(375, path)
+
+    expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(shown)
+  })
+
+  it.each([
+    [1280, '/groups/5'],
+    [1280, '/groups/5/settings'],
+    [900, '/groups/5'],
+    [900, '/groups/5/settings'],
+  ])('幅 %i：%s でも、左の「投稿する」は出す', async (width, path) => {
+    const { wrapper } = await mountAt(width, path)
+
+    expect(wrapper.find('[data-test="side-menu"] [data-test="compose"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['/groups', 'グループ'],
+    ['/groups/5/settings', 'グループの設定'],
+  ])('%s の見出しは「%s」', async (path, title) => {
+    const { wrapper } = await mountAt(1280, path)
+
+    expect(wrapper.find('h1').exists()).toBe(true)
+    expect(wrapper.get('h1').text()).toBe(title)
+  })
+
+  it.each(['/groups/5', '/groups/5/settings'])('%s は「←」', async (path) => {
+    const { wrapper } = await mountAt(375, path)
+
+    expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(true)
   })
 
   // 「←」のある画面を開く。「前の画面があるか」は、ルーターが履歴に書く back で見る

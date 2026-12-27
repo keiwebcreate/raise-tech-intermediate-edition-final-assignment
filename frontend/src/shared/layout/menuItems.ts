@@ -1,5 +1,7 @@
 import {
   mdiAccount,
+  mdiAccountGroup,
+  mdiAccountGroupOutline,
   mdiAccountOutline,
   mdiCog,
   mdiCogOutline,
@@ -41,6 +43,14 @@ export function menuItems(username: string): MenuItem[] {
       mobile: 'bottom',
       icon: mdiMagnify,
       activeIcon: mdiMagnifyFilled,
+    },
+    {
+      label: 'グループ',
+      to: { path: '/groups', query: { tab: 'joined' } },
+      path: '/groups',
+      mobile: 'bottom',
+      icon: mdiAccountGroupOutline,
+      activeIcon: mdiAccountGroup,
     },
     {
       label: 'プロフィール',

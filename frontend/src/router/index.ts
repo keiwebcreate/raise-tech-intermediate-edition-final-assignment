@@ -69,6 +69,28 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/users/ProfileEditPage.vue'),
     meta: { title: 'プロフィールの編集' },
   },
+  // グループの一覧（S-11）
+  {
+    path: '/groups',
+    name: 'groups',
+    component: () => import('@/features/groups/GroupsPage.vue'),
+    meta: { title: 'グループ' },
+  },
+  // グループのページ（S-12）。見出し（グループ名）は画面が入れる。
+  // 「＋」は、このグループに出す形ができるまで出さない（全員に見える投稿にしてしまわないように）
+  {
+    path: '/groups/:id(\\d+)',
+    name: 'group',
+    component: () => import('@/features/groups/GroupPage.vue'),
+    meta: { back: true, hideFab: true },
+  },
+  // グループの設定（S-13）
+  {
+    path: '/groups/:id(\\d+)/settings',
+    name: 'group-settings',
+    component: () => import('@/features/groups/GroupSettingsPage.vue'),
+    meta: { title: 'グループの設定', back: true, hideFab: true },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',

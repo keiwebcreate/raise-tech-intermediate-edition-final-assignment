@@ -3,7 +3,8 @@ import UserAvatar from '@/features/users/UserAvatar.vue'
 import type { UserListItem } from '@/features/users/usersApi'
 import FollowButton from './FollowButton.vue'
 
-// 人の一覧の1件（profile.md 4.5）。フォローの一覧のほか、いいねした人・ユーザー検索でも使う
+// 人の一覧の1件（profile.md 4.5）。フォローの一覧のほか、いいねした人・ユーザー検索でも使う。
+// 右のボタンは、slot の actions で差し替えられる（渡さなければフォローのボタン）
 defineProps<{ user: UserListItem }>()
 </script>
 
@@ -24,7 +25,9 @@ defineProps<{ user: UserListItem }>()
             <small v-if="user.followedBy" class="followed">フォローされています</small>
           </span>
         </div>
-        <FollowButton :user="user" />
+        <slot name="actions">
+          <FollowButton :user="user" />
+        </slot>
       </div>
       <p v-if="user.bio" class="bio">{{ user.bio }}</p>
     </div>
