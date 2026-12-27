@@ -163,8 +163,9 @@ function updateDateTime(
 .place {
   margin-bottom: 12px;
 }
+/* 短い欄でよいが、下の誤りの文が1行に入る幅にする */
 .capacity {
-  max-width: 14rem;
+  max-width: 20rem;
   margin-bottom: 12px;
 }
 </style>

@@ -71,11 +71,9 @@ const tone = computed(() => {
     <BookLink v-if="book" :book="book" />
 
     <div class="state">
-      <p class="status">
+      <p class="status" :class="{ apart: event.status !== 'open' }">
         <strong data-test="event-status">{{ statusText(event) }}</strong>
-        <span :class="{ apart: event.status !== 'open' }" data-test="event-count">
-          {{ countText(event) }}
-        </span>
+        <span data-test="event-count">{{ countText(event) }}</span>
       </p>
       <ul
         v-if="detailEvent && detailEvent.participantsPreview.length > 0"
@@ -149,12 +147,15 @@ const tone = computed(() => {
   gap: 4px 12px;
   margin-top: 8px;
 }
+/* 狭い画面では、人数をひとまとまりで次の行に送る（「参」と「加」の間で折らない） */
 .status {
+  display: flex;
+  flex-wrap: wrap;
   color: var(--tone);
   font-weight: 700;
 }
-.apart {
-  margin-left: 8px;
+.status.apart {
+  column-gap: 8px;
 }
 .faces {
   display: flex;
