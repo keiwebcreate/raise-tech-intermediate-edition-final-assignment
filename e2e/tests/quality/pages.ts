@@ -35,6 +35,17 @@ import {
   openEvent,
   writeEvent,
 } from '../../fixtures/events.ts'
+import {
+  createGroup,
+  fillGroup,
+  groupAction,
+  groupCard,
+  longGroupName,
+  newWord,
+  pressGroupAction,
+  requestRows,
+  searchGroups,
+} from '../../fixtures/groups.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
@@ -135,7 +146,101 @@ export async function openLikedUsers(page: Page) {
   await likedUsers(page).waitFor()
 }
 
+// はみ出しを確かめるための、500文字の説明（区切りのない英字も入れる）
+const longDescription = () =>
+  `${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)}\n`.padEnd(500, '長い説明です。')
+
+// グループを作るモーダルを、長い名前と説明を入れた形で開く
+export async function openCreateGroup(page: Page) {
+  await signUp(page)
+  await page.goto('/groups')
+  await fillGroup(page, {
+    name: longGroupName(),
+    description: longDescription(),
+    policy: 'approval',
+  })
+}
+
+// 長い表示名の管理者（もう1人）が承認制のグループを作る。返すのはページのパス
+async function othersApprovalGroup(page: Page) {
+  const owner = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+  const group = await createGroup(owner.page, {
+    name: longGroupName(),
+    description: longDescription(),
+    policy: 'approval',
+  })
+  await owner.page.context().close()
+  return group.path
+}
+
+// 自分が管理者の承認制のグループに、長い表示名の人が申請した形にする
+async function withApplicant(page: Page) {
+  await signUp(page, { ...newUser(), displayName: LONG_NAME })
+  const { path } = await createGroup(page, {
+    name: longGroupName(),
+    description: longDescription(),
+    policy: 'approval',
+  })
+  const applicant = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+  await applicant.page.goto(path)
+  await pressGroupAction(applicant.page, '参加を申請する')
+  await applicant.page.context().close()
+  return { path, applicant: applicant.user }
+}
+
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: 'グループの一覧（参加中・長い名前）',
+    open: async (page) => {
+      await signUp(page)
+      const name = longGroupName()
+      await createGroup(page, { name, description: longDescription() })
+      await page.goto('/groups')
+      await groupCard(page, name).waitFor()
+    },
+  },
+  {
+    name: 'グループの「探す」（0件）',
+    open: async (page) => {
+      await signUp(page)
+      const words = newWord()
+      await searchGroups(page, words)
+      await page.getByText(`「${words}」に一致するグループは見つかりませんでした`).waitFor()
+    },
+  },
+  {
+    name: 'グループを作るモーダル',
+    open: openCreateGroup,
+  },
+  {
+    name: 'グループのページ（管理者・長い表示名のメンバー）',
+    open: async (page) => {
+      const { path, applicant } = await withApplicant(page)
+      await page.goto(`${path}/settings`)
+      await page.getByRole('button', { name: `承認する（@${applicant.username}）` }).click()
+      await requestRows(page).waitFor({ state: 'detached' })
+      await page.goto(path)
+      await followButton(page, 'フォローする', applicant.username).waitFor()
+      await groupAction(page).waitFor()
+    },
+  },
+  {
+    name: 'グループのページ（承認制でメンバーでない人）',
+    open: async (page) => {
+      const path = await othersApprovalGroup(page)
+      await signUp(page)
+      await page.goto(path)
+      await page.locator('[data-test="members-locked"]').waitFor()
+    },
+  },
+  {
+    name: 'グループの設定（承認待ちあり）',
+    open: async (page) => {
+      const { path } = await withApplicant(page)
+      await page.goto(`${path}/settings`)
+      await requestRows(page).waitFor()
+    },
+  },
   {
     name: 'イベントのモーダル（入力の誤り）',
     open: async (page) => {

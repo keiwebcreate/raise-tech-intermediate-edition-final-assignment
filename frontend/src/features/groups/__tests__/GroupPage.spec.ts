@@ -706,6 +706,168 @@ describe('GroupPage（S-12 グループのページ）', () => {
     )
   })
 
+  describe('メンバーの 409 のあと（続きと、押し直し）', () => {
+    const joined = group({ joinPolicy: 'approval', myStatus: 'member' })
+    const removed = group({ joinPolicy: 'approval', myStatus: null })
+    const jiro = member({ user: user({ id: 4, username: 'jiro', displayName: '次郎' }) })
+    const firstPage = page([owner, hanako], 'next')
+
+    // 最初の読み込み、または続きで断られた所まで進める
+    async function refused(when: 'first' | 'more') {
+      if (when === 'first') fetchMembers.mockRejectedValue(membersOnly())
+      else fetchMembers.mockResolvedValueOnce(firstPage).mockRejectedValue(membersOnly())
+      const mounted = await mountScreen('/groups/5')
+      if (when === 'more') await loadNext(mounted.wrapper)
+      return mounted
+    }
+    async function loadNext(wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) {
+      wrapper.findComponent(InfiniteScroll).vm.$emit('load')
+      await flushPromises()
+    }
+
+    it('続きで断られても、まだ見られると確かめられたら、前の行を残す（自動では続きを読まない）', async () => {
+      fetchGroup.mockResolvedValue(joined)
+
+      const { wrapper } = await refused('more')
+
+      expect(rows()).toHaveLength(2)
+      expect(names()).toContain('花子')
+      expect(body().find('[data-test="reload-members"]').exists()).toBe(true)
+      expect(wrapper.findComponent(InfiniteScroll).exists()).toBe(false)
+    })
+
+    it.each([
+      { status: 500, code: 'INTERNAL_ERROR' },
+      { status: null, code: 'NETWORK_ERROR' },
+    ])('続きで断られ、読み直しも $code なら、前の行を消す', async ({ status, code }) => {
+      fetchGroup
+        .mockResolvedValueOnce(joined)
+        .mockRejectedValue(new ApiError(status, code, NETWORK_ERROR_MESSAGE))
+
+      await refused('more')
+
+      expect(rows()).toHaveLength(0)
+      expect(body().text()).not.toContain('花子')
+      expect(body().find('[data-test="reload-members"]').exists()).toBe(true)
+    })
+
+    it.each([
+      ['first', null],
+      ['more', 'next'],
+    ] as const)(
+      '%s：「もう一度読み込む」でまた断られたら、グループの読み直しは、押した1回につき1回だけ',
+      async (when, cursor) => {
+        fetchGroup.mockResolvedValue(joined)
+        await refused(when)
+        const groupCalls = fetchGroup.mock.calls.length
+        const memberCalls = fetchMembers.mock.calls.length
+
+        for (const times of [1, 2]) {
+          await click('[data-test="reload-members"]')
+
+          expect(fetchGroup).toHaveBeenCalledTimes(groupCalls + times)
+          expect(fetchMembers).toHaveBeenCalledTimes(memberCalls + times)
+          expect(fetchMembers).toHaveBeenLastCalledWith(5, cursor)
+          expect(rows()).toHaveLength(when === 'more' ? 2 : 0)
+        }
+      },
+    )
+
+    it('続きの「もう一度読み込む」が成功したら、前の行の後ろに足す', async () => {
+      fetchGroup.mockResolvedValue(joined)
+      fetchMembers
+        .mockResolvedValueOnce(firstPage)
+        .mockRejectedValueOnce(membersOnly())
+        .mockResolvedValueOnce(page([jiro]))
+      const { wrapper } = await mountScreen('/groups/5')
+      await loadNext(wrapper)
+
+      await click('[data-test="reload-members"]')
+
+      expect(rows()).toHaveLength(3)
+      expect(rows()[2]!.text()).toContain('次郎')
+      expect(body().find('[data-test="reload-members"]').exists()).toBe(false)
+    })
+
+    it('読み直しを待つ間に退会したら、古い読み直しの返事で戻さない', async () => {
+      const late = deferred<groupsApi.Group>()
+      fetchGroup.mockResolvedValueOnce(joined).mockReturnValue(late.promise)
+      leaveGroup.mockResolvedValue(removed)
+      await refused('more')
+      expect(fetchGroup).toHaveBeenCalledTimes(2)
+
+      await press('leave')
+      late.resolve(joined)
+      await flushPromises()
+
+      expect(action().text()).toBe('参加を申請する')
+      expect(body().find('[data-test="members-locked"]').exists()).toBe(true)
+      expect(rows()).toHaveLength(0)
+      expect(body().text()).not.toContain('花子')
+    })
+  })
+
+  describe('退会を待つ間に別のグループへ移ったとき', () => {
+    const other = group({ id: 8, name: '別のグループ', myStatus: 'member' })
+    const jiro = member({ user: user({ id: 4, username: 'jiro', displayName: '次郎' }) })
+
+    // グループ 5 で退会を送ったまま、参加しているグループ 8 へ移る
+    async function leaveThenMove() {
+      const reply = deferred<groupsApi.Group>()
+      leaveGroup.mockReturnValueOnce(reply.promise).mockReturnValue(new Promise(() => {}))
+      const mounted = await open({ myStatus: 'member' })
+      await press('leave')
+      fetchGroup.mockResolvedValue(other)
+      fetchMembers.mockResolvedValue(page([jiro]))
+      await mounted.router.push('/groups/8')
+      await flushPromises()
+      return { ...mounted, reply }
+    }
+
+    it.each([
+      ['成功', null],
+      ['500', new ApiError(500, 'INTERNAL_ERROR', '中の失敗')],
+      ['GROUP_NOT_FOUND', groupNotFound()],
+    ] as const)('確認は閉じ、前の返事（%s）は使わず、文言も出さない', async (_, failure) => {
+      const { reply, snackbar, leaveConfirm } = await leaveThenMove()
+      expect(leaveConfirm()?.props('modelValue') ?? false).toBe(false)
+      expect(action().attributes('disabled')).toBeUndefined()
+
+      if (failure) reply.reject(failure)
+      else reply.resolve(group())
+      await flushPromises()
+
+      expect(body().get('[data-test="group-name"]').text()).toBe('別のグループ')
+      expect(action().text()).toBe('退会する')
+      expect(names()).toContain('次郎')
+      expect(body().text()).not.toContain(NOT_FOUND)
+      expect(snackbar.message).toBe('')
+    })
+
+    it('移った先で開いている退会の確認は、前の返事で閉じない', async () => {
+      const { reply, leaveConfirm } = await leaveThenMove()
+      await click('[data-test="group-action"]')
+      expect(leaveConfirm()!.props('modelValue')).toBe(true)
+
+      reply.resolve(group())
+      await flushPromises()
+
+      expect(leaveConfirm()!.props('modelValue')).toBe(true)
+    })
+
+    it('移った先で退会を送っている間に、前の返事が届いても、押せないまま', async () => {
+      const { reply, leaveConfirm } = await leaveThenMove()
+      await press('leave')
+      expect(leaveGroup).toHaveBeenLastCalledWith(8)
+
+      reply.resolve(group())
+      await flushPromises()
+
+      expect(action().attributes('disabled')).toBeDefined()
+      expect(leaveConfirm()!.props('loading')).toBe(true)
+    })
+  })
+
   describe('フォーカス', () => {
     it.each(['success', 'failure'] as const)(
       '返事（%s）のあと、body にあれば立場のボタンへ移す',

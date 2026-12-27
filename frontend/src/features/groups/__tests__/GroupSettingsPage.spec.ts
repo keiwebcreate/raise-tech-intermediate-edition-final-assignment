@@ -313,6 +313,182 @@ describe('GroupSettingsPage（S-13 グループの設定）', () => {
     )
   })
 
+  describe('返事の前に、ほかのグループや画面へ移ったとき', () => {
+    const other = group({ id: 8, joinPolicy: 'approval', myStatus: 'owner' })
+    const kinds = ['approve', 'reject'] as const
+    const outcomes = [
+      ['成功', null],
+      ['500', new ApiError(500, 'INTERNAL_ERROR', '中の失敗')],
+      [
+        'JOIN_REQUEST_NOT_FOUND',
+        new ApiError(404, 'JOIN_REQUEST_NOT_FOUND', 'この申請は取り下げられました'),
+      ],
+      ['GROUP_NOT_FOUND', new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND)],
+    ] as const
+    const cases = kinds.flatMap((kind) =>
+      outcomes.map(([outcome, failure]) => ({ kind, outcome, failure })),
+    )
+
+    // 承認・お断りの返事を、あとで届ける
+    function holdReply(kind: (typeof kinds)[number]) {
+      let resolve!: () => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<void>((done, fail) => {
+        resolve = done
+        reject = fail
+      })
+      if (kind === 'approve') {
+        approveRequest.mockReturnValueOnce(promise.then(() => member()))
+      } else {
+        rejectRequest.mockReturnValueOnce(promise)
+      }
+      return async (failure: ApiError | null) => {
+        if (failure) reject(failure)
+        else resolve()
+        await flushPromises()
+      }
+    }
+
+    // 花子さんは、両方のグループに申請している（前の返事で行が消えると分かるように）
+    beforeEach(() => {
+      fetchGroup.mockImplementation(async (id) => (id === 8 ? other : mine))
+      fetchRequests.mockImplementation(async (id) => page([hanako, id === 8 ? saburo : jiro]))
+    })
+
+    async function move(router: Awaited<ReturnType<typeof open>>['router'], path: string) {
+      await router.push(path)
+      await flushPromises()
+    }
+
+    it('URL の id が変わったら読み直して、前のグループの行は残さない', async () => {
+      const { router } = await open()
+
+      await move(router, '/groups/8/settings')
+
+      expect(fetchGroup).toHaveBeenLastCalledWith(8)
+      expect(fetchRequests).toHaveBeenLastCalledWith(8, null)
+      expect(usernames()).toEqual(['@hanako', '@saburo'])
+    })
+
+    it.each(cases)(
+      '$kind の返事（$outcome）が、別のグループへ移ったあとに届いても、使わず、文言も出さない',
+      async ({ kind, failure }) => {
+        const settle = holdReply(kind)
+        const { router, snackbar } = await open()
+        await press('hanako', kind)
+        await move(router, '/groups/8/settings')
+
+        await settle(failure)
+
+        expect(usernames()).toEqual(['@hanako', '@saburo'])
+        expect(button('hanako', 'approve').attributes('disabled')).toBeUndefined()
+        expect(button('hanako', 'reject').attributes('disabled')).toBeUndefined()
+        expect(body().text()).not.toContain(NOT_FOUND)
+        expect(snackbar.message).toBe('')
+      },
+    )
+
+    it.each(cases)(
+      '$kind の返事（$outcome）が、ほかの画面へ移ったあとに届いたら、文言を出さない',
+      async ({ kind, failure }) => {
+        const settle = holdReply(kind)
+        const { router, snackbar } = await open()
+        await press('hanako', kind)
+        await move(router, '/no-such-page')
+
+        await settle(failure)
+
+        expect(router.currentRoute.value.path).toBe('/no-such-page')
+        expect(snackbar.message).toBe('')
+      },
+    )
+
+    it.each(kinds)(
+      '%s：移った先で同じ人を送っている間は、前の返事が届いても押せないまま',
+      async (kind) => {
+        const settle = holdReply(kind)
+        approveRequest.mockReturnValue(new Promise(() => {}))
+        rejectRequest.mockReturnValue(new Promise(() => {}))
+        const { router } = await open()
+        await press('hanako', kind)
+        await move(router, '/groups/8/settings')
+        await press('hanako', kind)
+
+        await settle(null)
+
+        expect(button('hanako', 'approve').attributes('disabled')).toBeDefined()
+        expect(button('hanako', 'reject').attributes('disabled')).toBeDefined()
+      },
+    )
+
+    it.each([
+      ['管理者でない', null],
+      ['見つからない', new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND)],
+    ] as const)('前のグループの返事（%s）があとから届いても、使わない', async (_, failure) => {
+      let resolve!: (value: groupsApi.Group) => void
+      let reject!: (reason: unknown) => void
+      fetchGroup.mockReturnValueOnce(
+        new Promise((done, fail) => {
+          resolve = done
+          reject = fail
+        }),
+      )
+      const { router } = await open()
+      await move(router, '/groups/8/settings')
+
+      if (failure) reject(failure)
+      else resolve(group({ joinPolicy: 'approval', myStatus: null }))
+      await flushPromises()
+
+      expect(body().text()).not.toContain(NOT_FOUND)
+      expect(usernames()).toEqual(['@hanako', '@saburo'])
+      expect(fetchRequests).not.toHaveBeenCalledWith(5, null)
+    })
+
+    it('前のグループの申請の一覧があとから届いても、使わない', async () => {
+      const late = deferred<Requests>()
+      fetchRequests.mockReturnValueOnce(late.promise)
+      const { router } = await open()
+      await move(router, '/groups/8/settings')
+
+      late.resolve(page([jiro]))
+      await flushPromises()
+
+      expect(usernames()).toEqual(['@hanako', '@saburo'])
+    })
+  })
+
+  describe('グループがなくなったあとに届いた返事', () => {
+    it.each([
+      ['成功', null],
+      ['500', new ApiError(500, 'INTERNAL_ERROR', '中の失敗')],
+    ] as const)('ほかの人の返事（%s）は使わず、文言も出さない', async (_, failure) => {
+      let resolve!: () => void
+      let reject!: (reason: unknown) => void
+      // 次郎さんを先に押して待たせ、花子さんで「見つからない」を受ける
+      approveRequest.mockImplementation((_id, username) =>
+        username === 'jiro'
+          ? new Promise((done, fail) => {
+              resolve = () => done(member())
+              reject = fail
+            })
+          : Promise.reject(new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND)),
+      )
+      const { snackbar } = await open()
+      await press('jiro', 'approve')
+      await press('hanako', 'approve')
+      expect(body().text()).toContain(NOT_FOUND)
+
+      if (failure) reject(failure)
+      else resolve()
+      await flushPromises()
+
+      expect(body().text()).toContain(NOT_FOUND)
+      expect(rows()).toHaveLength(0)
+      expect(snackbar.message).toBe('')
+    })
+  })
+
   describe('最後の行と続き', () => {
     it('続きがなければ「承認待ちの人はいません」', async () => {
       fetchRequests.mockResolvedValue(page([hanako]))

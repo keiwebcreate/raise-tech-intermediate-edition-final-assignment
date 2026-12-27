@@ -107,6 +107,19 @@ describe('GroupsPage（S-11 グループの一覧）', () => {
       expect(exploreGroups).not.toHaveBeenCalled()
     })
 
+    it.each(['/groups?tab=explore', '/groups?tab=explore&q=SF'])(
+      '%s から「参加中」へ切り替えた URL は /groups?tab=joined',
+      async (path) => {
+        const { router } = await mountScreen(path)
+
+        await click('#groups-tab-joined')
+
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe('/groups?tab=joined'),
+        )
+      },
+    )
+
     it('タブと中身が結び付いている（画面読み上げ向け）', async () => {
       await mountScreen('/groups')
 

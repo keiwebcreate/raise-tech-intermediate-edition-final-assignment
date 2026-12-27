@@ -6,7 +6,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
-import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
+import { body, click, mountScreen, nextMillisecond } from '../../../shared/__tests__/mountScreen'
 import CreateGroupDialog from '../CreateGroupDialog.vue'
 import * as groupsApi from '../groupsApi'
 import { group } from './fixtures'
@@ -92,6 +92,54 @@ describe('CreateGroupDialog（M-06 グループを作る）', () => {
 
     expect(name()).toBe('残り 47')
     expect(description()).toBe('残り 498')
+  })
+
+  it.each([
+    ['前後の空白は数えない（間の空白は数える）', '　S F ', '\n 説明 \n', '残り 47', '残り 498'],
+    ['空白と改行だけなら、何も入れていないのと同じ', ' 　 ', '\n\n　', '残り 50', '残り 500'],
+    [
+      '上限いっぱいは、後ろに空白があっても超えない',
+      `${'あ'.repeat(50)} `,
+      `${'い'.repeat(500)}\n`,
+      '残り 0',
+      '残り 0',
+    ],
+  ])('残りの文字数は、%s', async (_, name, description, nameRest, descriptionRest) => {
+    await openDialog()
+
+    await nameBox().setValue(name)
+    await descriptionBox().setValue(description)
+
+    expect(body().get('[data-test="name-remaining"]').text()).toBe(nameRest)
+    expect(body().get('[data-test="description-remaining"]').text()).toBe(descriptionRest)
+  })
+
+  // 画面を移るとモーダルごとなくなるので、グループの一覧の画面から開いて確かめる
+  // 移る先の画面はあとから読み込むので、今の URL だけでは「移ろうとした」ことが分からない。
+  // 返事のあとの push の呼び出しも確かめる
+  it.each([
+    ['ほかの画面へ移ったら、作ったグループへは移らない', '/no-such-page', [], '/no-such-page'],
+    ['そのまま待てば、作ったグループへ移る', null, [['/groups/12']], '/groups/12'],
+  ])('返事を待つ間に%s', async (_, moveTo, pushes, expected) => {
+    let resolve!: (value: groupsApi.Group) => void
+    createGroup.mockReturnValue(new Promise((done) => (resolve = done)))
+    const { router } = await mountScreen('/groups')
+    await click('[data-test="create-group"]')
+    nextMillisecond()
+    await nameBox().setValue('SF 読書会')
+    await submit()
+    expect(createGroup).toHaveBeenCalledTimes(1)
+
+    if (moveTo) {
+      await router.push(moveTo)
+      await flushPromises()
+    }
+    const push = vi.spyOn(router, 'push')
+    resolve(group({ id: 12, myStatus: 'owner' }))
+    await flushPromises()
+
+    expect(push.mock.calls).toEqual(pushes)
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(expected))
   })
 
   it('説明があるときは、前後の空白を取って送る', async () => {
