@@ -1,0 +1,45 @@
+// イベントの API と型（docs/features/event.md 7章、形は detailed-design.md 3.4）
+import type { Post } from '@/features/posts/postsApi'
+import { api } from '@/shared/api/client'
+
+export type EventStatus = 'open' | 'full' | 'closed' | 'ongoing' | 'ended' | 'canceled'
+export type EventRole = 'host' | 'participating' | 'waiting'
+
+export type EventSummary = {
+  title: string
+  startsAt: string
+  endsAt: string
+  deadlineAt: string
+  locationType: 'venue' | 'online'
+  venue: string | null
+  capacity: number
+  participantCount: number
+  waitingCount: number
+  status: EventStatus
+  myRole: EventRole | null
+  myWaitingNumber: number | null
+}
+
+export type EventDetail = EventSummary & {
+  participantsPreview: Post['author'][] // 申し込んだ順に5人まで。開催者は入らない
+  onlineUrl?: string // 開催者・参加者への返事にだけある
+}
+
+// 開くときに送る中身。日時は時差の付いた ISO 8601。選んでいないほうの場所のキーは入れない
+export type EventInput = {
+  title: string
+  startsAt: string
+  endsAt: string
+  capacity: number
+  deadlineAt: string
+} & ({ locationType: 'venue'; venue: string } | { locationType: 'online'; onlineUrl: string })
+
+export async function applyToEvent(postId: number): Promise<EventDetail> {
+  const { data } = await api.put<EventDetail>(`/posts/${postId}/participation`)
+  return data
+}
+
+export async function cancelParticipation(postId: number): Promise<EventDetail> {
+  const { data } = await api.delete<EventDetail>(`/posts/${postId}/participation`)
+  return data
+}

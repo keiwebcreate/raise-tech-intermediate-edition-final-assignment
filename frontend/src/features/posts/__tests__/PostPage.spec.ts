@@ -12,6 +12,12 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { user } from '../../follows/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
+import PostCard from '@/features/posts/PostCard.vue'
+import { eventDetail, eventSummary } from '../../events/__tests__/fixtures'
+import type { EventDetail } from '../../events/eventsApi'
+import { useFollowStore } from '@/features/follows/followStore'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
+import { useSnackbarStore } from '@/shared/snackbarStore'
 
 vi.mock('@/features/comments/commentsApi')
 vi.mock('@/features/follows/followApi')
@@ -32,6 +38,235 @@ describe('PostPage（S-04）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('イベントの反映（#83）', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'))
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(
+        postDetail({
+          type: 'event',
+          event: eventDetail(),
+          commentCount: 4,
+          likeCount: 3,
+          liked: true,
+        }),
+      )
+      vi.mocked(commentsApi.fetchComments).mockResolvedValue({
+        items: [comment({ content: '残るコメント' })],
+        nextCursor: null,
+      })
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('参加の返事を受けたら URL が出て、取り消しの返事で画面から消える', async () => {
+      const { wrapper } = await mountScreen('/posts/1')
+      const card = wrapper.getComponent(PostCard)
+      const onlineUrl = 'https://secret.example/reading'
+      card.vm.$emit('event-change', eventDetail({ myRole: 'participating', onlineUrl }))
+      await flushPromises()
+      expect(wrapper.get('[data-test="event-url"]').text()).toContain(onlineUrl)
+      card.vm.$emit('event-change', eventDetail())
+      await flushPromises()
+      expect(wrapper.html()).not.toContain(onlineUrl)
+      expect(wrapper.find('[data-test="event-url"]').exists()).toBe(false)
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(1)
+    })
+
+    it('満席の表示から参加になった返事も反映し、人数・いいね・コメントは残る', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(
+        postDetail({
+          type: 'event',
+          event: eventDetail({ status: 'full', participantCount: 6 }),
+          commentCount: 4,
+          likeCount: 3,
+          liked: true,
+        }),
+      )
+      const { wrapper } = await mountScreen('/posts/1')
+      const result = eventDetail({
+        status: 'full',
+        myRole: 'participating',
+        participantCount: 6,
+        onlineUrl: 'https://secret.example/a',
+      })
+      wrapper.getComponent(PostCard).vm.$emit('event-change', result)
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toMatchObject({
+        event: result,
+        commentCount: 4,
+        likeCount: 3,
+        liked: true,
+      })
+      expect(wrapper.text()).toContain('参加予定')
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('409 などの stale で、表示を消さず読み直し、フォローといいねも学び直す', async () => {
+      const { wrapper, pinia } = await mountScreen('/posts/1')
+      let finish!: (post: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const followLearn = vi.spyOn(useFollowStore(pinia), 'learn')
+      const likeLearn = vi.spyOn(usePostLikeStore(pinia), 'learn')
+      wrapper.getComponent(PostCard).vm.$emit('event-stale')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      expect(wrapper.findComponent(PostCard).exists()).toBe(true)
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(wrapper.find('.v-skeleton-loader').exists()).toBe(false)
+      const latest = postDetail({
+        type: 'event',
+        event: eventDetail({ status: 'closed' }),
+        author: user({ following: true }),
+        liked: false,
+        likeCount: 8,
+      })
+      finish(latest)
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toEqual(latest)
+      expect(followLearn).toHaveBeenCalledWith([latest.author], expect.any(Number))
+      expect(likeLearn).toHaveBeenCalledWith([latest], expect.any(Number))
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('読み直しに失敗しても、今の投稿・コメントを残し、何も知らせない', async () => {
+      const { wrapper, pinia } = await mountScreen('/posts/1')
+      const original = wrapper.getComponent(PostCard).props('post')
+      const message = useSnackbarStore(pinia).message
+      vi.mocked(postsApi.fetchPost).mockRejectedValueOnce(
+        new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+      )
+      wrapper.getComponent(PostCard).vm.$emit('event-stale')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      expect(wrapper.getComponent(PostCard).props('post')).toEqual(original)
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(wrapper.text()).not.toContain('読み込みに失敗しました')
+      expect(useSnackbarStore(pinia).message).toBe(message)
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('イベント更新より前に始まった読み直しの古い返事を使わない', async () => {
+      const { wrapper } = await mountScreen('/posts/1')
+      let finish!: (post: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const card = wrapper.getComponent(PostCard)
+      card.vm.$emit('event-stale')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      const result = eventDetail({
+        myRole: 'participating',
+        onlineUrl: 'https://secret.example/new',
+      })
+      card.vm.$emit('event-change', result)
+      await flushPromises()
+      finish(postDetail({ type: 'event', event: eventDetail() }))
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toHaveProperty('event', result)
+    })
+
+    it('読み直しを二度始めた場合、新しい返事を古い返事で上書きしない', async () => {
+      const { wrapper } = await mountScreen('/posts/1')
+      let old!: (post: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            old = resolve
+          }),
+        )
+        .mockResolvedValueOnce(postDetail({ type: 'event', event: eventDetail({ title: '最新' }) }))
+      wrapper.getComponent(PostCard).vm.$emit('event-stale')
+      await flushPromises()
+      wrapper.getComponent(PostCard).vm.$emit('event-stale')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(3)
+      old(postDetail({ type: 'event', event: eventDetail({ title: '古い' }) }))
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toHaveProperty('event.title', '最新')
+    })
+
+    it('別の投稿へ移ったら、前の投稿の読み直しの返事を使わない', async () => {
+      const { wrapper, router } = await mountScreen('/posts/1')
+      let finish!: (post: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+        )
+        .mockResolvedValueOnce(postDetail({ id: 2, content: '次の投稿' }))
+      wrapper.getComponent(PostCard).vm.$emit('event-stale')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      await router.push('/posts/2')
+      await flushPromises()
+      finish(
+        postDetail({
+          type: 'event',
+          event: eventDetail({ onlineUrl: 'https://secret.example/old' }),
+        }),
+      )
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post').id).toBe(2)
+      expect(wrapper.html()).not.toContain('https://secret.example/old')
+    })
+
+    it('別の投稿へ移ったら、前の投稿で始めた申し込みの返事を使わない', async () => {
+      const { wrapper, router } = await mountScreen('/posts/1')
+      const oldCard = wrapper.getComponent(PostCard)
+      // 送信時のイベントリスナーを保持し、返事が遅れて届く状況を再現する。
+      const listener = (oldCard.vm.$.vnode.props?.onEventChange ??
+        oldCard.vm.$.vnode.props?.['onEvent-change']) as ((event: EventDetail) => void) | undefined
+      expect(listener).toBeTypeOf('function')
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(
+        postDetail({
+          id: 2,
+          content: '次の投稿',
+          type: 'event',
+          event: eventDetail({ title: '次のイベント' }),
+        }),
+      )
+      await router.push('/posts/2')
+      await flushPromises()
+      listener!(eventDetail({ onlineUrl: 'https://secret.example/old' }))
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toHaveProperty(
+        'event.title',
+        '次のイベント',
+      )
+      expect(wrapper.html()).not.toContain('https://secret.example/old')
+    })
+
+    it('updated の EventSummary が来ても、カード・参加者・コメントを残す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(
+        postDetail({ type: 'event', event: eventDetail({ participantsPreview: [post().author] }) }),
+      )
+      const { wrapper } = await mountScreen('/posts/1')
+      emitPostEvent({
+        type: 'updated',
+        post: post({ type: 'event', content: '更新された説明', event: eventSummary() }),
+      })
+      await flushPromises()
+      expect(wrapper.text()).toContain('更新された説明')
+      expect(wrapper.find('[data-test="event-card"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="event-participants"]').exists()).toBe(true)
+      expect(wrapper.getComponent(PostCard).props('post')).toHaveProperty(
+        'event.participantsPreview',
+        [post().author],
+      )
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+  })
 
   it('URL の番号の投稿を出し、別の番号に変わったら読み直す', async () => {
     const { wrapper, router } = await mountScreen('/posts/1')

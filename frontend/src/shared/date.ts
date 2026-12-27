@@ -7,11 +7,12 @@ const month = new Intl.DateTimeFormat('ja-JP', {
   timeZone: TIME_ZONE,
 })
 
-// 日本時間の年・月・日・時・分を取り出す。0時台を「24時」にしないように h23 にする
+// 日本時間の年・月・日・曜日・時・分を取り出す。0時台を「24時」にしないように h23 にする
 const parts = new Intl.DateTimeFormat('ja-JP', {
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
+  weekday: 'short',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
@@ -24,10 +25,17 @@ function japanTime(date: Date) {
     year: values.get('year'),
     month: values.get('month'),
     day: values.get('day'),
+    weekday: values.get('weekday'),
     hour: values.get('hour'),
     minute: values.get('minute'),
   }
 }
+
+type JapanTime = ReturnType<typeof japanTime>
+
+// イベントの日時の部品。例：「1月10日（日）」と「8:05」（時は頭に 0 を付けない）
+const eventDay = ({ month, day, weekday }: JapanTime) => `${month}月${day}日（${weekday}）`
+const eventTime = ({ hour, minute }: JapanTime) => `${Number(hour)}:${minute}`
 
 // 例：「2026年12月」
 export function formatMonth(iso: string): string {
@@ -45,6 +53,25 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   const then = japanTime(date)
   const day = `${then.month}月${then.day}日`
   return then.year === japanTime(now).year ? day : `${then.year}年${day}`
+}
+
+// イベントの日時（features.md 2.3）。例：「2027年1月10日（日）14:00〜16:00」。
+// 終わりが別の日なら日付も、年が違うなら年も付ける
+export function formatEventPeriod(startsAt: string, endsAt: string): string {
+  const start = japanTime(new Date(startsAt))
+  const end = japanTime(new Date(endsAt))
+  const from = `${start.year}年${eventDay(start)}${eventTime(start)}`
+  const sameDay = start.year === end.year && start.month === end.month && start.day === end.day
+  if (sameDay) return `${from}〜${eventTime(end)}`
+  const year = start.year === end.year ? '' : `${end.year}年`
+  return `${from}〜${year}${eventDay(end)}${eventTime(end)}`
+}
+
+// 申し込みの締め切り。年は、開始と違うときだけ。例：「1月9日（土）23:55」
+export function formatDeadline(deadlineAt: string, startsAt: string): string {
+  const deadline = japanTime(new Date(deadlineAt))
+  const year = deadline.year === japanTime(new Date(startsAt)).year ? '' : `${deadline.year}年`
+  return `${year}${eventDay(deadline)}${eventTime(deadline)}`
 }
 
 // マウスを乗せたとき・投稿の詳細の日時。例：「2026年12月27日 14:05」
