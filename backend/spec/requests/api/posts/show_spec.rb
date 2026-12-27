@@ -1,0 +1,53 @@
+require "rails_helper"
+
+# 投稿の詳細（post.md 4.3・7.2）
+RSpec.describe "投稿の API：詳細", type: :request do
+  let(:user) { create(:user) }
+
+  before { sign_in(user) }
+
+  describe "GET /api/posts/{id}" do
+    it "自分の投稿は mine と canDelete が true" do
+      mine = create(:post, user: user, book: create(:book), edited_at: Time.current)
+
+      get "/api/posts/#{mine.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => mine.id, "mine" => true, "canDelete" => true,
+                                              "editedAt" => mine.edited_at.iso8601(3))
+      expect(response.parsed_body["book"]).to include("id" => mine.book_id)
+    end
+
+    it "他人の投稿は見えるが、mine と canDelete は false。メールアドレスは返さない" do
+      other = create(:post)
+
+      get "/api/posts/#{other.id}"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("mine" => false, "canDelete" => false, "book" => nil, "editedAt" => nil)
+      expect(response.body).not_to include(other.user.email)
+    end
+
+    it "ない投稿は 404" do
+      get "/api/posts/0"
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq("code" => "POST_NOT_FOUND", "message" => "この投稿は見つかりません",
+                                         "errors" => [])
+    end
+
+    it "見せる相手（Post.visible_to）を通して探す", openapi: false do
+      expect(Post).to receive(:visible_to).with(user).and_call_original
+
+      get "/api/posts/#{create(:post).id}"
+    end
+
+    it "ログインしていなければ 401" do
+      cookies.delete("access_token")
+
+      get "/api/posts/#{create(:post).id}"
+
+      expect(response).to have_http_status(:unauthorized)
+    end
+  end
+end

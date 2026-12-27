@@ -5,5 +5,7 @@
 # See the ActiveSupport::ParameterFilter documentation for supported notations and behaviors.
 Rails.application.config.filter_parameters += [
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
-  :review # 本棚の感想。「自分だけ」の感想をログに残さない
+  :review, # 本棚の感想。「自分だけ」の感想をログに残さない
+  # 投稿の本文（承認制のグループの投稿も通る）。:content だと contentType なども隠れるので、名前が同じものだけ
+  /\Acontent\z/
 ]

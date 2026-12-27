@@ -14,4 +14,13 @@ RSpec.describe "ログに出さない項目" do
       expect(filtered).to eq("status" => "read", "review" => "[FILTERED]", "isPublic" => false)
     end
   end
+
+  # あとで承認制のグループの投稿も同じ項目を通るので、投稿の本文は残さない
+  context "投稿で送られた値のとき" do
+    let(:params) { { "type" => "normal", "content" => "人に見せない本文", "contentType" => "application/json" } }
+
+    it "本文だけを隠す（名前に content を含む別の項目は隠さない）" do
+      expect(filtered).to eq("type" => "normal", "content" => "[FILTERED]", "contentType" => "application/json")
+    end
+  end
 end

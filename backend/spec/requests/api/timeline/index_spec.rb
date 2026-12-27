@@ -1,0 +1,83 @@
+require "rails_helper"
+
+# タイムライン（timeline.md 7章）。並びと続きの細かい確かめは TimelineQuery の spec に書く
+RSpec.describe "タイムラインの API：一覧", type: :request do
+  let(:user) { create(:user) }
+
+  before { sign_in(user) }
+
+  def timeline(params = {})
+    get "/api/timeline", params: params
+  end
+
+  def contents
+    response.parsed_body["items"].map { |item| item.dig("post", "content") }
+  end
+
+  describe "GET /api/timeline" do
+    it "全員の投稿を新しい順に返し、headCursor は一番上の投稿を指す" do
+      create(:post, user: user, content: "古い", created_at: 2.days.ago)
+      top = create(:post, content: "新しい", book: create(:book, authors: "山田太郎"), created_at: 1.day.ago,
+                          edited_at: Time.current)
+
+      timeline(tab: "all")
+
+      expect(response).to have_http_status(:ok)
+      expect(contents).to eq([ "新しい", "古い" ])
+      expect(response.parsed_body["nextCursor"]).to be_nil
+      expect(response.parsed_body["headCursor"]).to eq(top.reload.cursor)
+      item = response.parsed_body["items"].first
+      expect(item.keys).to contain_exactly("kind", "post")
+      expect(item["kind"]).to eq("post")
+      expect(item["post"]).to include("id" => top.id, "mine" => false, "canDelete" => false)
+      expect(response.parsed_body["items"].last["post"]).to include("mine" => true, "canDelete" => true)
+      expect(response.body).not_to include(top.user.email)
+    end
+
+    it "投稿がなければ空で、headCursor は null" do
+      timeline
+
+      expect(response.parsed_body).to eq("items" => [], "nextCursor" => nil, "headCursor" => nil)
+    end
+
+    it "20件ずつで、nextCursor で続きを読める" do
+      author = create(:user)
+      books = create_list(:book, 2)
+      25.times { |i| create(:post, user: author, book: books[i % 2], content: "投稿#{i}", created_at: i.minutes.ago) }
+
+      timeline
+      first = contents
+      timeline(cursor: response.parsed_body["nextCursor"])
+
+      expect(first.size).to eq(20)
+      expect(first + contents).to eq(Array.new(25) { |i| "投稿#{i}" })
+      expect(response.parsed_body["nextCursor"]).to be_nil
+    end
+
+    it "知らない tab・まだ作っていない tab は 400", openapi: false do
+      # 1つの例で同じ API を何回も呼ぶので、N+1 の見張り（Prosopite）は止める
+      Prosopite.pause do
+        [ "following", "groups", "xxx", "", [ "all" ] ].each do |tab|
+          timeline(tab: tab)
+
+          expect(response).to have_http_status(:bad_request), "tab: #{tab.inspect}"
+          expect(response.parsed_body["code"]).to eq("BAD_REQUEST")
+        end
+      end
+    end
+
+    it "読めない cursor は 400" do
+      timeline(cursor: "%%%")
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it "ログインしていなければ 401" do
+      cookies.delete("access_token")
+
+      timeline
+
+      expect(response).to have_http_status(:unauthorized)
+    end
+  end
+end
