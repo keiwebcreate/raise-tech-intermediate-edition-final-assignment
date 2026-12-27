@@ -77,6 +77,13 @@ describe('HashtagSearchTab（検索の画面の「ハッシュタグ」タブ）
     expect(wrapper.text()).toContain(PROMPT)
   })
 
+  it('手で作った長い URL の言葉も、そろえてから送る', async () => {
+    // サーバーは、そろえる前で280文字を超える言葉を受け付けない
+    await mountScreen(`${PATH}&q=${'%23'.repeat(300)}SF`)
+
+    expect(searchHashtags).toHaveBeenCalledWith('sf')
+  })
+
   it('31文字は、欄の下に文言を出して探さず、前の結果も出さない', async () => {
     const { wrapper } = await mountScreen(`${PATH}&q=sf`)
     searchHashtags.mockClear()

@@ -1,7 +1,7 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import * as likeApi from '@/features/likes/likeApi'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
@@ -11,7 +11,6 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { post } from '../../posts/__tests__/fixtures'
 
-vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
 
 const fetchHashtagPosts = vi.mocked(postsApi.fetchHashtagPosts)
@@ -120,10 +119,15 @@ describe('ハッシュタグの投稿一覧（S-10）', () => {
     expect(contents(wrapper)).toHaveLength(2)
   })
 
-  it('いいねの状態を、読んだ投稿から覚える', async () => {
+  it('読み直した投稿のいいねの状態で、前に覚えた古い状態を上書きする', async () => {
     fetchHashtagPosts.mockResolvedValue(found([tagged({ liked: true, likeCount: 3 })]))
-    vi.mocked(likeApi.unlikePost).mockResolvedValue({ liked: false, likeCount: 2 })
-    const { wrapper } = await mountScreen(URL_PATH)
+    const { wrapper, router, pinia } = await mountScreen('/search')
+    // ほかの画面で、いいねする前の状態を覚えている
+    const likes = usePostLikeStore(pinia)
+    likes.learn([tagged({ liked: false, likeCount: 2 })], likes.mark())
+
+    await router.push(URL_PATH)
+    await flushPromises()
 
     expect(wrapper.get('[data-test="like"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('[data-test="like-count"]').text()).toBe('3')

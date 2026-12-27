@@ -12,7 +12,8 @@ const TOO_LONG = `ハッシュタグは${HASHTAG_MAX_LENGTH}文字以内で入�
 
 // 続きはないが、前の言葉の遅い返事を捨てる仕組みは同じものを使う
 const { items, status, load, reset } = useCursorList<Hashtag>(async () => ({
-  ...(await searchHashtags(props.query ?? '')),
+  // 手で作った URL の言葉は長いことがあるので、そろえてから送る
+  ...(await searchHashtags(normalizeHashtagQuery(props.query ?? ''))),
   nextCursor: null,
 }))
 
