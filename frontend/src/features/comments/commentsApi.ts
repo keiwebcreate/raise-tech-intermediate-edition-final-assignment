@@ -45,7 +45,7 @@ export async function fetchReplies(
 
 export async function createComment(
   postId: number,
-  input: { content: string; parentCommentId?: number },
+  input: { content: string; parentCommentId?: number; requestKey?: string },
 ): Promise<Comment> {
   const { data } = await api.post<Comment>(`/posts/${postId}/comments`, input)
   return data

@@ -3,6 +3,7 @@ import { computed, ref, useTemplateRef } from 'vue'
 
 import { useForm } from '@/shared/form/useForm'
 import RemainingCount from '@/shared/RemainingCount.vue'
+import { createRequestKey } from '@/shared/requestKey'
 import { countCharacters, trimContent } from '@/shared/text'
 import { COMMENT_MAX_LENGTH } from './commentsApi'
 
@@ -11,9 +12,10 @@ const props = defineProps<{
   label: string // 読み上げ用の名前
   placeholder: string
   submitLabel: string
-  send: (content: string) => Promise<void>
+  send: (content: string, requestKey: string) => Promise<void> // requestKey は送り直しの番号
 }>()
 
+const requestKey = createRequestKey()
 const { errors, message, submitting, submit } = useForm({
   serverErrorMessage: 'コメントに失敗しました。時間をおいて再度お試しください',
 })
@@ -26,7 +28,8 @@ const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0)
 function onSubmit() {
   if (!canSubmit.value) return
   return submit({}, async () => {
-    await props.send(content.value)
+    await props.send(content.value, requestKey.keyFor(content.value))
+    requestKey.clear()
     content.value = '' // 失敗したときは、ここに来ないので、書いた文は残る
   })
 }

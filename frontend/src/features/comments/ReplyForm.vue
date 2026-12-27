@@ -6,7 +6,7 @@ import CommentForm from './CommentForm.vue'
 // 返信の入力欄（comment.md 4.5）。閉じてよいかは、呼ぶ側が決める
 defineProps<{
   username: string // 返信先
-  send: (content: string) => Promise<void>
+  send: (content: string, requestKey: string) => Promise<void>
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 

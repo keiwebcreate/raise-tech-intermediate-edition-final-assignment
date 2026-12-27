@@ -8,6 +8,7 @@ import type { AttachedBook } from '@/features/books/booksApi'
 import { useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import RemainingCount from '@/shared/RemainingCount.vue'
+import { createRequestKey } from '@/shared/requestKey'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
@@ -33,6 +34,8 @@ const { errors, message, submitting, submit } = useForm({
     ? SAVE_FAILED_MESSAGE
     : '投稿に失敗しました。時間をおいて再度お試しください',
 })
+
+const requestKey = createRequestKey() // 新しい投稿だけに使う
 
 const initial = props.post?.content ?? props.initialContent ?? ''
 const content = ref(initial)
@@ -81,11 +84,14 @@ function onSubmit() {
       snackbar.show('投稿を更新しました')
     } else {
       const { value: keys } = attachments.keys
-      const created = await createPost({
+      const input = {
         content: content.value,
         bookId: book.value?.id,
         media: keys.length > 0 ? keys : undefined,
-      })
+      }
+      // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
+      const created = await createPost({ ...input, requestKey: requestKey.keyFor(input) })
+      requestKey.clear()
       emitPostEvent({ type: 'created', post: created })
       snackbar.show('投稿しました')
       content.value = ''

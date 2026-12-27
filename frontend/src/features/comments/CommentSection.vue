@@ -113,8 +113,8 @@ async function loadMore() {
   }
 }
 
-async function send(content: string) {
-  const created = await createComment(props.postId, { content })
+async function send(content: string, requestKey: string) {
+  const created = await createComment(props.postId, { content, requestKey })
   if (!alive) return
   tree.value = { ...tree.value, top: addOwn(list.value, created) }
   emit('count', 1)
@@ -136,12 +136,13 @@ const threads = useReplyThreads({
   isAlive: () => alive,
 })
 
-async function sendReply(content: string) {
+async function sendReply(content: string, requestKey: string) {
   const parent = replyTarget.value
   if (!parent) return
   let created: Comment
   try {
-    created = await createComment(props.postId, { content, parentCommentId: parent.id })
+    const input = { content, parentCommentId: parent.id, requestKey }
+    created = await createComment(props.postId, input)
   } catch (error) {
     // 失敗の文言は欄の上に出るので、隠れていたら開く
     if (alive && !isRemoved(tree.value, parent)) reveal(parent)
