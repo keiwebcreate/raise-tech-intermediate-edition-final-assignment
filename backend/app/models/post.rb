@@ -2,6 +2,8 @@
 class Post < ApplicationRecord
   CONTENT_MAX_LENGTH = 280
   TYPES = %w[normal event article].freeze
+  # Post の形（PostResource）を返すときに読む関連。投稿を読む一覧は、まとめて読んでおく（N+1 を起こさない）
+  CARD_ASSOCIATIONS = %i[user book media event group].freeze
 
   belongs_to :user
   belongs_to :book, optional: true

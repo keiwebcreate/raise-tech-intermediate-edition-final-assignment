@@ -17,9 +17,8 @@ module Api
 
     private
 
-    # 「グループ」は、その機能を作るまで断る
     def check_tab
-      raise ApiError.bad_request unless [ nil, "all", "following" ].include?(params[:tab])
+      raise ApiError.bad_request unless [ nil, "all", "following", "groups" ].include?(params[:tab])
     end
 
     def position(name)

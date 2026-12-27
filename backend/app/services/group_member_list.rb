@@ -5,8 +5,7 @@ class GroupMemberList
   # [ メンバーの行の並び, nextCursor ] を返す
   def self.call(user:, group_id:, cursor:)
     position = PageCursor.decode(cursor, t: :time, i: :id)
-    group = Group.find_by(id: group_id) or raise ApiError.group_not_found
-    raise ApiError.group_members_only unless group.contents_visible_to?(user)
+    group = ReadableGroup.find!(user: user, group_id: group_id)
 
     scope = GroupMembership.where(group_id: group.id, status: "member")
     scope = scope.where(later_than(position)) if position

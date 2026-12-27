@@ -4,7 +4,7 @@ class BookPosts
   def self.call(user:, book:, position:)
     scope = Post.visible_to(user).where(book_id: book.id)
     scope = scope.older_than(position) if position
-    rows = scope.includes(:user, :book, :media, :event).newest_first.limit(PageCursor::FETCH_SIZE).to_a
+    rows = scope.includes(Post::CARD_ASSOCIATIONS).newest_first.limit(PageCursor::FETCH_SIZE).to_a
 
     PageCursor.paginate(rows) { |last| { t: last.created_at, i: last.id } }
   end

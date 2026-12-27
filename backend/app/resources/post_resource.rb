@@ -14,6 +14,8 @@ class PostResource
     post.media.map { |medium| { type: medium.media_type, key: medium.s3_key, url: MediaStorage.url(medium.s3_key) } }
   end
   attribute(:event) { |post| post.event && EventSummaryResource.new(post.event, params: params).to_h }
+  # グループの外の投稿は null
+  attribute(:group) { |post| post.group && GroupOptionResource.new(post.group).to_h }
   attributes :created_at, :edited_at
   attribute(:mine) { |post| post.user_id == params[:current_user].id }
   # グループの管理者の削除は、グループを作るときに足す

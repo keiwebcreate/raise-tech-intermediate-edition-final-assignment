@@ -72,11 +72,14 @@ Rails.application.routes.draw do
         get "/", action: :index
         get ":name/posts", action: :posts, constraints: { name: %r{[^/]+} }
       end
-      # グループ（group.md 7章）。作る・読む。postable を足すときは、{id} より前に書く
+      # グループ（group.md 7章）。作る・読む。postable は {id} より前に書く
       scope :groups, controller: :groups do
         post "/", action: :create
         get "/", action: :index
+        get "postable"
         get ":id", action: :show, constraints: { id: /\d+/ }
+        get ":id/posts", action: :posts, constraints: { id: /\d+/ }
+        get ":id/events", action: :events, constraints: { id: /\d+/ }
         get ":id/members", action: :members, constraints: { id: /\d+/ }
         get ":id/requests", action: :join_requests, constraints: { id: /\d+/ }
       end
