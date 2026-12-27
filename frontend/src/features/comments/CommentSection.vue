@@ -122,7 +122,11 @@ async function send(content: string) {
 
 // 返信
 const replyFormRef = useTemplateRef<InstanceType<typeof ReplyForm>[]>('replyForm') // 出るのは1つ
-const replying = useReplyForm(() => replyFormRef.value?.[0])
+// 返信の中の欄は、返信を隠すと一緒に隠れる
+function reveal(comment: Comment) {
+  if (comment.rootCommentId !== null) threads.open(comment.rootCommentId)
+}
+const replying = useReplyForm(() => replyFormRef.value?.[0], reveal)
 const replyTarget = computed(() => replying.target.value?.comment)
 
 const threads = useReplyThreads({
@@ -135,7 +139,14 @@ const threads = useReplyThreads({
 async function sendReply(content: string) {
   const parent = replyTarget.value
   if (!parent) return
-  const created = await createComment(props.postId, { content, parentCommentId: parent.id })
+  let created: Comment
+  try {
+    created = await createComment(props.postId, { content, parentCommentId: parent.id })
+  } catch (error) {
+    // 失敗の文言は欄の上に出るので、隠れていたら開く
+    if (alive && !isRemoved(tree.value, parent)) reveal(parent)
+    throw error
+  }
   if (!alive) return
   tree.value = addReply(tree.value, created)
   // 返信が閉じていたら開く。読み込みが失敗しても、書いた返信は出る

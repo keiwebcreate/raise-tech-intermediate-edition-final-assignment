@@ -23,10 +23,9 @@ defineSlots<{ after(props: { comment: Comment }): unknown }>() // 各コメン�
 
 const open = computed(() => props.thread?.open ?? false)
 const rows = computed(() => rowsOf(props.replies))
-const showToggle = computed(
-  () =>
-    props.comment.threadReplyCount > 0 ||
-    (open.value && props.replies.loaded.length + props.replies.own.length > 0),
+// 数は読んだときのもの。そのあと増えた返信を読めていれば、そちらに合わせる（開き直せなくならないように）
+const count = computed(() =>
+  Math.max(props.comment.threadReplyCount, props.replies.loaded.length + props.replies.own.length),
 )
 </script>
 
@@ -40,7 +39,7 @@ const showToggle = computed(
 
   <div class="replies">
     <v-btn
-      v-if="showToggle"
+      v-if="count > 0"
       class="toggle"
       variant="text"
       color="primary"
@@ -49,7 +48,7 @@ const showToggle = computed(
       data-test="toggle-replies"
       @click="emit('toggle')"
     >
-      {{ open ? '返信を隠す' : `返信を表示（${comment.threadReplyCount}件）` }}
+      {{ open ? '返信を隠す' : `返信を表示（${count}件）` }}
     </v-btn>
 
     <!-- 隠しても作り直さない（書きかけの返信を残す） -->

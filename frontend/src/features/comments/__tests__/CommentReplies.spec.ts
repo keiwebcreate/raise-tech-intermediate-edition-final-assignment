@@ -207,6 +207,41 @@ describe('CommentSection（返信）', () => {
     })
   })
 
+  describe('数より多い返信が読めたとき', () => {
+    beforeEach(() => {
+      // 一覧を読んだあとに、ほかの人の返信が増えた
+      fetchComments.mockResolvedValue(
+        pageOf([comment({ id: 1, content: '親', replyCount: 1, threadReplyCount: 1 })]),
+      )
+      fetchReplies.mockResolvedValue(
+        pageOf([myReply({ id: 11, content: '返信1' }), reply({ id: 12, content: '返信2' })]),
+      )
+      deleteComment.mockResolvedValue()
+    })
+
+    it('閉じたときの件数は、読めた数より少なくしない', async () => {
+      await open()
+      await press(toggle())
+
+      await press(toggle())
+
+      expect(toggle().text()).toBe('返信を表示（2件）')
+    })
+
+    it('自分の返信を消して数が 0 になっても、残りの返信は開き直せる', async () => {
+      await open()
+      await press(toggle())
+      await press(box('返信1').get('[data-test="delete-comment"]'))
+      await answer('confirm')
+
+      await press(toggle())
+      expect(toggle().text()).toBe('返信を表示（1件）')
+      await press(toggle())
+
+      expect(texts()).toEqual(['親', '返信2'])
+    })
+  })
+
   describe('返信の入力欄', () => {
     beforeEach(() => {
       fetchComments.mockResolvedValue(
@@ -303,6 +338,32 @@ describe('CommentSection（返信）', () => {
       await esc(true)
 
       expect(replyForm().exists()).toBe(true)
+    })
+
+    it('Safari の、変換をやめる Esc（keyCode 229）でも閉じない', async () => {
+      await open()
+      await press(replyButton('親'))
+
+      await replyInput().trigger('keydown', { key: 'Escape', keyCode: 229 })
+      await flushPromises()
+
+      expect(replyForm().exists()).toBe(true)
+    })
+
+    it('送っているあいだに別の所へ移ったら、フォーカスを奪わない', async () => {
+      let resolve!: (value: commentsApi.Comment) => void
+      createComment.mockReturnValue(new Promise((done) => (resolve = done)))
+      await open()
+      await press(replyButton('親'))
+      await send('送る')
+      const other = body().get('textarea[name="content"]').element as HTMLTextAreaElement
+      other.focus()
+
+      resolve(myReply({ id: 20, content: '送る' }))
+      await flushPromises()
+
+      expect(replyForm().exists()).toBe(false)
+      expect(document.activeElement).toBe(other)
     })
 
     it('送っているあいだは閉じない', async () => {
@@ -414,6 +475,48 @@ describe('CommentSection（返信）', () => {
       expect(replyForm().get('[role="alert"]').text()).toContain(message)
       expect(replyValue()).toBe('残す文')
       expect(texts()).toEqual(['親'])
+    })
+
+    // 返信の中の欄に書いて、返信を隠す
+    async function hideDraft() {
+      fetchComments.mockResolvedValue(
+        pageOf([
+          comment({ id: 1, content: '親', threadReplyCount: 1 }),
+          comment({ id: 2, content: '別の' }),
+        ]),
+      )
+      fetchReplies.mockResolvedValue(pageOf([reply({ id: 11, content: '返信1' })]))
+      await open()
+      await press(toggle())
+      await press(replyButton('返信1'))
+      await replyInput().setValue('書きかけ')
+    }
+
+    it('隠した書きかけの破棄をやめたら、返信を開いて、その欄へ戻る', async () => {
+      await hideDraft()
+      await press(toggle())
+
+      await press(replyButton('別の'))
+      await answer('cancel')
+
+      expect(toggle().attributes('aria-expanded')).toBe('true')
+      expect(replyForm().isVisible()).toBe(true)
+      await vi.waitFor(() => expect(document.activeElement).toBe(replyInput().element))
+    })
+
+    it('隠しているあいだに送るのに失敗したら、返信を開いて文言を見せる', async () => {
+      let reject!: (error: Error) => void
+      createComment.mockReturnValue(new Promise((_, fail) => (reject = fail)))
+      await hideDraft()
+      await replyForm().get('form').trigger('submit')
+      await press(toggle())
+
+      reject(serverError())
+      await flushPromises()
+
+      expect(toggle().attributes('aria-expanded')).toBe('true')
+      expect(replyForm().isVisible()).toBe(true)
+      expect(replyValue()).toBe('書きかけ')
     })
 
     it('「返信を隠す」では、書きかけは消えない', async () => {

@@ -10,24 +10,27 @@ defineProps<{
 }>()
 const emit = defineEmits<{ cancel: [] }>()
 
-// 日本語の変換をやめる Esc では、閉じない
+// 日本語の変換をやめる Esc では、閉じない。
+// Safari は変換が終わってから keydown が来て isComposing が false になるので、keyCode 229 も見る
 function onEscape(event: KeyboardEvent) {
-  if (event.isComposing) return
+  if (event.isComposing || event.keyCode === 229) return
   event.preventDefault()
   emit('cancel')
 }
 
 const form = useTemplateRef<InstanceType<typeof CommentForm>>('form')
+const root = useTemplateRef<HTMLElement>('root')
 
 defineExpose({
   focus: () => form.value?.focus(),
   dirty: computed(() => form.value?.dirty ?? false),
   submitting: computed(() => form.value?.submitting ?? false),
+  hasFocus: () => root.value?.contains(document.activeElement) ?? false,
 })
 </script>
 
 <template>
-  <div class="reply-form" data-test="reply-form" @keydown.esc="onEscape">
+  <div ref="root" class="reply-form" data-test="reply-form" @keydown.esc="onEscape">
     <p class="to">返信先：@{{ username }}</p>
     <CommentForm
       ref="form"
