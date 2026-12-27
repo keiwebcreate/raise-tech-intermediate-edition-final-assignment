@@ -1,5 +1,5 @@
 # TimelineItem（detailed-design.md 3.3）。今は投稿だけ（repostedBy・repostedAt はリポストを作るときに足す）。
-# params は current_user
+# params は PostResource にそのまま渡す
 class TimelineItemResource
   include Alba::Resource
 

@@ -1,11 +1,13 @@
 module Api
   # タイムラインの API（timeline.md 7章）
   class TimelineController < ApplicationController
+    include PostRendering
+
     before_action :check_tab
 
     def index
       page = TimelineQuery.page(user: current_user, position: position(:cursor), tab: params[:tab])
-      items = TimelineItemResource.new(page.posts, params: { current_user: current_user }).to_h
+      items = TimelineItemResource.new(page.posts, params: post_resource_params(page.posts)).to_h
       render json: { items: items, nextCursor: page.next_cursor, headCursor: page.head_cursor }
     end
 

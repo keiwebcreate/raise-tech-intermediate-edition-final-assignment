@@ -1,0 +1,47 @@
+require "rails_helper"
+
+# 投稿の数と「自分がしたか」をまとめて読む（like.md 4.2）
+RSpec.describe PostStats do
+  let(:viewer) { create(:user) }
+  let(:none) { create(:post) }
+  let(:mine) { create(:post) }
+  let(:others) { create(:post) }
+  let(:both) { create(:post) }
+
+  before do
+    create(:post_like, post: mine, user: viewer)
+    create_list(:post_like, 2, post: others)
+    create(:post_like, post: both, user: viewer)
+    create(:post_like, post: both)
+    # 読まない投稿のいいね
+    create(:post_like)
+  end
+
+  def stats(posts = [ none, mine, others, both ])
+    described_class.for(viewer: viewer, post_ids: posts.map(&:id))
+  end
+
+  def queries
+    count = 0
+    counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+    count
+  end
+
+  it "投稿ごとの数と、見ている人がいいねしたかを返す" do
+    result = stats
+
+    expect([ none, mine, others, both ].map { |post| result.like_count(post.id) }).to eq([ 0, 1, 2, 2 ])
+    expect([ none, mine, others, both ].map { |post| result.liked?(post.id) }).to eq([ false, true, false, true ])
+  end
+
+  it "SQL は投稿の数によらず2回" do
+    ids = [ none, mine, others, both ].map(&:id)
+
+    expect(queries { described_class.for(viewer: viewer, post_ids: ids) }).to eq(2)
+  end
+
+  it "投稿がなければ SQL を送らない" do
+    expect(queries { described_class.for(viewer: viewer, post_ids: []) }).to eq(0)
+  end
+end
