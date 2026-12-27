@@ -59,6 +59,16 @@ describe('本のページ（S-09）', () => {
     expect(wrapper.find('[role="img"][aria-label="星5つ"]').exists()).toBe(true)
   })
 
+  it('自分で付けた表紙があっても、本のページは色カードのまま', async () => {
+    vi.mocked(booksApi.fetchBook).mockResolvedValue(
+      bookDetail({ myEntry: entry({ coverUrl: 'http://127.0.0.1:9091/covers/a.webp' }) }),
+    )
+
+    const { wrapper } = await mountScreen('/books/7')
+
+    expect(wrapper.find('img[src*="covers/"]').exists()).toBe(false)
+  })
+
   it('評価も感想もないとき・手入力の本には出典を出さない', async () => {
     vi.mocked(booksApi.fetchBook).mockResolvedValue(bookDetail({ source: 'manual' }))
     vi.mocked(booksApi.fetchReviews).mockResolvedValue({ items: [], nextCursor: null })

@@ -79,6 +79,18 @@ describe('プロフィール（S-05 の「本棚」）', () => {
     expect(usePageTitleStore(pinia).current).toEqual({ path: '/users/taro', title: '山田 太郎' })
   })
 
+  it('表紙を付けた記録は画像、ほかは色カードを出す', async () => {
+    vi.mocked(bookshelfApi.fetchShelf).mockResolvedValue(
+      shelf([entry({ id: 2, coverUrl: 'http://127.0.0.1:9091/covers/a.webp' }), mine]),
+    )
+
+    const { wrapper } = await mountScreen('/users/taro')
+
+    const [withCover, without] = wrapper.findAll('[data-test="entry"]')
+    expect(withCover!.get('img').attributes('src')).toBe('http://127.0.0.1:9091/covers/a.webp')
+    expect(without!.find('img').exists()).toBe(false)
+  })
+
   it('自己紹介があれば出す', async () => {
     vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ bio: 'SF が好きです' }))
 

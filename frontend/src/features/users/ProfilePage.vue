@@ -187,7 +187,7 @@ function onRemoved(bookId: number) {
         </div>
         <ul v-else class="entries">
           <li v-for="entry in items" :key="entry.id" class="entry" data-test="entry">
-            <BookCover :title="entry.book.title" />
+            <BookCover :title="entry.book.title" :image-url="entry.coverUrl" />
             <div class="body">
               <div class="top">
                 <button
