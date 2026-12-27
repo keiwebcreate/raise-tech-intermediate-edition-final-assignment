@@ -7,14 +7,33 @@ import { useFollowStore } from '@/features/follows/followStore'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { useSnackbarStore } from '@/shared/snackbarStore'
+import type { CursorPage } from '@/shared/useCursorList'
 import { onCommentEvent } from './commentEvents'
 import CommentForm from './CommentForm.vue'
-import CommentItem from './CommentItem.vue'
+import CommentThread from './CommentThread.vue'
 import { useCommentLikeStore } from './commentLikeStore'
-import { createComment, deleteComment, fetchComments, type Comment } from './commentsApi'
-import { addOwn, addPage, emptyList, removeComment } from './commentState'
+import {
+  createComment,
+  deleteComment,
+  fetchComments,
+  fetchReplies,
+  type Comment,
+} from './commentsApi'
+import {
+  addOwn,
+  addPage,
+  addReply,
+  emptyTree,
+  isRemoved,
+  removeFromTree,
+  repliesOf,
+  rowsOf,
+} from './commentState'
+import ReplyForm from './ReplyForm.vue'
+import { useReplyForm } from './useReplyForm'
+import { useReplyThreads } from './useReplyThreads'
 
-// 投稿の詳細（S-04）のコメント欄（comment.md 4章）。別の投稿では、部品ごと作り直す
+// 投稿の詳細（S-04）のコメント欄と返信（comment.md 4章）。別の投稿では、部品ごと作り直す
 const props = defineProps<{ postId: number }>()
 // 投稿に直接付いたコメントが増えた・減った（投稿のコメント数を合わせる）
 const emit = defineEmits<{ count: [delta: number] }>()
@@ -24,7 +43,9 @@ const follows = useFollowStore()
 const likes = useCommentLikeStore()
 const snackbar = useSnackbarStore()
 
-const list = shallowRef(emptyList())
+const tree = shallowRef(emptyTree())
+const list = computed(() => tree.value.top)
+const rows = computed(() => rowsOf(list.value))
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const loadingMore = ref(false)
 const moreFailed = ref(false)
@@ -45,10 +66,10 @@ function learnMissing(error: unknown) {
 }
 
 // 読んで、フォローといいねの状態も合わせる
-async function fetchPage(cursor: string | null) {
+async function readPage(read: () => Promise<CursorPage<Comment>>) {
   const followMark = follows.mark()
   const likeMark = likes.mark()
-  const page = await fetchComments(props.postId, cursor)
+  const page = await read()
   follows.learn(
     page.items.map((comment) => comment.author),
     followMark,
@@ -56,13 +77,18 @@ async function fetchPage(cursor: string | null) {
   likes.learn(page.items, likeMark)
   return page
 }
+const fetchPage = (cursor: string | null) => readPage(() => fetchComments(props.postId, cursor))
+
+const addTop = (page: CursorPage<Comment>) => {
+  tree.value = { ...tree.value, top: addPage(list.value, page) }
+}
 
 async function load() {
   status.value = 'loading'
   try {
     const page = await fetchPage(null)
     if (!alive) return
-    list.value = addPage(list.value, page)
+    addTop(page)
     status.value = 'ready'
   } catch (error) {
     if (!alive) return
@@ -78,7 +104,7 @@ async function loadMore() {
   moreFailed.value = false
   try {
     const page = await fetchPage(cursor)
-    if (alive) list.value = addPage(list.value, page)
+    if (alive) addTop(page)
   } catch (error) {
     learnMissing(error)
     moreFailed.value = true
@@ -90,16 +116,52 @@ async function loadMore() {
 async function send(content: string) {
   const created = await createComment(props.postId, { content })
   if (!alive) return
-  list.value = addOwn(list.value, created)
+  tree.value = { ...tree.value, top: addOwn(list.value, created) }
   emit('count', 1)
 }
 
-// 一覧から外す。2回知らせが来ても、数は1回だけ減らす
+// 返信
+const replyFormRef = useTemplateRef<InstanceType<typeof ReplyForm>[]>('replyForm') // 出るのは1つ
+// 返信の中の欄は、返信を隠すと一緒に隠れる
+function reveal(comment: Comment) {
+  if (comment.rootCommentId !== null) threads.open(comment.rootCommentId)
+}
+const replying = useReplyForm(() => replyFormRef.value?.[0], reveal)
+const replyTarget = computed(() => replying.target.value?.comment)
+
+const threads = useReplyThreads({
+  tree,
+  fetchPage: (rootId, cursor) => readPage(() => fetchReplies(rootId, cursor)),
+  onGone: (rootId) => drop(rootId),
+  isAlive: () => alive,
+})
+
+async function sendReply(content: string) {
+  const parent = replyTarget.value
+  if (!parent) return
+  let created: Comment
+  try {
+    created = await createComment(props.postId, { content, parentCommentId: parent.id })
+  } catch (error) {
+    // 失敗の文言は欄の上に出るので、隠れていたら開く
+    if (alive && !isRemoved(tree.value, parent)) reveal(parent)
+    throw error
+  }
+  if (!alive) return
+  tree.value = addReply(tree.value, created)
+  // 返信が閉じていたら開く。読み込みが失敗しても、書いた返信は出る
+  if (!isRemoved(tree.value, created)) threads.open(created.rootCommentId!)
+  replying.sent(parent.id)
+}
+
+// 下に付いた返信もまとめて外す。2回知らせが来ても、数は1回だけ減らす
 function drop(id: number) {
-  if (list.value.removed.has(id)) return
-  const found = [...list.value.loaded, ...list.value.own].find((comment) => comment.id === id)
-  list.value = removeComment(list.value, id)
-  if (found && found.parentCommentId === null) emit('count', -1)
+  const before = tree.value
+  const next = removeFromTree(before, id)
+  if (next === before) return
+  tree.value = next
+  replying.drop((comment) => isRemoved(next, comment))
+  if (next.top !== before.top && next.top.removed.size > before.top.removed.size) emit('count', -1)
 }
 
 onCommentEvent((event) => drop(event.id))
@@ -151,7 +213,7 @@ async function remove() {
 watch(confirming, async (open) => {
   if (open) return
   await nextTick()
-  const removed = target.value !== null && list.value.removed.has(target.value.id)
+  const removed = target.value !== null && isRemoved(tree.value, target.value)
   const next = removed ? section.value : pressed
   next?.focus({ preventScroll: true })
 })
@@ -186,30 +248,46 @@ defineExpose({ focusInput: () => form.value?.focus() })
     </div>
     <p v-else-if="empty" class="text-center text-medium-emphasis pa-8">まだコメントはありません</p>
 
-    <ul v-if="list.loaded.length > 0" class="list">
-      <li v-for="comment in list.loaded" :key="comment.id">
-        <CommentItem :comment="comment" @remove="(button) => askRemove(comment, button)" />
-      </li>
-    </ul>
+    <ul v-if="rows.length > 0" class="list">
+      <li v-for="row in rows" :key="row.key">
+        <CommentThread
+          v-if="row.comment"
+          :comment="row.comment"
+          :replies="repliesOf(tree, row.comment.id)"
+          :thread="threads.threads.get(row.comment.id)"
+          @toggle="threads.toggle(row.comment.id)"
+          @more="threads.loadMore(row.comment.id)"
+          @reload="threads.load(row.comment.id)"
+          @reply="replying.open"
+          @remove="askRemove"
+        >
+          <template #after="{ comment }">
+            <ReplyForm
+              v-if="replyTarget?.id === comment.id"
+              ref="replyForm"
+              :username="comment.author.username"
+              :send="sendReply"
+              @cancel="replying.cancel"
+            />
+          </template>
+        </CommentThread>
 
-    <!-- 続きは、ボタンを押して読む。自分が書いたものは、この下に出る -->
-    <div v-if="list.nextCursor !== null" class="text-center pa-3">
-      <p v-if="moreFailed" role="alert" class="mb-2">{{ missing || '読み込みに失敗しました' }}</p>
-      <v-btn
-        v-if="!missing"
-        variant="text"
-        color="primary"
-        :loading="loadingMore"
-        data-test="more-comments"
-        @click="loadMore"
-      >
-        さらに表示
-      </v-btn>
-    </div>
-
-    <ul v-if="list.own.length > 0" class="list">
-      <li v-for="comment in list.own" :key="comment.id">
-        <CommentItem :comment="comment" @remove="(button) => askRemove(comment, button)" />
+        <!-- 続きは、ボタンを押して読む。自分が書いたものは、この下に出る -->
+        <div v-else class="text-center pa-3">
+          <p v-if="moreFailed" role="alert" class="mb-2">
+            {{ missing || '読み込みに失敗しました' }}
+          </p>
+          <v-btn
+            v-if="!missing"
+            variant="text"
+            color="primary"
+            :loading="loadingMore"
+            data-test="more-comments"
+            @click="loadMore"
+          >
+            さらに表示
+          </v-btn>
+        </div>
       </li>
     </ul>
 
@@ -220,6 +298,13 @@ defineExpose({ focusInput: () => form.value?.focus() })
       danger
       :loading="removing"
       @confirm="remove"
+    />
+    <ConfirmDialog
+      v-model="replying.confirming.value"
+      message="編集内容を破棄しますか？"
+      confirm-label="破棄する"
+      danger
+      @confirm="replying.discard"
     />
   </section>
 </template>

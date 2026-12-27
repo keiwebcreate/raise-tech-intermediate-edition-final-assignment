@@ -34,6 +34,15 @@ export async function fetchComments(
   return data
 }
 
+// 一番上のコメントの下に並ぶ返信すべて（返信の返信も。古い順に50件ずつ）
+export async function fetchReplies(
+  rootId: number,
+  cursor: string | null,
+): Promise<CursorPage<Comment>> {
+  const { data } = await api.get<CursorPage<Comment>>(`/comments/${rootId}/replies`, query(cursor))
+  return data
+}
+
 export async function createComment(
   postId: number,
   input: { content: string; parentCommentId?: number },

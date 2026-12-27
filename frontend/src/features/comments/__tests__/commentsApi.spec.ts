@@ -6,6 +6,7 @@ import {
   deleteComment,
   fetchCommentLikes,
   fetchComments,
+  fetchReplies,
   likeComment,
   unlikeComment,
 } from '../commentsApi'
@@ -34,6 +35,16 @@ describe('commentsApi（コメントの API）', () => {
 
     expect(api.get).toHaveBeenNthCalledWith(1, '/posts/5/comments', { params: {} })
     expect(api.get).toHaveBeenNthCalledWith(2, '/posts/5/comments', { params: { cursor: 'next' } })
+  })
+
+  it('返信の一覧はコメントの下の URL で、目印があれば付ける', async () => {
+    await fetchReplies(3, null)
+    await fetchReplies(3, 'next')
+
+    expect(api.get).toHaveBeenNthCalledWith(1, '/comments/3/replies', { params: {} })
+    expect(api.get).toHaveBeenNthCalledWith(2, '/comments/3/replies', {
+      params: { cursor: 'next' },
+    })
   })
 
   it('書くのは POST、消すのは DELETE', async () => {
