@@ -71,7 +71,7 @@ RSpec.describe PostCreator do
       end
     end
 
-    it "画像・動画はまだ付けられない" do
+    it "media が並びでない・キーの形でなければ 422" do
       [ [ "tmp/1/a.webp" ], "tmp/1/a.webp", {}, "" ].each do |value|
         expect(post_error { create_post(media: value) })
           .to eq(media: [ "画像・動画が見つかりません。選び直してください" ]), "media: #{value.inspect}"
@@ -81,6 +81,69 @@ RSpec.describe PostCreator do
     it "いくつも誤りがあれば、項目ごとに返す" do
       expect(post_error { create_post(type: "event", content: " ", media: [ "a" ]) }.keys)
         .to contain_exactly(:content, :type, :media)
+    end
+  end
+
+  describe "画像" do
+    let(:not_found) { { media: [ "画像・動画が見つかりません。選び直してください" ] } }
+
+    def keys(count)
+      %w[a b c d e].first(count).map { |letter| tmp_image_key(user, letter) }
+    end
+
+    it "一時置き場から posts/{年}/{月}/ へ写して、送った順に付ける" do
+      travel_to Time.utc(2026, 3, 5, 12) do
+        post = create_post(media: keys(4))
+
+        expect(post.media.map(&:position)).to eq([ 1, 2, 3, 4 ])
+        expect(post.media.map(&:media_type).uniq).to eq([ "image" ])
+        expect(post.media.map(&:s3_key)).to all(match(%r{\Aposts/2026/03/[0-9a-f]{32}\.webp\z}))
+        expect(s3_copies.map { |request| request[:params][:copy_source] })
+          .to eq(keys(4).map { |key| "hontomo-test/#{key}" })
+        expect(s3_copies.map { |request| request[:params][:key] }).to eq(post.media.map(&:s3_key))
+      end
+    end
+
+    it "5枚は 422 で、何も写さない" do
+      expect(post_error { create_post(media: keys(5)) }).to eq(media: [ "画像は4枚までです" ])
+      expect(s3_copies).to be_empty
+      expect(Post.count).to eq(0)
+    end
+
+    it "他人の一時置き場・正式な場所・動画・同じキー2つ・文字でない値は 422 で、何も写さない" do
+      mine = tmp_image_key(user)
+      existing = create(:post_medium).s3_key
+      [ [ tmp_image_key(create(:user)) ], [ existing ], [ mine.sub(".webp", ".mp4") ], [ "#{mine}/../x" ],
+        [ mine, mine ], [ mine, 1 ], [ mine, nil ], [ [ mine ] ], [ { "key" => mine } ] ].each do |value|
+        expect(post_error { create_post(media: value) }).to eq(not_found), "media: #{value.inspect}"
+      end
+      expect(s3_copies).to be_empty
+    end
+
+    it "本文の誤りがあれば、画像は写さない" do
+      expect(post_error { create_post(content: "", media: keys(1)) }.keys).to eq([ :content ])
+      expect(s3_copies).to be_empty
+    end
+
+    it "2枚目がもうなければ 422 にして、写した1枚目は消す" do
+      MediaStorage.client.stub_responses(:copy_object, [ MediaStorage.client.stub_data(:copy_object), "NoSuchKey" ])
+      error = nil
+
+      expect { error = post_error { create_post(media: keys(2)) } }
+        .to have_enqueued_job(S3ObjectsDeleteJob).with { |deleted| expect(deleted).to eq([ s3_copies.first[:params][:key] ]) }
+
+      expect(error).to eq(not_found)
+      expect(Post.count).to eq(0)
+    end
+
+    it "保存に失敗したら、写した画像を消し、投稿も残さない" do
+      allow(PostMedium).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "失敗")
+
+      expect { expect { create_post(media: keys(2)) }.to raise_error(ActiveRecord::StatementInvalid) }
+        .to have_enqueued_job(S3ObjectsDeleteJob)
+        .with { |deleted| expect(deleted).to eq(s3_copies.map { |request| request[:params][:key] }) }
+
+      expect(Post.count).to eq(0)
     end
   end
 

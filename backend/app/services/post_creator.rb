@@ -7,12 +7,19 @@ class PostCreator
     raise ApiError.not_group_member unless attributes[:group_id].nil?
 
     post = Post.new(user: user, book: book, post_type: "normal", content: PostInput.content(attributes[:content]))
+    media = PostMediaChange.new(user: user, value: attributes[:media])
     post.validate
     post.errors.add(:type, "投稿の種類を選び直してください") unless attributes[:type] == "normal"
-    PostInput.check_media(post, attributes[:media])
+    media.check(post, []) # validate は errors を消すので、あとに呼ぶ
     raise ActiveRecord::RecordInvalid, post if post.errors.any?
 
-    post.save!
+    # ★ファイルを写すのは、ほかの項目をすべて確かめたあと
+    media.copying(post, []) do |keys|
+      Post.transaction do
+        post.save!
+        PostMediaChange.replace(post, keys) if keys.present?
+      end
+    end
     post
   end
 end

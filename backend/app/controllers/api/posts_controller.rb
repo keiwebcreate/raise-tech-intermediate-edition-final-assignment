@@ -10,7 +10,7 @@ module Api
     end
 
     def show
-      post = Post.visible_to(current_user).includes(:user, :book).find_by(id: params[:id])
+      post = Post.visible_to(current_user).includes(:user, :book, :media).find_by(id: params[:id])
       render_post(post || raise(ApiError.post_not_found))
     end
 

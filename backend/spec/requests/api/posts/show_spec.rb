@@ -18,6 +18,19 @@ RSpec.describe "投稿の API：詳細", type: :request do
       expect(response.parsed_body["book"]).to include("id" => mine.book_id)
     end
 
+    it "画像は並び順に、type・key・期限付き URL を返す", openapi: false do
+      mine = create(:post, user: user)
+      second = create(:post_medium, post: mine, position: 2)
+      first = create(:post_medium, post: mine, position: 1)
+
+      get "/api/posts/#{mine.id}"
+
+      media = response.parsed_body["media"]
+      expect(media.map { |item| item.values_at("type", "key") })
+        .to eq([ [ "image", first.s3_key ], [ "image", second.s3_key ] ])
+      expect(media.first["url"]).to include(first.s3_key, "X-Amz-Expires=3600")
+    end
+
     it "他人の投稿は見えるが、mine と canDelete は false。メールアドレスは返さない" do
       other = create(:post)
 

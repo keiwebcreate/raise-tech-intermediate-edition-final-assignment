@@ -34,6 +34,16 @@ RSpec.describe "タイムラインの API：一覧", type: :request do
       expect(response.body).not_to include(top.user.email)
     end
 
+    # 投稿ごとに画像を1件ずつ読むと、Prosopite が失敗にする
+    it "画像の付いた投稿がいくつあっても、まとめて読む", openapi: false do
+      media = 2.times.map { |i| create(:post_medium, post: create(:post, created_at: i.minutes.ago)) }
+
+      timeline
+
+      expect(response.parsed_body["items"].map { |item| item["post"]["media"].map { |m| m["key"] } })
+        .to eq(media.map { |medium| [ medium.s3_key ] })
+    end
+
     it "投稿がなければ空で、headCursor は null" do
       timeline
 

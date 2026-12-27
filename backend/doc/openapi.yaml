@@ -916,6 +916,9 @@ paths:
                           - publishedYear
                           - isbn13
                           - source
+                        media:
+                          type: array
+                          items: {}
                         createdAt:
                           type: string
                         editedAt:
@@ -932,6 +935,7 @@ paths:
                       - content
                       - author
                       - book
+                      - media
                       - createdAt
                       - editedAt
                       - mine
@@ -1495,6 +1499,10 @@ paths:
                   type: string
                 bookId:
                   type: integer
+                media:
+                  type: array
+                  items:
+                    type: string
               required:
               - type
               - content
@@ -1555,6 +1563,21 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        key:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - type
+                      - key
+                      - url
                   createdAt:
                     type: string
                   editedAt:
@@ -1569,6 +1592,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -1771,6 +1795,9 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items: {}
                   createdAt:
                     type: string
                   editedAt:
@@ -1787,6 +1814,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -1849,6 +1877,10 @@ paths:
                   type: string
                 groupId:
                   type: integer
+                media:
+                  type: array
+                  items:
+                    type: string
                 bookId:
                   type: 'null'
       responses:
@@ -1908,6 +1940,21 @@ paths:
                     - publishedYear
                     - isbn13
                     - source
+                  media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        key:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - type
+                      - key
+                      - url
                   createdAt:
                     type: string
                   editedAt:
@@ -1924,6 +1971,7 @@ paths:
                 - content
                 - author
                 - book
+                - media
                 - createdAt
                 - editedAt
                 - mine
@@ -2076,6 +2124,9 @@ paths:
                               - publishedYear
                               - isbn13
                               - source
+                            media:
+                              type: array
+                              items: {}
                             createdAt:
                               type: string
                             editedAt:
@@ -2092,6 +2143,7 @@ paths:
                           - content
                           - author
                           - book
+                          - media
                           - createdAt
                           - editedAt
                           - mine
