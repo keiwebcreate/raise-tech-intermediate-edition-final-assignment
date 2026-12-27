@@ -11,7 +11,10 @@ class EventChange
   # 画像を写す前に確かめる。入力の誤りは post.errors に足す（post.validate は errors を消すので、そのあとに呼ぶ）。
   # ★ここで読んだ post と event には値を入れるだけで、保存しない
   def check(post)
-    event = post.event if post.post_type == "event"
+    if post.post_type == "event"
+      # 投稿を読んだあとに、同じ投稿が消されていることがある（入力の誤りではなく 404 にする）
+      event = post.event or raise ApiError.post_not_found
+    end
     # イベントの投稿は、本文だけの変更でも、中止と開始のあとは断る
     ensure_changeable(event) if event
     return if @value.nil?

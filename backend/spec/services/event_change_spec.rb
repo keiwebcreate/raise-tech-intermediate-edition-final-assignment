@@ -284,7 +284,7 @@ RSpec.describe EventChange do
   end
 
   # 参加者0人で確かめたあとに申し込みが入る形を、順番を決めて見る（ロックの中の確かめを外すと赤になる）
-  describe "#save!" do
+  describe "#check と #save!" do
     it "ロックの中で、定員をもう一度確かめる" do
       change = EventChange.new({ "capacity" => 2 })
       record = Post.find(post_record.id)
@@ -295,6 +295,17 @@ RSpec.describe EventChange do
       expect(post_error { Post.transaction { change.save!(Post.lock.find(record.id)) } })
         .to eq("CAPACITY_BELOW_PARTICIPANTS")
       expect(event.reload.capacity).to eq(3)
+    end
+
+    # 投稿を読んだあと、イベントを読む前に、同じ投稿が消されることがある
+    it "確かめる前に投稿が消されていたら、POST_NOT_FOUND" do
+      [ nil, { "capacity" => 5 } ].each do |value|
+        target = create(:event, post: create(:post, user: user, post_type: "event")).post_id
+        record = Post.find(target)
+        Post.where(id: target).delete_all
+
+        expect(post_error { EventChange.new(value).check(record) }).to eq("POST_NOT_FOUND"), value.inspect
+      end
     end
 
     it "ロックの中の入力の誤りも、event. の付いた名前で返る" do
