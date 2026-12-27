@@ -6,6 +6,7 @@ import BookLink from '@/features/books/BookLink.vue'
 import type { Book } from '@/features/books/booksApi'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { formatDeadline, formatEventPeriod } from '@/shared/date'
+import EventActions from './EventActions.vue'
 import type { EventDetail, EventSummary } from './eventsApi'
 import { countText, roleText, statusText } from './eventStatus'
 
@@ -88,6 +89,14 @@ const tone = computed(() => {
       </ul>
     </div>
     <p v-if="role" class="role" data-test="event-role">{{ role }}</p>
+
+    <EventActions
+      v-if="detailEvent"
+      :post-id="postId"
+      :event="detailEvent"
+      @change="(changed) => emit('event-change', changed)"
+      @stale="emit('event-stale')"
+    />
   </div>
 </template>
 
