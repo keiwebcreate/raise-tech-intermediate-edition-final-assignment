@@ -1,7 +1,8 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { toApiError } from '@/shared/api/errors'
+import { toApiError, type ApiError } from '@/shared/api/errors'
+import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { fetchGroup, type Group } from './groupsApi'
 
 type Options = {
@@ -10,8 +11,14 @@ type Options = {
   loaded: (group: Group) => void // グループが読めた
 }
 
+// 押したことが失敗したときに、画面の下に出す文言
+export function actionFailureMessage(error: ApiError): string {
+  return (error.status ?? 0) >= 500 ? SAVE_FAILED_MESSAGE : error.message
+}
+
 // グループのページと設定で同じ動き：URL の id のグループを読む。
-// visit() は「今の表示」の印。返事のあとで変わっていたら、ほかのグループか画面へ移っているので、返事を使わない
+// visit() は「今の表示」の印。返事のあとで変わっていたら、ほかのグループか画面へ移ったか、
+// グループが見つからなくなっているので、返事を使わない
 export function useRouteGroup({ routeName, clear, loaded }: Options) {
   const route = useRoute()
   // ほかの画面へ移る途中は null
@@ -41,6 +48,7 @@ export function useRouteGroup({ routeName, clear, loaded }: Options) {
 
   // 消えた・見てはいけないグループは、中身を残さない
   function showNotFound() {
+    currentVisit = { id: currentVisit.id }
     clear()
     group.value = null
     state.value = 'notFound'

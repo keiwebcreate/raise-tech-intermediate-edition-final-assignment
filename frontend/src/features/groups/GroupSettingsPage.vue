@@ -6,7 +6,6 @@ import UserListItem from '@/features/follows/UserListItem.vue'
 import type { UserListItem as Person } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
-import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useCursorList } from '@/shared/useCursorList'
 import GroupLoadState from './GroupLoadState.vue'
@@ -16,7 +15,7 @@ import {
   rejectRequest,
   type GroupJoinRequest,
 } from './groupsApi'
-import { useRouteGroup } from './useRouteGroup'
+import { actionFailureMessage, useRouteGroup } from './useRouteGroup'
 
 // グループの設定（S-13）。今は「承認待ち」だけ
 const follows = useFollowStore()
@@ -80,7 +79,7 @@ async function respond(kind: 'approve' | 'reject', user: Person) {
       snackbar.show(error.message)
       await removeRow(user.id)
     } else {
-      snackbar.show((error.status ?? 0) >= 500 ? SAVE_FAILED_MESSAGE : error.message)
+      snackbar.show(actionFailureMessage(error))
     }
   }
   if (asked === visit()) sending.value.delete(user.id)

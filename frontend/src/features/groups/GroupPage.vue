@@ -8,7 +8,6 @@ import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
-import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import GroupLoadState from './GroupLoadState.vue'
@@ -16,7 +15,7 @@ import GroupMark from './GroupMark.vue'
 import GroupPolicy from './GroupPolicy.vue'
 import { fetchGroup, fetchGroupMembers, joinGroup, leaveGroup, type GroupMember } from './groupsApi'
 import { canSeeMembers, doneMessage, groupAction, type GroupAction } from './groupStatus'
-import { useRouteGroup } from './useRouteGroup'
+import { actionFailureMessage, useRouteGroup } from './useRouteGroup'
 
 // グループのページ（S-12）。中身が「メンバー」だけの間は、タブでなく見出しにする
 type Sendable = Exclude<GroupAction, 'settings'>
@@ -125,7 +124,7 @@ async function send(kind: Sendable) {
     const error = toApiError(failure)
     // 通信の失敗は、参加も退会も、もう一度押して害がないので、今の表示のままにする
     if (error.code === 'GROUP_NOT_FOUND') showNotFound()
-    else snackbar.show((error.status ?? 0) >= 500 ? SAVE_FAILED_MESSAGE : error.message)
+    else snackbar.show(actionFailureMessage(error))
   }
   acting.value = false
   confirmingLeave.value = false
