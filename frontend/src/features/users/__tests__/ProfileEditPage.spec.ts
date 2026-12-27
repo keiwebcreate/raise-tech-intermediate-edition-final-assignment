@@ -37,7 +37,9 @@ describe('プロフィールの編集（S-06）', () => {
     stubBrowserForVuetify()
     vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile())
     vi.mocked(usersApi.uploadIcon).mockResolvedValue(uploaded)
-    vi.mocked(usersApi.updateProfile).mockResolvedValue(profile({ displayName: '山田', iconUrl: NEW }))
+    vi.mocked(usersApi.updateProfile).mockResolvedValue(
+      profile({ displayName: '山田', iconUrl: NEW }),
+    )
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -205,9 +207,7 @@ describe('プロフィールの編集（S-06）', () => {
   })
 
   it('500 は「保存に失敗しました。…」', async () => {
-    vi.mocked(usersApi.updateProfile).mockRejectedValue(
-      new ApiError(500, 'INTERNAL_ERROR', '失敗'),
-    )
+    vi.mocked(usersApi.updateProfile).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', '失敗'))
     const { wrapper } = await open()
 
     await save()
@@ -309,7 +309,9 @@ describe('プロフィールの編集（S-06）', () => {
 
     it('保存している間に離れたら、名前はそろえるが、画面は動かさない', async () => {
       let answer: (value: usersApi.UserProfile) => void = () => {}
-      vi.mocked(usersApi.updateProfile).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      vi.mocked(usersApi.updateProfile).mockReturnValue(
+        new Promise((resolve) => (answer = resolve)),
+      )
       const { router, pinia } = await open()
       await type('山田')
       await save()
@@ -328,7 +330,9 @@ describe('プロフィールの編集（S-06）', () => {
 
     it('確認を出している間に保存できたら、行こうとした画面へ移る', async () => {
       let answer: (value: usersApi.UserProfile) => void = () => {}
-      vi.mocked(usersApi.updateProfile).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      vi.mocked(usersApi.updateProfile).mockReturnValue(
+        new Promise((resolve) => (answer = resolve)),
+      )
       const { router } = await open()
       await type('山田')
       await save()

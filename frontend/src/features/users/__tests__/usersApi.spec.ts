@@ -36,6 +36,10 @@ describe('プロフィールを直す API（profile.md 7.1・post.md 7.1）', ()
 
     await updateProfile({ displayName: 'たろう', bio: '', iconKey: null })
 
-    expect(patch).toHaveBeenCalledWith('/users/me', { displayName: 'たろう', bio: '', iconKey: null })
+    expect(patch).toHaveBeenCalledWith('/users/me', {
+      displayName: 'たろう',
+      bio: '',
+      iconKey: null,
+    })
   })
 })

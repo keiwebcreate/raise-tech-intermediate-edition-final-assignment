@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import {
-  mdiCommentOutline,
-  mdiDeleteOutline,
-  mdiDotsHorizontal,
-  mdiPencilOutline,
-} from '@mdi/js'
+import { mdiCommentOutline, mdiDeleteOutline, mdiDotsHorizontal, mdiPencilOutline } from '@mdi/js'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 

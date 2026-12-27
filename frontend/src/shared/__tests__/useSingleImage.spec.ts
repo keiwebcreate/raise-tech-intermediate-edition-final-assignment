@@ -14,8 +14,8 @@ function picked(size = 3, name = 'a.png') {
 }
 
 describe('画像を1枚選ぶ', () => {
-  const upload = vi.fn()
-  const onChange = vi.fn()
+  const upload = vi.fn<(file: File) => Promise<typeof uploaded>>()
+  const onChange = vi.fn<() => void>()
   beforeEach(() => {
     vi.resetAllMocks()
     upload.mockResolvedValue(uploaded)
@@ -79,7 +79,11 @@ describe('画像を1枚選ぶ', () => {
       new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
       '画像の送信に失敗しました',
     ],
-    ['ほかは、サーバーの文言', new ApiError(401, 'UNAUTHENTICATED', 'ログインしてください'), 'ログインしてください'],
+    [
+      'ほかは、サーバーの文言',
+      new ApiError(401, 'UNAUTHENTICATED', 'ログインしてください'),
+      'ログインしてください',
+    ],
   ])('送れなかったとき（%s）', async (_name, failure, message) => {
     upload.mockRejectedValue(failure)
     const { url, key, error, uploading, pick } = image(OLD)
