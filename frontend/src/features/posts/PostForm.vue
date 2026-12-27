@@ -128,12 +128,7 @@ defineExpose({
 </script>
 
 <template>
-  <form
-    ref="form"
-    novalidate
-    @submit.prevent="onSubmit"
-    @keydown.enter="ignoreComposingEnter"
-  >
+  <form ref="form" novalidate @submit.prevent="onSubmit" @keydown.enter="ignoreComposingEnter">
     <v-alert v-if="message" type="error" variant="tonal" class="mb-3">{{ message }}</v-alert>
     <p v-if="notice" class="notice" data-test="notice">{{ notice }}</p>
     <v-textarea
@@ -189,12 +184,7 @@ defineExpose({
     </div>
     <!-- 部品を残して、「自分で触った日時」を覚えておく -->
     <KeepAlive>
-      <EventFields
-        v-if="isEvent"
-        v-model="eventFields"
-        :errors="errors"
-        :disabled="submitting"
-      />
+      <EventFields v-if="isEvent" v-model="eventFields" :errors="errors" :disabled="submitting" />
     </KeepAlive>
     <div class="tools">
       <div class="attach">

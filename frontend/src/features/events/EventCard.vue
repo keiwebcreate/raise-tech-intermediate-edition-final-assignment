@@ -23,7 +23,9 @@ const emit = defineEmits<{ 'event-change': [event: EventDetail]; 'event-stale': 
 const detailEvent = computed(() =>
   props.detail && 'participantsPreview' in props.event ? props.event : null,
 )
-const place = computed(() => (props.event.locationType === 'venue' ? props.event.venue : 'オンライン'))
+const place = computed(() =>
+  props.event.locationType === 'venue' ? props.event.venue : 'オンライン',
+)
 const role = computed(() => roleText(props.event))
 // 左の線と状態の文字の色（状態は、文字でも分かる）
 const tone = computed(() => {

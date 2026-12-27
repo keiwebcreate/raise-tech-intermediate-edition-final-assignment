@@ -39,9 +39,7 @@ let focusPending = false // 次に event が替わって画面に出たら、フ
 function restoreFocus() {
   const active = document.activeElement
   const lost =
-    active === document.body ||
-    root.value?.contains(active) ||
-    active?.closest(`.${confirmClass}`)
+    active === document.body || root.value?.contains(active) || active?.closest(`.${confirmClass}`)
   if (!lost) return
   const target = root.value?.querySelector('button') ?? root.value
   target?.focus({ preventScroll: true })
@@ -61,8 +59,7 @@ function press() {
   if (!canceling.value) return void apply()
   confirmation.value = {
     message: cancelMessage(props.event, new Date()),
-    done:
-      action.value === 'cancel' ? '参加を取り消しました' : 'キャンセル待ちを取り消しました',
+    done: action.value === 'cancel' ? '参加を取り消しました' : 'キャンセル待ちを取り消しました',
   }
   confirming.value = true
 }
