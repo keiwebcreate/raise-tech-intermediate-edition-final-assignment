@@ -42,6 +42,9 @@ module PageCursor
       return value if value.is_a?(Integer) && value.between?(1, MAX_ID)
     when :time
       return Time.iso8601(value) if value.is_a?(String) && TIME_FORMAT.match?(value)
+    when :section
+      # 2つの区切りがある一覧の、どちらの区切りか（detailed-design.md 2.6）
+      return value if value.is_a?(Integer) && value.between?(1, 2)
     end
     raise ApiError.bad_request
   end

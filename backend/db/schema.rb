@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000050) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000061) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -116,6 +116,33 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000050) do
     t.check_constraint "`follower_id` <> `following_id`", name: "follows_not_self"
   end
 
+  create_table "group_memberships", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "group_id", null: false
+    t.bigint "user_id", null: false
+    t.string "status", limit: 10, null: false
+    t.datetime "joined_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["group_id", "status", "joined_at"], name: "index_group_memberships_on_group_id_and_status_and_joined_at"
+    t.index ["group_id", "user_id"], name: "index_group_memberships_on_group_id_and_user_id", unique: true
+    t.index ["user_id", "status", "joined_at"], name: "index_group_memberships_on_user_id_and_status_and_joined_at"
+    t.check_constraint "(`status` = _utf8mb4'member') = (`joined_at` is not null)", name: "group_memberships_joined_at"
+    t.check_constraint "`status` in (_utf8mb4'member',_utf8mb4'pending')", name: "group_memberships_status"
+  end
+
+  create_table "groups", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "owner_id", null: false
+    t.string "name", limit: 50, null: false
+    t.string "name_normalized", limit: 200, null: false
+    t.string "description", limit: 500
+    t.string "join_policy", limit: 10, default: "open", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_groups_on_created_at"
+    t.index ["owner_id"], name: "index_groups_on_owner_id"
+    t.check_constraint "`join_policy` in (_utf8mb4'open',_utf8mb4'approval')", name: "groups_join_policy"
+  end
+
   create_table "hashtags", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "name", limit: 30, null: false
     t.datetime "last_used_at", null: false
@@ -207,6 +234,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000050) do
   add_foreign_key "events", "posts", on_delete: :cascade
   add_foreign_key "follows", "users", column: "follower_id", on_delete: :cascade
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
+  add_foreign_key "group_memberships", "groups", on_delete: :cascade
+  add_foreign_key "group_memberships", "users", on_delete: :cascade
+  add_foreign_key "groups", "users", column: "owner_id", on_delete: :cascade
   add_foreign_key "post_hashtags", "hashtags"
   add_foreign_key "post_hashtags", "posts", on_delete: :cascade
   add_foreign_key "post_likes", "posts", on_delete: :cascade

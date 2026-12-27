@@ -1851,6 +1851,969 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/groups":
+    get:
+      summary: index
+      tags:
+      - Api::Group
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: tab
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: tab がなければ参加中。メンバーのグループのあとに承認待ち
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        description:
+                          type:
+                          - string
+                          - 'null'
+                        joinPolicy:
+                          type: string
+                        memberCount:
+                          type: integer
+                        owner:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        myStatus:
+                          type:
+                          - string
+                          - 'null'
+                        createdAt:
+                          type: string
+                      required:
+                      - id
+                      - name
+                      - description
+                      - joinPolicy
+                      - memberCount
+                      - owner
+                      - myStatus
+                      - createdAt
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 知らない tab（"Joined"）は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 51文字の q は 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+    post:
+      summary: create
+      tags:
+      - Api::Group
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                joinPolicy:
+                  type: string
+                description:
+                  type: string
+              required:
+              - name
+              - joinPolicy
+      responses:
+        '201':
+          description: 説明がなければ null。同じ名前のグループがあっても作れる
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  description:
+                    type:
+                    - string
+                    - 'null'
+                  joinPolicy:
+                    type: string
+                  memberCount:
+                    type: integer
+                  owner:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                  myStatus:
+                    type: string
+                  createdAt:
+                    type: string
+                required:
+                - id
+                - name
+                - description
+                - joinPolicy
+                - memberCount
+                - owner
+                - myStatus
+                - createdAt
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 入力の誤りは 422 で、項目ごとの文言を返し、何も作らない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}":
+    get:
+      summary: show
+      tags:
+      - Api::Group
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 説明がなければ null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  description:
+                    type:
+                    - string
+                    - 'null'
+                  joinPolicy:
+                    type: string
+                  memberCount:
+                    type: integer
+                  owner:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                  myStatus:
+                    type:
+                    - string
+                    - 'null'
+                  createdAt:
+                    type: string
+                required:
+                - id
+                - name
+                - description
+                - joinPolicy
+                - memberCount
+                - owner
+                - myStatus
+                - createdAt
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/members":
+    get:
+      summary: members
+      tags:
+      - Api::Group
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 管理者が一番上の GroupMember を返す。following・followedBy は見ている自分から見た値
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                            isMe:
+                              type: boolean
+                            following:
+                              type: boolean
+                            followedBy:
+                              type: boolean
+                            bio:
+                              type:
+                              - string
+                              - 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                          - isMe
+                          - following
+                          - followedBy
+                          - bio
+                        joinedAt:
+                          type: string
+                        isOwner:
+                          type: boolean
+                      required:
+                      - user
+                      - joinedAt
+                      - isOwner
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 読めない目印は 400、ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 承認制では、退会した人は 409 で、名前が1つも入らない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/members/{username}":
+    put:
+      summary: approve
+      tags:
+      - Api::GroupMembership
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: もうメンバーなら 200 で、joinedAt は同じ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                      isMe:
+                        type: boolean
+                      following:
+                        type: boolean
+                      followedBy:
+                        type: boolean
+                      bio:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                    - isMe
+                    - following
+                    - followedBy
+                    - bio
+                  joinedAt:
+                    type: string
+                  isOwner:
+                    type: boolean
+                required:
+                - user
+                - joinedAt
+                - isOwner
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 取り下げられた申請と、いない人は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+  "/api/groups/{id}/membership":
+    delete:
+      summary: destroy
+      tags:
+      - Api::GroupMembership
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 退会すると myStatus は null で、数が減る
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  description:
+                    type: 'null'
+                  joinPolicy:
+                    type: string
+                  memberCount:
+                    type: integer
+                  owner:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                  myStatus:
+                    type: 'null'
+                  createdAt:
+                    type: string
+                required:
+                - id
+                - name
+                - description
+                - joinPolicy
+                - memberCount
+                - owner
+                - myStatus
+                - createdAt
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 管理者は 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    put:
+      summary: update
+      tags:
+      - Api::GroupMembership
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '200':
+          description: 2回呼んでも同じ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  description:
+                    type: 'null'
+                  joinPolicy:
+                    type: string
+                  memberCount:
+                    type: integer
+                  owner:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                  myStatus:
+                    type: string
+                  createdAt:
+                    type: string
+                required:
+                - id
+                - name
+                - description
+                - joinPolicy
+                - memberCount
+                - owner
+                - myStatus
+                - createdAt
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ないグループは 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/requests":
+    get:
+      summary: join_requests
+      tags:
+      - Api::Group
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 申請した順の GroupJoinRequest を返す。ほかのグループの申請は出ない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                            isMe:
+                              type: boolean
+                            following:
+                              type: boolean
+                            followedBy:
+                              type: boolean
+                            bio:
+                              type:
+                              - string
+                              - 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                          - isMe
+                          - following
+                          - followedBy
+                          - bio
+                        requestedAt:
+                          type: string
+                      required:
+                      - user
+                      - requestedAt
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 管理者のほかは、メンバーでも 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/groups/{id}/requests/{username}":
+    delete:
+      summary: reject
+      tags:
+      - Api::GroupMembership
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: 204 で申請が消え、もう一度申請できる
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 管理者のほかは 404 で、何も変わらない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/hashtags":
     get:
       summary: index
