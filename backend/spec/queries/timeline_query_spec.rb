@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# タイムラインの「すべて」（timeline.md 3章・4章・7章）
+# タイムラインの「すべて」と「フォロー中」（timeline.md 3章・4章・7章）
 RSpec.describe TimelineQuery do
   let(:user) { create(:user) }
   let(:other) { create(:user) }
@@ -140,6 +140,75 @@ RSpec.describe TimelineQuery do
     it "見せる相手（Post.visible_to）を通して数える" do
       expect(Post).to receive(:visible_to).with(user).and_call_original
 
+      new_count(nil)
+    end
+  end
+
+  describe "「フォロー中」（tab: \"following\"）" do
+    let(:followed) { create(:user) }
+
+    before { create(:follow, follower: user, following: followed) }
+
+    def page(cursor = nil)
+      TimelineQuery.page(user: user, position: PageCursor.decode(cursor, t: :time, i: :id), tab: "following")
+    end
+
+    def new_count(cursor)
+      TimelineQuery.new_count(user: user, position: PageCursor.decode(cursor, t: :time, i: :id), tab: "following")
+    end
+
+    it "自分と、フォローしている人の投稿だけ。自分をフォローしているだけの人は出ない" do
+      follower = create(:user)
+      create(:follow, follower: follower, following: user)
+      create_post("自分", at: base, user: user)
+      create_post("フォローしている人", at: base + 1, user: followed)
+      create_post("フォロワー", at: base + 2, user: follower)
+      create_post("知らない人", at: base + 3)
+
+      expect(contents(page)).to eq([ "フォローしている人", "自分" ])
+    end
+
+    it "フォローをやめた人の投稿は消える" do
+      create_post("フォローしていた人", at: base, user: followed)
+      Follow.delete_all
+
+      expect(contents(page)).to be_empty
+    end
+
+    it "誰もフォローしていなければ、自分の投稿だけ" do
+      Follow.delete_all
+      create_post("自分", at: base, user: user)
+      create_post("他人", at: base, user: followed)
+
+      expect(contents(page)).to eq([ "自分" ])
+    end
+
+    it "フォローしている人がほかの人にフォローされていても、同じ投稿は1回だけ" do
+      create(:follow, following: followed)
+      create(:follow, follower: followed, following: user)
+      create_post("1件", at: base, user: followed)
+
+      expect(contents(page)).to eq([ "1件" ])
+    end
+
+    it "マイクロ秒だけ違う投稿がページの境目をまたいでも、抜けや重なりがない" do
+      45.times { |i| create_post("投稿#{i}", at: base + Rational(i, 1_000_000), user: i.even? ? user : followed) }
+
+      expect(read_all.flatten).to eq(44.downto(0).map { |i| "投稿#{i}" })
+    end
+
+    it "new_count は、自分とフォローしていない人を数えない" do
+      create_post("自分", at: base, user: user)
+      create_post("フォローしている人", at: base, user: followed)
+      create_post("知らない人", at: base)
+
+      expect(new_count(nil)).to eq(1)
+    end
+
+    it "見せる相手（Post.visible_to）を通して読み、数える" do
+      expect(Post).to receive(:visible_to).with(user).twice.and_call_original
+
+      page
       new_count(nil)
     end
   end

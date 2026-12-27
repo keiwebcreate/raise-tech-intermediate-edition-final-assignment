@@ -54,10 +54,23 @@ RSpec.describe "タイムラインの API：一覧", type: :request do
       expect(response.parsed_body["nextCursor"]).to be_nil
     end
 
+    it "tab=following は、自分とフォローしている人の投稿だけ" do
+      followed = create(:user)
+      create(:follow, follower: user, following: followed)
+      create(:post, user: followed, content: "フォローしている人")
+      create(:post, user: user, content: "自分")
+      create(:post, content: "知らない人")
+
+      timeline(tab: "following")
+
+      expect(response.parsed_body["items"].map { |item| item.dig("post", "content") })
+        .to contain_exactly("フォローしている人", "自分")
+    end
+
     it "知らない tab・まだ作っていない tab は 400", openapi: false do
       # 1つの例で同じ API を何回も呼ぶので、N+1 の見張り（Prosopite）は止める
       Prosopite.pause do
-        [ "following", "groups", "xxx", "", [ "all" ] ].each do |tab|
+        [ "groups", "xxx", "", [ "all" ] ].each do |tab|
           timeline(tab: tab)
 
           expect(response).to have_http_status(:bad_request), "tab: #{tab.inspect}"
