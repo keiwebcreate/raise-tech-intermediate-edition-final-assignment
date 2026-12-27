@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.4 |
+| 版 | 1.5 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み） |
 | データベース | **MySQL 8.4.13**（開発は Docker、本番は RDS。[tech-stack.md](tech-stack.md) 3.3）。この文書の動きも MySQL 8.4.13 で確かめた |
@@ -398,6 +398,7 @@ SNS アプリと同じ。
 | updated_at | datetime(6) | × | 最後に変えた日時 |
 
 - 見てよい人は、この行の `group_id` と、今のグループの参加方法・メンバーかで毎回決める（5章）。参加方法を写した列は持たない（参加方法を変えたときに直す行が出ないように）
+- **`group_id` は、`groups` の表を作るとき（作る順 6）に足す**（#37 の時点では表がなく、外部キーを付けられない）。それまでは `Post.visible_to` が全部を返すが、投稿を読む所は必ずここを通す
 
 ### 3.7 `post_media`（投稿の画像・動画）
 
@@ -673,7 +674,7 @@ SNS アプリと同じ。投稿のいいねの表の名前は、要件 7章の�
 | bookshelf_entries | `(user_id, status, finished_at)` | 本棚タブの絞り込み・読了の冊数 |
 | bookshelf_entries | `(book_id, is_public, status)` | 本のページの星の平均・読んだ人の数 |
 | bookshelf_entries | `(book_id, is_public, updated_at)` | 本のページの「感想」タブ |
-| posts | `(group_id, created_at, id)` | 「すべて」タブ（`group_id IS NULL`）・グループのページ・「グループ」タブ |
+| posts | `(group_id, created_at, id)` | 「すべて」タブ（`group_id IS NULL`）・グループのページ・「グループ」タブ（`group_id` を足すまでは `(created_at, id)`。足すときに替える） |
 | posts | `(user_id, created_at, id)` | 「フォロー中」タブ・プロフィールの「投稿」タブ |
 | posts | `(book_id, created_at, id)` | 本のページの「投稿」タブ |
 | post_media | `(post_id, position)`（一意）・`s3_key`（一意） | 投稿の画像・動画を並び順で出す |
@@ -949,3 +950,4 @@ MySQL の連鎖削除は15段までで、それより深い返信があると、
 | 1.2 | 2026-12-20 | 詳細設計（[detailed-design.md](detailed-design.md)）の反映。openBD の表紙が使えないと分かり、ユーザーが「表紙は色カード＋自分の記録にアップロード」「本は NDL サーチ＋手入力」に決めたので、`books.cover_image_url` をなくし、`books.source` を足して `ndl_id` を NULL 可にし、`bookshelf_entries.cover_image_key`・S3 のキー `covers/`・消すときの順番を足した。古い通知・期限切れのトークンを消す時刻、タイムラインの SQL、ロックの書き方、消すクラス、S3 の片付けは詳細設計書を指すようにした（#17） |
 | 1.3 | 2026-12-26 | 認証の実装（#27）の反映：`refresh_tokens.token_hash` を `varchar(64)` に（Rails の `schema.rb` は `char` を書き残せない）。1.1 に、trilogy が `utf8mb4_0900_bin` を知らないことと対処を足した |
 | 1.4 | 2026-12-26 | 本・本棚の実装（#31）の反映：`books.isbn13` を `varchar(13)` に。長すぎる NDL の値の扱い（3.4） |
+| 1.5 | 2026-12-27 | 投稿の実装（#37）の反映：`posts.group_id` はグループの表を作るときに足し、それまで「すべて」の索引は `(created_at, id)`（3.6・4章） |
