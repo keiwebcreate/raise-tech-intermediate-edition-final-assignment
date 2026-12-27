@@ -17,7 +17,10 @@ class PostCreator
     # イベントの項目は、イベントの投稿だけが送れる
     event = EventInput.build(attributes[:event]) if type == "event"
     add_type_errors(post, type, attributes[:event])
-    add_event_errors(post, event) if event
+    if event
+      event.post = post
+      EventInput.add_errors(post, event)
+    end
     media.check(post, []) # validate は errors を消すので、あとに呼ぶ
     raise ActiveRecord::RecordInvalid, post if post.errors.any?
 
@@ -32,13 +35,6 @@ class PostCreator
     post.errors.add(:type, "投稿の種類を選び直してください")
   end
 
-  # 本文の誤りと一緒に1回で返せるように、event.starts_at のような名前で写す
-  def self.add_event_errors(post, event)
-    event.post = post
-    event.validate
-    event.errors.each { |error| post.errors.add(:"event.#{error.attribute}", error.message) }
-  end
-
   def self.save(post, event, keys)
     Post.transaction do
       post.save!
@@ -47,5 +43,5 @@ class PostCreator
       HashtagRecorder.call(post: post, text: post.content) # 行をつかむ時間を短くするため、最後
     end
   end
-  private_class_method :add_type_errors, :add_event_errors, :save
+  private_class_method :add_type_errors, :save
 end

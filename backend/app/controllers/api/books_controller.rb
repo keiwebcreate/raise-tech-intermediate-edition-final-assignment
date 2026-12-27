@@ -39,6 +39,14 @@ module Api
                      nextCursor: next_cursor }
     end
 
+    def events
+      # 読めない目印は、本があるかより先に 400（detailed-design.md 2.5）
+      EventPage.read_cursor(params[:cursor])
+      items, next_cursor = BookEvents.call(user: current_user, book: find_book, cursor: params[:cursor])
+      render json: { items: PostResource.new(items, params: post_resource_params(items)).to_h,
+                     nextCursor: next_cursor }
+    end
+
     private
 
     def find_book

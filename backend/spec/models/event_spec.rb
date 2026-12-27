@@ -210,4 +210,13 @@ RSpec.describe Event do
       expect(event.started?(event.starts_at)).to be(true)
     end
   end
+
+  describe "#ended?" do
+    it "終了のちょうどから true" do
+      event = build_event
+
+      expect(event.ended?(event.ends_at - 1.second)).to be(false)
+      expect(event.ended?(event.ends_at)).to be(true)
+    end
+  end
 end

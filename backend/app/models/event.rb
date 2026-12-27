@@ -29,7 +29,7 @@ class Event < ApplicationRecord
   # 見るときの状態（event.md 3.1 の順）。participant_count は参加者の数
   def status_at(now, participant_count)
     return "canceled" if canceled_at
-    return "ended" if ends_at <= now
+    return "ended" if ended?(now)
     return "ongoing" if started?(now)
     return "closed" if closed?(now)
 
@@ -43,6 +43,10 @@ class Event < ApplicationRecord
 
   def started?(now)
     starts_at <= now
+  end
+
+  def ended?(now)
+    ends_at <= now
   end
 
   private

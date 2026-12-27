@@ -1,4 +1,4 @@
-# 申し込み・取り消し・繰り上げ（event.md 4.3〜4.5、database-design.md 6章、detailed-design.md 5.2）。
+# 申し込み・取り消し・繰り上げ・中止（event.md 4.3〜4.5・4.7、database-design.md 6章、detailed-design.md 5.2）。
 # 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
 # 行のロックの順番は 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
 class EventParticipationService
@@ -28,6 +28,21 @@ class EventParticipationService
         # 通知 #8 は、ここに足す
         promote!(event)
       end
+    end
+  end
+
+  # 中止（event.md 4.7）。開催者だけ。もう中止なら何もしない。
+  # 申し込みの行は消さない（「終わったイベント」に出すため）
+  def self.call_off(event_id:, host:)
+    with_locked_event(event_id) do |event, _participations|
+      raise ApiError.post_not_found unless event.post.user_id == host.id
+      next if event.canceled_at
+
+      now = Time.current
+      raise ApiError.event_ended if event.ended?(now)
+
+      event.update!(canceled_at: now)
+      # 通知 #12 は、通知の機能でここに足す
     end
   end
 

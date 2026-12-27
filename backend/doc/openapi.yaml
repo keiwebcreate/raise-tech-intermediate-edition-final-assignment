@@ -840,6 +840,190 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/books/{id}/events":
+    get:
+      summary: events
+      tags:
+      - Api::Book
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: この本が課題本のイベントを、これから → 終わった・中止の順に返す。onlineUrl は返さない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        book:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            title:
+                              type: string
+                            authors:
+                              type: 'null'
+                            publisher:
+                              type: 'null'
+                            publishedYear:
+                              type: 'null'
+                            isbn13:
+                              type: 'null'
+                            source:
+                              type: string
+                          required:
+                          - id
+                          - title
+                          - authors
+                          - publisher
+                          - publishedYear
+                          - isbn13
+                          - source
+                        media:
+                          type: array
+                          items: {}
+                        event:
+                          type: object
+                          properties:
+                            title:
+                              type: string
+                            startsAt:
+                              type: string
+                            endsAt:
+                              type: string
+                            deadlineAt:
+                              type: string
+                            locationType:
+                              type: string
+                            venue:
+                              type: 'null'
+                            capacity:
+                              type: integer
+                            participantCount:
+                              type: integer
+                            waitingCount:
+                              type: integer
+                            status:
+                              type: string
+                            myRole:
+                              type: string
+                            myWaitingNumber:
+                              type: 'null'
+                          required:
+                          - title
+                          - startsAt
+                          - endsAt
+                          - deadlineAt
+                          - locationType
+                          - venue
+                          - capacity
+                          - participantCount
+                          - waitingCount
+                          - status
+                          - myRole
+                          - myWaitingNumber
+                        createdAt:
+                          type: string
+                        editedAt:
+                          type: 'null'
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        commentCount:
+                          type: integer
+                      required:
+                      - id
+                      - type
+                      - content
+                      - author
+                      - book
+                      - media
+                      - event
+                      - createdAt
+                      - editedAt
+                      - mine
+                      - canDelete
+                      - likeCount
+                      - liked
+                      - commentCount
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない本は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/books/{id}/posts":
     get:
       summary: posts
@@ -1851,6 +2035,172 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/events":
+    get:
+      summary: index
+      tags:
+      - Api::Event
+      responses:
+        '200':
+          description: tab=past は終わったイベント
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        book:
+                          type: 'null'
+                        media:
+                          type: array
+                          items: {}
+                        event:
+                          type: object
+                          properties:
+                            title:
+                              type: string
+                            startsAt:
+                              type: string
+                            endsAt:
+                              type: string
+                            deadlineAt:
+                              type: string
+                            locationType:
+                              type: string
+                            venue:
+                              type: 'null'
+                            capacity:
+                              type: integer
+                            participantCount:
+                              type: integer
+                            waitingCount:
+                              type: integer
+                            status:
+                              type: string
+                            myRole:
+                              type: string
+                            myWaitingNumber:
+                              type: 'null'
+                          required:
+                          - title
+                          - startsAt
+                          - endsAt
+                          - deadlineAt
+                          - locationType
+                          - venue
+                          - capacity
+                          - participantCount
+                          - waitingCount
+                          - status
+                          - myRole
+                          - myWaitingNumber
+                        createdAt:
+                          type: string
+                        editedAt:
+                          type: 'null'
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        commentCount:
+                          type: integer
+                      required:
+                      - id
+                      - type
+                      - content
+                      - author
+                      - book
+                      - media
+                      - event
+                      - createdAt
+                      - editedAt
+                      - mine
+                      - canDelete
+                      - likeCount
+                      - liked
+                      - commentCount
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 知らない tab・読めない目印は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: tab
+        in: query
+        required: false
+        schema:
+          type: string
   "/api/groups":
     get:
       summary: index
@@ -3893,6 +4243,19 @@ paths:
             schema:
               type: object
               properties:
+                event:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+                    capacity:
+                      type: integer
+                    onlineUrl:
+                      type: string
+                  required:
+                  - title
+                  - capacity
+                  - onlineUrl
                 content:
                   type: string
                 type:
@@ -3978,7 +4341,47 @@ paths:
                       - key
                       - url
                   event:
-                    type: 'null'
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      title:
+                        type: string
+                      startsAt:
+                        type: string
+                      endsAt:
+                        type: string
+                      deadlineAt:
+                        type: string
+                      locationType:
+                        type: string
+                      venue:
+                        type: 'null'
+                      capacity:
+                        type: integer
+                      participantCount:
+                        type: integer
+                      waitingCount:
+                        type: integer
+                      status:
+                        type: string
+                      myRole:
+                        type: string
+                      myWaitingNumber:
+                        type: 'null'
+                    required:
+                    - title
+                    - startsAt
+                    - endsAt
+                    - deadlineAt
+                    - locationType
+                    - venue
+                    - capacity
+                    - participantCount
+                    - waitingCount
+                    - status
+                    - myRole
+                    - myWaitingNumber
                   createdAt:
                     type: string
                   editedAt:
@@ -4042,6 +4445,33 @@ paths:
                   errors:
                     type: array
                     items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 中止したイベントは 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
                 required:
                 - code
                 - message
@@ -4414,6 +4844,129 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/posts/{id}/event_cancellation":
+    post:
+      summary: cancellation
+      tags:
+      - Api::Event
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '200':
+          description: 中止にして EventDetail を返す。開催者なので onlineUrl がある
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title:
+                    type: string
+                  startsAt:
+                    type: string
+                  endsAt:
+                    type: string
+                  deadlineAt:
+                    type: string
+                  locationType:
+                    type: string
+                  venue:
+                    type: 'null'
+                  capacity:
+                    type: integer
+                  participantCount:
+                    type: integer
+                  waitingCount:
+                    type: integer
+                  status:
+                    type: string
+                  myRole:
+                    type: string
+                  myWaitingNumber:
+                    type: 'null'
+                  participantsPreview:
+                    type: array
+                    items: {}
+                  onlineUrl:
+                    type: string
+                required:
+                - title
+                - startsAt
+                - endsAt
+                - deadlineAt
+                - locationType
+                - venue
+                - capacity
+                - participantCount
+                - waitingCount
+                - status
+                - myRole
+                - myWaitingNumber
+                - participantsPreview
+                - onlineUrl
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 他人・ふつうの投稿・ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 終了のあとは 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/posts/{id}/like":
     delete:
       summary: destroy
@@ -4642,6 +5195,163 @@ paths:
                 - errors
         '404':
           description: ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/posts/{id}/participants":
+    get:
+      summary: participants
+      tags:
+      - Api::Event
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 開催者には、キャンセル待ちの人も順番どおりに返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  host:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      iconUrl:
+                        type: 'null'
+                      isMe:
+                        type: boolean
+                      following:
+                        type: boolean
+                      followedBy:
+                        type: boolean
+                      bio:
+                        type: 'null'
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - iconUrl
+                    - isMe
+                    - following
+                    - followedBy
+                    - bio
+                  participants:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        displayName:
+                          type: string
+                        iconUrl:
+                          type: 'null'
+                        isMe:
+                          type: boolean
+                        following:
+                          type: boolean
+                        followedBy:
+                          type: boolean
+                        bio:
+                          type: string
+                      required:
+                      - id
+                      - username
+                      - displayName
+                      - iconUrl
+                      - isMe
+                      - following
+                      - followedBy
+                      - bio
+                  waitingCount:
+                    type: integer
+                  waiting:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        number:
+                          type: integer
+                        user:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                            isMe:
+                              type: boolean
+                            following:
+                              type: boolean
+                            followedBy:
+                              type: boolean
+                            bio:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                          - isMe
+                          - following
+                          - followedBy
+                          - bio
+                      required:
+                      - number
+                      - user
+                required:
+                - host
+                - participants
+                - waitingCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ふつうの投稿・ない投稿は 404
           content:
             application/json:
               schema:
