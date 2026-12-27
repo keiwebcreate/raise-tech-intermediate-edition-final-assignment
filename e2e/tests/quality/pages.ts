@@ -11,6 +11,7 @@ import {
   shelfDialog,
 } from '../../fixtures/books.ts'
 import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
+import { like, likeCount, likedUsers } from '../../fixtures/likes.ts'
 import {
   attachedBook,
   bookPicker,
@@ -69,6 +70,21 @@ async function withLongNameFollower(page: Page) {
   return { me, other }
 }
 
+// 長い表示名の相手がいいねした投稿を作り、いいねしたユーザーの一覧を開く
+export async function openLikedUsers(page: Page) {
+  const { other } = await withLongNameFollower(page)
+  const text = longText()
+  await page.goto('/')
+  await writePost(page, text)
+  await other.page.goto('/')
+  await like(other.page, text)
+  await other.page.context().close()
+  await page.reload()
+  await likeCount(page, text, 1).click()
+  await followButton(page, 'フォローバック', other.user.username).waitFor()
+  await likedUsers(page).waitFor()
+}
+
 export const TARGET_PAGES: TargetPage[] = [
   {
     name: 'ログイン',
@@ -94,7 +110,9 @@ export const TARGET_PAGES: TargetPage[] = [
     name: 'ホーム（投稿あり）',
     open: async (page) => {
       await signUp(page)
-      await writePost(page, longText())
+      const text = longText()
+      await writePost(page, text)
+      await like(page, text)
     },
   },
   {
@@ -104,7 +122,12 @@ export const TARGET_PAGES: TargetPage[] = [
       const text = longText()
       await writePost(page, text)
       await openPost(page, text)
+      await like(page, text)
     },
+  },
+  {
+    name: 'いいねしたユーザーの一覧',
+    open: openLikedUsers,
   },
   {
     name: '投稿のモーダル',

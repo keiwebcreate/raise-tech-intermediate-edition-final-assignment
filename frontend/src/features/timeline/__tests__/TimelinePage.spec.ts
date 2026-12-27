@@ -1,17 +1,20 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as timelineApi from '@/features/timeline/timelineApi'
 import type { TimelineItem } from '@/features/timeline/timelineApi'
 import * as usersApi from '@/features/users/usersApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
+import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import type { CursorPage } from '@/shared/useCursorList'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { profile } from '../../follows/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
 
+vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
 vi.mock('@/features/timeline/timelineApi')
 vi.mock('@/features/users/usersApi')
@@ -89,6 +92,49 @@ describe('TimelinePage（S-03）', () => {
     const { wrapper } = await mountScreen('/')
 
     expect(wrapper.find('textarea[name="content"]').exists()).toBe(shown)
+  })
+
+  describe('いいね', () => {
+    const hearts = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) =>
+      wrapper.findAll('[data-test="like"]').map((found) => found.attributes('aria-pressed'))
+
+    it('読み直した一覧の値で、ハートを上書きする', async () => {
+      vi.mocked(likeApi.likePost).mockResolvedValue({ liked: true, likeCount: 1 })
+      const { wrapper } = await mountScreen('/')
+      await click('[data-test="like"]')
+      expect(hearts(wrapper)[0]).toBe('true')
+
+      // 押したあとに読み直す。別の端末で取り消していた
+      await click('#timeline-tab-all')
+
+      expect(hearts(wrapper)[0]).toBe('false')
+    })
+
+    it('読み始めたあとに押した分は、届いた一覧で上書きしない', async () => {
+      vi.mocked(likeApi.likePost).mockResolvedValue({ liked: true, likeCount: 1 })
+      fetchTimeline.mockResolvedValueOnce(page([item(1)], { nextCursor: 'next' }))
+      const { wrapper } = await mountScreen('/')
+      let resolve!: (value: CursorPage<TimelineItem>) => void
+      fetchTimeline.mockReturnValue(new Promise((done) => (resolve = done)))
+      wrapper.findComponent(InfiniteScroll).vm.$emit('load') // 続きを読み始める
+      await click('[data-test="like"]')
+
+      resolve(page([item(1)])) // 古い値（いいねしていない）が届く
+      await flushPromises()
+
+      expect(hearts(wrapper)[0]).toBe('true')
+    })
+
+    it('消されていた投稿のハートを押すと、一覧から外れる', async () => {
+      vi.mocked(likeApi.likePost).mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      const { wrapper } = await mountScreen('/')
+
+      await click('[data-test="like"]') // 一番上は投稿2
+
+      expect(contents(wrapper)).toEqual(['投稿1'])
+    })
   })
 
   describe('投稿の知らせ', () => {

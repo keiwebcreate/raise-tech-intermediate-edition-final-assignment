@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import BookCover from '@/features/books/BookCover.vue'
 import FollowButton from '@/features/follows/FollowButton.vue'
+import LikeButton from '@/features/likes/LikeButton.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { formatExact, formatRelative } from '@/shared/date'
@@ -151,6 +152,8 @@ async function remove() {
         <time :datetime="post.createdAt">{{ formatExact(post.createdAt) }}</time>
         <span v-if="post.editedAt"> · 編集済み</span>
       </p>
+
+      <LikeButton :post="post" />
     </div>
 
     <ConfirmDialog

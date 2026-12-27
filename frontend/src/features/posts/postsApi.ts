@@ -4,7 +4,7 @@ import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
 
 // 投稿の API（docs/features/post.md 7.2、形は detailed-design.md 3.3）。
-// 返事の項目は、機能ができた分だけ（画像・いいねの数などは、それぞれの機能で足す）
+// 返事の項目は、機能ができた分だけ（画像などは、それぞれの機能で足す）
 export type Post = {
   id: number
   type: 'normal' | 'event' | 'article'
@@ -15,6 +15,8 @@ export type Post = {
   editedAt: string | null
   mine: boolean
   canDelete: boolean
+  likeCount: number
+  liked: boolean // 見ている自分がいいねしたか
 }
 
 // 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い

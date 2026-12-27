@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as followApi from '@/features/follows/followApi'
 import * as postsApi from '@/features/posts/postsApi'
@@ -11,6 +12,7 @@ import { user } from '../../follows/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
 
 vi.mock('@/features/follows/followApi')
+vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
 
 describe('PostPage（S-04）', () => {
@@ -133,5 +135,25 @@ describe('PostPage（S-04）', () => {
 
       expect(wrapper.find('button[aria-label^="フォロー"]').exists()).toBe(false)
     })
+  })
+
+  it('読み直した投稿の値を、いいねの状態に使う', async () => {
+    vi.mocked(postsApi.fetchPost).mockResolvedValue(postDetail({ liked: true, likeCount: 3 }))
+
+    const { wrapper } = await mountScreen('/posts/1')
+
+    expect(wrapper.get('[data-test="like"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="like-count"]').text()).toBe('3')
+  })
+
+  it('消されていた投稿のハートを押すと、ひとつ前の画面へ戻る', async () => {
+    vi.mocked(likeApi.likePost).mockRejectedValue(
+      new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+    )
+    const { router } = await mountScreen('/posts/1')
+
+    await click('[data-test="like"]')
+
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 })
