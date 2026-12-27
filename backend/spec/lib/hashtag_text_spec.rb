@@ -32,5 +32,13 @@ RSpec.describe HashtagText do
         expect(described_class.query(text)).to eq(word)
       end
     end
+
+    # NFKC は、結合する記号が長く続くと時間がかかる。サーバーだけの守り（画面は30文字で止める）
+    it "280文字を超える言葉は、そろえずに空にする" do
+      expect(described_class.query("#" * 278 + "sf")).to eq("sf")
+      expect(TextNormalizer).not_to receive(:call)
+
+      expect(described_class.query("a" + "\u0301" * 280)).to eq("")
+    end
   end
 end
