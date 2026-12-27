@@ -155,4 +155,23 @@ RSpec.describe User do
       expect(user.display_name_normalized.length).to eq(200)
     end
   end
+
+  describe "自己紹介" do
+    let(:message) { "自己紹介は160文字以内で入力してください" }
+
+    it "160文字（絵文字も1文字）まで通り、161文字は断る" do
+      expect(errors_on(:bio, bio: "📚" * 160)).to be_empty
+      expect(errors_on(:bio, bio: "あ" * 161)).to eq([ message ])
+    end
+
+    it "前後の空白と改行は取ってから数え、途中の改行は残る" do
+      expect(build(:user, bio: "　\n1行目\n2行目 ").bio).to eq("1行目\n2行目")
+      expect(errors_on(:bio, bio: " #{'あ' * 160}\n")).to be_empty
+    end
+
+    it "空になったら nil" do
+      expect(build(:user, bio: " 　\n").bio).to be_nil
+      expect(errors_on(:bio, bio: nil)).to be_empty
+    end
+  end
 end

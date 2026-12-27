@@ -4,6 +4,6 @@ class UserSummaryResource
 
   transform_keys :lower_camel
   attributes :id, :username, :display_name
-  # アイコンの機能ができるまで null（画面が初期のアイコンを出す）
-  attribute(:icon_url) { nil }
+  # 期限付きの URL（作るだけで、S3 は呼ばない）。未設定なら null（画面が初期のアイコンを出す）
+  attribute(:icon_url) { |user| user.icon_image_key && MediaStorage.url(user.icon_image_key) }
 end

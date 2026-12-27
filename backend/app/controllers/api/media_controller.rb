@@ -7,6 +7,10 @@ module Api
       render json: PostImage.upload(user: current_user, file: params[:file]), status: :created
     end
 
+    def icons
+      render json: IconImage.upload(user: current_user, file: params[:file]), status: :created
+    end
+
     def covers
       render json: CoverImage.upload(user: current_user, file: params[:file]), status: :created
     end

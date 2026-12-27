@@ -7,6 +7,7 @@ class User < ApplicationRecord
   EMAIL_FORMAT = /\A[a-z0-9.!#$%&'*+\/=?^_`{|}~-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\z/
   EMAIL_MAX_LENGTH = 254
   DISPLAY_NAME_MAX_LENGTH = 50
+  BIO_MAX_LENGTH = 160
   # 改行や NUL などの目に見えない文字（制御文字と、行・段落の区切り）。
   # 絵文字をつなぐ文字（U+200D）は含まない
   DISPLAY_NAME_FORBIDDEN = /[\p{Cc}\u2028\u2029]/
@@ -26,6 +27,8 @@ class User < ApplicationRecord
   normalizes :email, with: ->(value) { trim(value).downcase }
   normalizes :username, with: ->(value) { value.downcase }
   normalizes :display_name, with: ->(value) { trim(value) }
+  # 前後の空白と改行を取る（途中の改行は残る）。空になったら「書いていない」
+  normalizes :bio, with: ->(value) { trim(value).presence }
 
   before_save :set_display_name_normalized
 
@@ -51,6 +54,9 @@ class User < ApplicationRecord
             length: { maximum: DISPLAY_NAME_MAX_LENGTH, message: "表示名は50文字以内で入力してください" }
   validates :display_name,
             format: { without: DISPLAY_NAME_FORBIDDEN, message: "表示名に使えない文字が含まれています" }
+
+  validates :bio,
+            length: { maximum: BIO_MAX_LENGTH, message: "自己紹介は160文字以内で入力してください" }
 
   # bcrypt は NUL 文字があると例外を出す（代入した時点でハッシュ化するため）。
   # ハッシュ化せずに値だけ持ち、上の形の確かめで断る
