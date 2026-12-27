@@ -6,7 +6,7 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import type { CursorPage } from '@/shared/useCursorList'
 import { user } from '../../follows/__tests__/fixtures'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
-import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
+import { body, click, mountScreen, nextMillisecond } from '../../../shared/__tests__/mountScreen'
 import * as usersApi from '../usersApi'
 
 vi.mock('../usersApi')
@@ -74,6 +74,7 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
     const { wrapper, router } = await mountScreen('/search?tab=users')
     const push = vi.spyOn(router, 'push')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    nextMillisecond()
 
     await box().setValue('はな')
     await vi.advanceTimersByTimeAsync(300)
@@ -105,6 +106,27 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
 
     expect(searchUsers).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain(PROMPT)
+  })
+
+  it('日本語の変換中は探さず、決めると探す', async () => {
+    await mountScreen('/search?tab=users')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    nextMillisecond()
+
+    box().element.value = 'やまだ'
+    box().element.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    expect(searchUsers).not.toHaveBeenCalled()
+
+    box().element.value = '山田'
+    box().element.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }))
+    await box().trigger('compositionend')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(searchUsers).toHaveBeenCalledTimes(1)
+    expect(searchUsers).toHaveBeenCalledWith('山田', null)
   })
 
   it('変換中の Enter では送らない', async () => {
@@ -209,6 +231,7 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
   it('打った直後に結果の人を開いても、検索の画面に戻されない', async () => {
     const { router } = await mountScreen('/search?tab=users&q=hana')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    nextMillisecond()
 
     await box().setValue('hanak')
     await router.push('/no-such-page')

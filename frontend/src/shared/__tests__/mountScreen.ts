@@ -18,6 +18,13 @@ export const me = {
 // モーダルは body の下に出るので、body の中を探す
 export const body = () => new DOMWrapper(document.body)
 
+// 時計が1ミリ秒進むまで待つ。Vue は、付けたのと同じミリ秒に起きたイベントを、親の要素の処理に渡さないため、
+// 画面を出した直後に欄へ打つテストは、これを挟まないと、ときどき打ったことに気づかれない
+export function nextMillisecond() {
+  const start = Date.now()
+  while (Date.now() <= start);
+}
+
 export async function click(selector: string) {
   await body().get(selector).trigger('click')
   await flushPromises()

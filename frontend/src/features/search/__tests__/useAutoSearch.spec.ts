@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router'
 
+import { nextMillisecond } from '../../../shared/__tests__/mountScreen'
 import { useAutoSearch } from '../useAutoSearch'
 
 // 受け取る関数は、テストごとに空にする
@@ -57,6 +58,7 @@ async function open(path = '/search') {
     { global: { plugins: [router] } },
   )
   await flushPromises()
+  nextMillisecond()
   const input = () => wrapper.get<HTMLInputElement>('input')
   // 打つ。composing は日本語の変換中
   async function type(value: string, composing = false) {
