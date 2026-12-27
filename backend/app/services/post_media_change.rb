@@ -13,7 +13,11 @@ class PostMediaChange
 
   # 行を、keys の順に入れ替える（1件ずつ変えると、並び順の一意とぶつかる）
   def self.replace(post, keys)
-    PostMedium.where(post_id: post.id).delete_all
+    # post_id を指して消すと、行がないときに索引のすき間をロックし、同時の追加どうしがデッドロックする。
+    # 先に id を読み、あるときだけ id を指して消す。読み取りはロックなしでよい：
+    # 編集は、呼ぶ前にトランザクションの最初の SQL で投稿の行をロックしている。新しい投稿は、まだほかの人から見えない
+    ids = PostMedium.where(post_id: post.id).pluck(:id)
+    PostMedium.where(id: ids).delete_all if ids.any?
     keys.each.with_index(1) do |key, position|
       PostMedium.create!(post: post, media_type: "image", s3_key: key, position: position)
     end
