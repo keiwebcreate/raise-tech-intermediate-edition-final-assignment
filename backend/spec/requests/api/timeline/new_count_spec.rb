@@ -81,7 +81,7 @@ RSpec.describe "タイムラインの API：グループの新しい数", type: 
   end
 
   [ "", [ "groups" ] ].each do |tab|
-    it "tab=#{tab.inspect} は今までどおり400" do
+    it "tab=#{tab.inspect} は今までどおり400", openapi: false do
       sign_in(create(:user))
       get "/api/timeline/new_count", params: { tab: tab }
       expect(response).to have_http_status(:bad_request)

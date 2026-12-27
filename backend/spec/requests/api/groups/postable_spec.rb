@@ -22,7 +22,7 @@ RSpec.describe "グループの API：投稿できる場所", type: :request do
     expect(response.parsed_body).to eq("items" => expected.map { |group| group_option(group) })
   end
 
-  it "0件では items だけの空配列" do
+  it "0件では items だけの空配列", openapi: false do
     get "/api/groups/postable"
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).to eq("items" => [])

@@ -97,7 +97,7 @@ RSpec.describe "投稿の API：作る", type: :request do
       expect(Post.sole.user).to eq(user)
     end
 
-    it "グループはまだ使えないので 409" do
+    it "投稿できないグループは 409" do
       submit(groupId: 1)
 
       expect(response).to have_http_status(:conflict)
@@ -188,7 +188,7 @@ RSpec.describe "投稿の API：グループ指定", type: :request do
   end
 
   %w[normal event].each do |type|
-    it "#{type} を groupId で作り、group は3項目だけ返す" do
+    it "#{type} の投稿を groupId で作り、Post を返す" do
       create(:group_membership, group: group, user: user)
       input = event_input.transform_keys { |key| key.to_s.camelize(:lower) }
       submit(type: type, groupId: group.id, event: (input if type == "event"))
@@ -199,7 +199,7 @@ RSpec.describe "投稿の API：グループ指定", type: :request do
     end
   end
 
-  it "退会後の送り直しも 201 で前の投稿を返す" do
+  it "退会後の送り直しも 201 で前の投稿を返す", openapi: false do
     membership = create(:group_membership, group: group, user: user)
     Prosopite.pause do
       submit(groupId: group.id, requestKey: "b" * 32)
@@ -213,7 +213,7 @@ RSpec.describe "投稿の API：グループ指定", type: :request do
     expect(Post.count).to eq(1)
   end
 
-  it "グループ不許可は決まった文言の 409 で、投稿もイベントも画像も作らない" do
+  it "グループ不許可は決まった文言の 409 で、投稿もイベントも画像も作らない", openapi: false do
     submit(type: "event", groupId: group.id, content: "", event: {}, media: [ tmp_image_key(user) ])
     expect(response).to have_http_status(:conflict)
     expect(response.parsed_body).to eq("code" => "NOT_GROUP_MEMBER", "message" => "このグループには投稿できません", "errors" => [])

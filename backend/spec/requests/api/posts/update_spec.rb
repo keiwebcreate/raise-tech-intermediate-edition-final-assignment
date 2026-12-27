@@ -23,7 +23,7 @@ RSpec.describe "投稿の API：直す", type: :request do
       expect(response.parsed_body["createdAt"]).to eq(target.reload.created_at.iso8601(3))
     end
 
-    it "何も変わらなければ editedAt は null" do
+    it "何も変わらなければ editedAt は null", openapi: false do
       edit(content: "はじめの本文", type: "article", groupId: 1)
 
       expect(response).to have_http_status(:ok)
@@ -123,7 +123,7 @@ RSpec.describe "投稿の API：直す", type: :request do
   end
 end
 
-RSpec.describe "投稿の API：退会後の編集と削除", type: :request do
+RSpec.describe "投稿の API：退会後の編集と削除", type: :request, openapi: false do
   include GroupPostsHelpers
   let(:user) { create(:user) }
   let(:group) { create(:group, :approval) }
@@ -148,5 +148,22 @@ RSpec.describe "投稿の API：退会後の編集と削除", type: :request do
     delete "/api/posts/#{target.id}"
     expect(response).to have_http_status(:no_content)
     expect(Post.exists?(target.id)).to be(false)
+  end
+end
+
+RSpec.describe "投稿の API：グループ投稿の更新", type: :request do
+  include GroupPostsHelpers
+
+  it "投稿を更新して Post を返す" do
+    user = create(:user)
+    group = create(:group, :approval, owner: user)
+    target = create(:post, user: user, group: group)
+    sign_in(user)
+
+    patch "/api/posts/#{target.id}", params: { content: "更新した本文" }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("id" => target.id, "content" => "更新した本文", "group" => group_option(group))
+    expect(target.reload.group_id).to eq(group.id)
   end
 end

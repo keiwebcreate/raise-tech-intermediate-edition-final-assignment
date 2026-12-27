@@ -123,7 +123,7 @@ RSpec.describe "タイムラインの API：グループタブ", type: :request 
     expect(response.parsed_body.fetch("headCursor")).to eq(target.reload.cursor)
   end
 
-  it "参加していなければ空の成功" do
+  it "参加していなければ空の成功", openapi: false do
     sign_in(create(:user))
     get "/api/timeline", params: { tab: "groups" }
     expect(response).to have_http_status(:ok)

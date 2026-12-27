@@ -145,7 +145,7 @@ RSpec.describe "グループの API：一覧", type: :request do
   end
 end
 
-RSpec.describe "グループの API：一覧には取り消し件数を含めない", type: :request do
+RSpec.describe "グループの API：一覧には取り消し件数を含めない", type: :request, openapi: false do
   %w[joined explore].each do |tab|
     it "#{tab} の Group には applicationsToCancel のキーがない" do
       user = create(:user)

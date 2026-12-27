@@ -26,7 +26,7 @@ RSpec.describe "グループの API：イベント", type: :request do
     expect(response.parsed_body.fetch("items").map { |row| row.fetch("group") }).to all(eq(group_option(private_group)))
   end
 
-  it "これからと終了の境目をまたいで20件ずつ、抜けも重複もない" do
+  it "これからと終了の境目をまたいで20件ずつ、抜けも重複もない", openapi: false do
     create(:group_membership, group: private_group, user: reader)
     upcoming = 19.times.map { |i| group_event(group: private_group, starts_at: (i + 1).days.from_now) }
     past = 3.times.map { |i| group_event(group: private_group, starts_at: (i + 1).days.ago, ends_at: 1.hour.ago) }
@@ -43,7 +43,7 @@ RSpec.describe "グループの API：イベント", type: :request do
     end
   end
 
-  it "20件ちょうどなら次の目印はない" do
+  it "20件ちょうどなら次の目印はない", openapi: false do
     create(:group_membership, group: private_group, user: reader)
     20.times { group_event(group: private_group) }
     get "/api/groups/#{private_group.id}/events"

@@ -24,7 +24,7 @@ RSpec.describe "グループの API：1件", type: :request do
     end
 
     { "member" => [], "pending" => [ :pending ] }.each do |status, traits|
-      it "myStatus は #{status}" do
+      it "myStatus は #{status}", openapi: false do
         create(:group_membership, *traits, group: group, user: user)
 
         get "/api/groups/#{group.id}"
@@ -33,10 +33,12 @@ RSpec.describe "グループの API：1件", type: :request do
       end
     end
 
-    it "説明がなければ null" do
-      get "/api/groups/#{create(:group, owner: owner).id}"
+    it "グループの詳細を返す" do
+      target = create(:group, owner: owner)
+      get "/api/groups/#{target.id}"
 
-      expect(response.parsed_body["description"]).to be_nil
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("id" => target.id, "description" => nil, "applicationsToCancel" => 0)
     end
 
     it "管理者の myStatus は owner", openapi: false do
@@ -64,7 +66,7 @@ RSpec.describe "グループの API：1件", type: :request do
   end
 end
 
-RSpec.describe "グループの API：取り消しになる件数", type: :request do
+RSpec.describe "グループの API：取り消しになる件数", type: :request, openapi: false do
   include_context "退会すると取り消す申し込みの準備"
 
   %w[member owner pending stranger].each do |role|

@@ -210,7 +210,7 @@ RSpec.describe "イベントの API：申し込み", type: :request do
   end
 end
 
-RSpec.describe "申し込みの API：確認したあとに退会", type: :request do
+RSpec.describe "申し込みの API：確認したあとに退会", type: :request, openapi: false do
   include GroupPostsHelpers
 
   it "コントローラーでは見えたが、サービスまでに退会したら 404 で行を作らない" do

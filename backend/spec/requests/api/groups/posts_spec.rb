@@ -31,7 +31,7 @@ RSpec.describe "グループの API：投稿", type: :request do
     end
   end
 
-  it "20件ちょうどなら次の目印はない" do
+  it "20件ちょうどなら次の目印はない", openapi: false do
     create(:group_membership, group: private_group, user: reader)
     create_list(:post, 20, group: private_group)
     get "/api/groups/#{private_group.id}/posts"

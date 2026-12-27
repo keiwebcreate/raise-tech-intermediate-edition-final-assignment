@@ -11,7 +11,7 @@ RSpec.shared_examples "グループの中身を読む順番" do |section|
   end
 
   [ "missing", "private" ].each do |kind|
-    it "#{kind}：読めない目印の 400 が 404・409 より先" do
+    it "#{kind}：読めない目印の 400 が 404・409 より先", openapi: (kind == "missing") do
       id = kind == "missing" ? 0 : private_group.id
       get "/api/groups/#{id}/#{section}", params: { cursor: "x" }
       expect(response).to have_http_status(:bad_request)
@@ -27,7 +27,7 @@ RSpec.shared_examples "グループの中身を読む順番" do |section|
   end
 
   %w[stranger pending left].each do |role|
-    it "承認制の #{role} は 409" do
+    it "承認制の #{role} は 409", openapi: (role == "stranger") do
       create(:group_membership, :pending, group: private_group, user: reader) if role == "pending"
       create(:group_membership, group: private_group, user: reader).destroy! if role == "left"
       get "/api/groups/#{private_group.id}/#{section}"
@@ -37,7 +37,7 @@ RSpec.shared_examples "グループの中身を読む順番" do |section|
     end
   end
 
-  it "誰でも入れるグループはメンバーでなくても読める" do
+  it "誰でも入れるグループはメンバーでなくても読める", openapi: false do
     group = create(:group)
     get "/api/groups/#{group.id}/#{section}"
     expect(response).to have_http_status(:ok)

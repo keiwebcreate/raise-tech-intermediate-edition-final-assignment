@@ -27,7 +27,16 @@ RSpec.describe "投稿の API：グループの読み込み回数", type: :reque
   end
 
   %w[timeline book_posts book_events hashtag profile my_events].each do |place|
-    it "#{place}：投稿数3件を保ち、グループが1つでも3つでも SQL の本数は同じ" do
+    description = {
+      "timeline" => "グループの投稿を TimelineItem の形で返す",
+      "book_posts" => "本に付いたグループの投稿を Post の形で返す",
+      "book_events" => "本に付いたグループのイベントを Post の形で返す",
+      "hashtag" => "ハッシュタグの付いたグループの投稿を返す",
+      "profile" => "プロフィールのグループ投稿を TimelineItem の形で返す",
+      "my_events" => "自分が開いたグループのイベントを返す"
+    }.fetch(place)
+    # group の object / null の両方を仕様書に残す。SQL 本数の確認は、従来どおり同じ例で行う。
+    it description, openapi: true do
       Prosopite.pause do
         posts = 3.times.map do
           target = create(:post, group: group, user: viewer, book: book, post_type: "event", content: "#読書比較")
