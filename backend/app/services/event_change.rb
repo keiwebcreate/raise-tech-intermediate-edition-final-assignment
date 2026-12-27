@@ -61,7 +61,8 @@ class EventChange
     EventInput.assign(event, @value)
     return unless event.capacity
 
+    # 参加者がいないときの 0 や負の数は、409 ではなく入力の誤り
     count = participations.where(status: "participating").count
-    raise ApiError.capacity_below_participants(count) if event.capacity < count
+    raise ApiError.capacity_below_participants(count) if count.positive? && event.capacity < count
   end
 end

@@ -200,6 +200,16 @@ RSpec.describe EventChange do
       expect(post_error { edit({ "capacity" => 1 }) }).to eq("event.capacity": [ "定員は2〜100人で入力してください" ])
     end
 
+    it "参加者がいなければ、おかしな数は 409 ではなく入力の誤り" do
+      EventParticipation.where(event_id: event.id).delete_all
+
+      [ -1, 0, 10**30 ].each do |value|
+        expect(post_error { edit({ "capacity" => value }) })
+          .to eq("event.capacity": [ "定員は2〜100人で入力してください" ]), value.to_s
+      end
+      expect(event.reload.capacity).to eq(3)
+    end
+
     it "キャンセル待ちは数えない" do
       participate(status: "waiting")
       event.update_columns(deadline_at: 1.hour.ago)
