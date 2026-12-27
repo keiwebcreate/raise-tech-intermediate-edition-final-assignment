@@ -4,17 +4,24 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BookCover from '@/features/books/BookCover.vue'
+import FollowButton from '@/features/follows/FollowButton.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { formatExact, formatRelative } from '@/shared/date'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useComposerStore } from './composerStore'
 import { emitPostEvent } from './postEvents'
-import { deletePost, type Post } from './postsApi'
+import { deletePost, type Post, type PostDetail } from './postsApi'
 import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
-const props = defineProps<{ post: Post; detail?: boolean }>()
+const props = defineProps<{ post: Post | PostDetail; detail?: boolean }>()
+
+// 投稿した人のフォローのボタンは、詳細だけに出す
+const followTarget = computed(() => {
+  const { author } = props.post
+  return props.detail && 'following' in author ? author : null
+})
 
 const router = useRouter()
 const route = useRoute()
@@ -94,6 +101,8 @@ async function remove() {
             <span v-if="post.editedAt" class="muted">編集済み</span>
           </template>
         </div>
+
+        <FollowButton v-if="followTarget" :user="followTarget" class="ml-auto" />
 
         <v-menu v-if="post.mine || post.canDelete" location="bottom end">
           <template #activator="{ props: menu }">

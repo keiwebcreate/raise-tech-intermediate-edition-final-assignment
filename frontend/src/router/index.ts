@@ -48,6 +48,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/users/ProfilePage.vue'),
     meta: { back: true },
   },
+  // フォロー・フォロワーの一覧（S-07）。見出し（@ユーザー名）は画面が入れる
+  {
+    path: '/users/:username/:list(following|followers)',
+    name: 'follow-list',
+    component: () => import('@/features/follows/FollowListPage.vue'),
+    meta: { back: true },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',

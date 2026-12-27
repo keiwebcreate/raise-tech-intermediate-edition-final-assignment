@@ -10,6 +10,7 @@ import {
   saveRecord,
   shelfDialog,
 } from '../../fixtures/books.ts'
+import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
 import {
   attachedBook,
   attachImages,
@@ -22,7 +23,7 @@ import {
   postCard,
   writePost,
 } from '../../fixtures/posts.ts'
-import { signUp } from '../../fixtures/user.ts'
+import { newUser, signUp } from '../../fixtures/user.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
@@ -69,6 +70,17 @@ async function writeImagePost(page: Page) {
   await composeDialog(page).getByRole('button', { name: '投稿する' }).click()
   await postCard(page, text).getByRole('img', { name: '画像4' }).waitFor()
   return text
+}
+
+// はみ出しを確かめるための、長い表示名（50文字）の相手を作る。相手は自分をフォローしている
+async function withLongNameFollower(page: Page) {
+  const me = await signUp(page)
+  const other = await signUpAnother(page, {
+    ...newUser(),
+    displayName: 'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWX',
+  })
+  await follow(other.page, me.username)
+  return { me, other }
 }
 
 export const TARGET_PAGES: TargetPage[] = [
@@ -230,6 +242,54 @@ export const TARGET_PAGES: TargetPage[] = [
       const { user, book } = await withRecord(page)
       await page.goto(`/users/${user.username}`)
       await page.getByRole('button', { name: book.title }).waitFor()
+    },
+  },
+  {
+    name: '他の人のプロフィール（フォローされている形）',
+    open: async (page) => {
+      const { other } = await withLongNameFollower(page)
+      await other.page.context().close()
+      await page.goto(`/users/${other.user.username}`)
+      await followButton(page, 'フォローバック', other.user.username).waitFor()
+    },
+  },
+  {
+    name: 'フォロワーの一覧',
+    open: async (page) => {
+      const { me, other } = await withLongNameFollower(page)
+      await other.page.context().close()
+      await page.goto(`/users/${me.username}/followers`)
+      await followButton(page, 'フォローバック', other.user.username).waitFor()
+    },
+  },
+  {
+    name: 'ホームの「フォロー中」（投稿あり）',
+    open: async (page) => {
+      await signUp(page)
+      await writePost(page, longText())
+      await page.getByRole('tab', { name: 'フォロー中' }).click()
+      await page.locator('article').first().waitFor()
+    },
+  },
+  {
+    name: 'ホームの「フォロー中」（空）',
+    open: async (page) => {
+      await signUp(page)
+      await page.getByRole('tab', { name: 'フォロー中' }).click()
+      await page.getByText('まだ誰もフォローしていません').waitFor()
+    },
+  },
+  {
+    name: '他の人の投稿の詳細',
+    open: async (page) => {
+      const { other } = await withLongNameFollower(page)
+      const text = longText()
+      await other.page.goto('/')
+      await writePost(other.page, text)
+      const path = await openPost(other.page, text)
+      await other.page.context().close()
+      await page.goto(path)
+      await followButton(page, 'フォローバック', other.user.username).waitFor()
     },
   },
   {

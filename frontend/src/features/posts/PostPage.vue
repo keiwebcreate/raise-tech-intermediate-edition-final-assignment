@@ -4,18 +4,20 @@ import { useRoute } from 'vue-router'
 
 import { toApiError } from '@/shared/api/errors'
 import { useGoBack } from '@/shared/layout/useGoBack'
+import { useFollowStore } from '@/features/follows/followStore'
 import PostCard from './PostCard.vue'
 import { onPostEvent } from './postEvents'
-import { fetchPost, type Post } from './postsApi'
+import { fetchPost, type PostDetail } from './postsApi'
 
 // 投稿の詳細（S-04）。コメントは、コメントの機能で足す
 const route = useRoute()
 const goBack = useGoBack()
+const follows = useFollowStore()
 
 // ほかの画面へ移る途中は null
 const postId = computed(() => (route.name === 'post' ? Number(route.params.id) : null))
 
-const post = shallowRef<Post | null>(null)
+const post = shallowRef<PostDetail | null>(null)
 const state = ref<'loading' | 'ready' | 'notFound' | 'failed'>('loading')
 let shownId = 0
 let generation = 0
@@ -25,9 +27,11 @@ async function load() {
   const current = generation
   state.value = 'loading'
   post.value = null
+  const mark = follows.mark()
   try {
     const found = await fetchPost(shownId)
     if (current !== generation) return
+    follows.learn([found.author], mark)
     post.value = found
     state.value = 'ready'
   } catch (failure) {
@@ -47,7 +51,10 @@ watch(
 )
 
 onPostEvent((event) => {
-  if (event.type === 'updated' && event.post.id === post.value?.id) post.value = event.post
+  if (event.type === 'updated' && event.post.id === post.value?.id) {
+    // 知らせの投稿の author には、フォローの項目がないので、今のを残す
+    post.value = { ...event.post, author: post.value.author }
+  }
   if (event.type === 'deleted' && event.id === post.value?.id) void goBack()
 })
 </script>

@@ -2,12 +2,15 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { emitPostEvent } from '@/features/posts/postEvents'
+import * as followApi from '@/features/follows/followApi'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
-import { post } from './fixtures'
+import { user } from '../../follows/__tests__/fixtures'
+import { post, postDetail } from './fixtures'
 
+vi.mock('@/features/follows/followApi')
 vi.mock('@/features/posts/postsApi')
 
 describe('PostPage（S-04）', () => {
@@ -15,7 +18,7 @@ describe('PostPage（S-04）', () => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
     vi.mocked(postsApi.fetchPost).mockImplementation(async (id) =>
-      post({ id, content: `投稿${id}` }),
+      postDetail({ id, content: `投稿${id}` }),
     )
   })
   afterEach(() => {
@@ -50,7 +53,7 @@ describe('PostPage（S-04）', () => {
   it('ほかの失敗は「読み込みに失敗しました」で、もう一度読める', async () => {
     vi.mocked(postsApi.fetchPost)
       .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE))
-      .mockResolvedValue(post({ content: '読めた' }))
+      .mockResolvedValue(postDetail({ content: '読めた' }))
 
     const { wrapper } = await mountScreen('/posts/1')
     expect(wrapper.text()).toContain('読み込みに失敗しました')
@@ -84,5 +87,51 @@ describe('PostPage（S-04）', () => {
 
     expect(router.currentRoute.value.path).toBe('/posts/1')
     expect(wrapper.text()).toContain('投稿1')
+  })
+
+  describe('投稿した人のフォロー', () => {
+    const other = () =>
+      postDetail({
+        mine: false,
+        canDelete: false,
+        author: user({ id: 2, username: 'hanako', displayName: '花子' }),
+      })
+
+    beforeEach(() => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(other())
+      vi.mocked(followApi.followUser).mockResolvedValue({ following: true, followerCount: 1 })
+    })
+
+    it('他の人の投稿には、ボタンを出す', async () => {
+      await mountScreen('/posts/1')
+
+      await click('button[aria-label="フォローする（@hanako）"]')
+
+      expect(followApi.followUser).toHaveBeenCalledWith('hanako')
+    })
+
+    it('直したという知らせ（author にフォローの項目がない）でも、ボタンは残る', async () => {
+      const { wrapper } = await mountScreen('/posts/1')
+
+      emitPostEvent({
+        type: 'updated',
+        post: post({
+          content: '直した',
+          author: { id: 2, username: 'hanako', displayName: '花子', iconUrl: null },
+        }),
+      })
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('直した')
+      expect(wrapper.find('button[aria-label="フォローする（@hanako）"]').exists()).toBe(true)
+    })
+
+    it('自分の投稿には、ボタンを出さない', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(postDetail())
+
+      const { wrapper } = await mountScreen('/posts/1')
+
+      expect(wrapper.find('button[aria-label^="フォロー"]').exists()).toBe(false)
+    })
   })
 })

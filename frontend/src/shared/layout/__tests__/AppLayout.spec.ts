@@ -9,6 +9,7 @@ import * as authApi from '@/features/auth/authApi'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useReadSuggestionStore } from '@/features/bookshelf/readSuggestionStore'
 import { useComposerStore } from '@/features/posts/composerStore'
+import * as usersApi from '@/features/users/usersApi'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { ApiError } from '@/shared/api/errors'
@@ -16,9 +17,11 @@ import AppLayout from '@/shared/layout/AppLayout.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { entry } from '../../../features/books/__tests__/fixtures'
+import { profile } from '../../../features/follows/__tests__/fixtures'
 import { stubBrowserForVuetify } from '../../__tests__/browserStubs'
 
 vi.mock('@/features/auth/authApi')
+vi.mock('@/features/users/usersApi')
 
 const me = {
   id: 1,
@@ -59,6 +62,9 @@ describe('AppLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
+    vi.mocked(usersApi.fetchProfile).mockResolvedValue(
+      profile({ id: 1, username: 'taro', isMe: true }),
+    )
   })
 
   it('読了のおすすめは、どの画面でもここで出す', async () => {
@@ -278,5 +284,53 @@ describe('AppLayout', () => {
     )
     expect(auth.user).toEqual(me)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  describe('引き出しのフォロー数（M-08）', () => {
+    const open = 'button[aria-label="メニューを開く"]'
+    const links = () =>
+      body()
+        .findAll('.v-navigation-drawer .counts a')
+        .map((link) => [link.attributes('href'), link.text().replace(/\s+/g, ' ')])
+
+    it('開くたびに読み、S-07 へのリンクを出す。押すと閉じる', async () => {
+      const { router } = await mountAt(375)
+      expect(usersApi.fetchProfile).not.toHaveBeenCalled()
+
+      await click(open)
+
+      expect(usersApi.fetchProfile).toHaveBeenCalledWith('me')
+      expect(links()).toEqual([
+        ['/users/taro/following', '12 フォロー'],
+        ['/users/taro/followers', '34 フォロワー'],
+      ])
+      await click('.v-navigation-drawer a[href="/users/taro/following"]')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro/following'))
+      expect(body().get('.v-navigation-drawer').classes()).not.toContain(
+        'v-navigation-drawer--active',
+      )
+    })
+
+    it('読めるまでと、失敗のときは何も出さない', async () => {
+      vi.mocked(usersApi.fetchProfile).mockRejectedValue(
+        new ApiError(null, 'NETWORK_ERROR', '通信に失敗しました'),
+      )
+      await mountAt(375)
+
+      await click(open)
+
+      expect(links()).toEqual([])
+      expect(body().get('.v-navigation-drawer').text()).not.toContain('フォロワー')
+    })
+
+    it('利用者が替わったら消す', async () => {
+      const { auth } = await mountAt(375)
+      await click(open)
+
+      auth.user = { ...me, id: 2, username: 'jiro' }
+      await flushPromises()
+
+      expect(links()).toEqual([])
+    })
   })
 })

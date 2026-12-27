@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as booksApi from '@/features/books/booksApi'
 import * as bookshelfApi from '@/features/bookshelf/bookshelfApi'
+import * as followApi from '@/features/follows/followApi'
 import * as usersApi from '@/features/users/usersApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
@@ -12,6 +13,7 @@ import { book, entry } from '../../books/__tests__/fixtures'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
+vi.mock('@/features/follows/followApi')
 vi.mock('@/features/users/usersApi')
 
 const profile = (values: Partial<usersApi.UserProfile> = {}): usersApi.UserProfile => ({
@@ -20,9 +22,13 @@ const profile = (values: Partial<usersApi.UserProfile> = {}): usersApi.UserProfi
   displayName: '山田 太郎',
   iconUrl: null,
   isMe: true,
+  following: false,
+  followedBy: false,
   bio: null,
   joinedAt: '2026-12-01T00:00:00.000Z',
   readCount: 25,
+  followingCount: 12,
+  followerCount: 34,
   ...values,
 })
 const shelf = (items: bookshelfApi.BookshelfEntry[], nextCursor: string | null = null) => ({
@@ -278,5 +284,48 @@ describe('プロフィール（S-05 の「本棚」）', () => {
 
     expect(usersApi.fetchProfile).toHaveBeenLastCalledWith('hanako')
     expect(bookshelfApi.fetchShelf).toHaveBeenLastCalledWith('hanako', 'all', null)
+  })
+
+  describe('フォロー', () => {
+    const other = (values: Partial<usersApi.UserProfile> = {}) =>
+      profile({ id: 2, username: 'hanako', displayName: '花子', isMe: false, ...values })
+    const count = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper'], name: string) =>
+      wrapper.get(`a[href="/users/hanako/${name}"]`).text().replace(/\s+/g, ' ')
+
+    it('人数は、一覧（S-07）へのリンク', async () => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(other())
+
+      const { wrapper } = await mountScreen('/users/hanako')
+
+      expect(count(wrapper, 'following')).toBe('12 フォロー')
+      expect(count(wrapper, 'followers')).toBe('34 フォロワー')
+    })
+
+    it('他の人にはボタンを出し、押すとフォロワーの数がすぐ増える', async () => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(other())
+      vi.mocked(followApi.followUser).mockReturnValue(new Promise(() => {}))
+      const { wrapper } = await mountScreen('/users/hanako')
+      expect(wrapper.text()).not.toContain('フォローされています')
+
+      await click('button[aria-label="フォローする（@hanako）"]')
+
+      expect(count(wrapper, 'followers')).toBe('35 フォロワー')
+      expect(wrapper.find('button[aria-label="フォロー中（@hanako）"]').exists()).toBe(true)
+    })
+
+    it('相手がフォローしていれば「フォローされています」と「フォローバック」', async () => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(other({ followedBy: true }))
+
+      const { wrapper } = await mountScreen('/users/hanako')
+
+      expect(wrapper.text()).toContain('フォローされています')
+      expect(wrapper.find('button[aria-label="フォローバック（@hanako）"]').exists()).toBe(true)
+    })
+
+    it('自分のプロフィールにはボタンを出さない', async () => {
+      const { wrapper } = await mountScreen('/users/taro')
+
+      expect(wrapper.find('button[aria-label*="（@taro）"]').exists()).toBe(false)
+    })
   })
 })
