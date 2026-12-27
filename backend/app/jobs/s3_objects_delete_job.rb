@@ -12,17 +12,17 @@ class S3ObjectsDeleteJob < ApplicationJob
   # 予約する。開いているトランザクションがあれば、確定したあとに予約する（戻したのにファイルだけ消える、を防ぐ）
   def self.schedule(keys)
     ActiveRecord.after_all_transactions_commit do
-      keys.each_slice(KEYS_PER_JOB) { |batch| enqueue(batch) }
+      keys.each_slice(KEYS_PER_JOB) { |batch| schedule_batch(batch) }
     end
   end
 
-  def self.enqueue(keys)
+  def self.schedule_batch(keys)
     perform_later(keys)
   rescue StandardError => error
     # 予約の失敗で、できた保存を失敗にしない（もとのエラーも隠さない）。残りのまとまりは予約する
     Rails.logger.error("S3 のファイルを消す予約に失敗しました（#{error.class.name}。手で消す）: #{keys.join(', ')}")
   end
-  private_class_method :enqueue
+  private_class_method :schedule_batch
 
   def perform(keys)
     MediaStorage.delete(keys)
