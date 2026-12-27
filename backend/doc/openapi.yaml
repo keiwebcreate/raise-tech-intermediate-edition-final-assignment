@@ -1804,6 +1804,255 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/hashtags":
+    get:
+      summary: index
+      tags:
+      - Api::Hashtag
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          oneOf:
+          - type: array
+            items:
+              type: string
+          - type: string
+      responses:
+        '200':
+          description: 名前だけを返す（投稿の数や日時は返さない）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                      required:
+                      - name
+                required:
+                - items
+        '400':
+          description: q が配列なら 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: q がない・空・# だけ・31文字は 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/hashtags/{name}/posts":
+    get:
+      summary: posts
+      tags:
+      - Api::Hashtag
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: ないハッシュタグ・「.」「/」「%」を含む言葉は、200 の空の一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        content:
+                          type: string
+                        author:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        book:
+                          type:
+                          - object
+                          - 'null'
+                          properties:
+                            id:
+                              type: integer
+                            title:
+                              type: string
+                            authors:
+                              type: 'null'
+                            publisher:
+                              type: 'null'
+                            publishedYear:
+                              type: 'null'
+                            isbn13:
+                              type: 'null'
+                            source:
+                              type: string
+                          required:
+                          - id
+                          - title
+                          - authors
+                          - publisher
+                          - publishedYear
+                          - isbn13
+                          - source
+                        media:
+                          type: array
+                          items: {}
+                        createdAt:
+                          type: string
+                        editedAt:
+                          type:
+                          - string
+                          - 'null'
+                        mine:
+                          type: boolean
+                        canDelete:
+                          type: boolean
+                        likeCount:
+                          type: integer
+                        liked:
+                          type: boolean
+                        commentCount:
+                          type: integer
+                      required:
+                      - id
+                      - type
+                      - content
+                      - author
+                      - book
+                      - media
+                      - createdAt
+                      - editedAt
+                      - mine
+                      - canDelete
+                      - likeCount
+                      - liked
+                      - commentCount
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない cursor は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/media/covers":
     post:
       summary: covers

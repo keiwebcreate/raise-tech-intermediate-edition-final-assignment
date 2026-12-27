@@ -50,6 +50,7 @@ class PostEditor
       post.edited_at = Time.current if post.has_changes_to_save? || media_changed
       post.save!
       replace_media(post, keys, current) if media_changed
+      HashtagRecorder.call(post: post, text: post.content) if post.saved_change_to_content? # 最後
       post
     end
   end
