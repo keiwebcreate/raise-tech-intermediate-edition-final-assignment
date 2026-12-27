@@ -70,6 +70,11 @@ services:
       DB_HOST: db
       DB_PORT: 3306
       HONTOMO_DATABASE_PASSWORD: ${HONTOMO_DATABASE_PASSWORD:?環境変数 HONTOMO_DATABASE_PASSWORD を設定してください}
+      # 画像の置き場（S3Mock）。Rails からはコンテナの名前、ブラウザに渡す URL は PC の住所で、2つある
+      S3_BUCKET: hontomo-dev
+      AWS_REGION: ap-southeast-2
+      S3_ENDPOINT: http://s3:9090
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:9091
     ports:
       # 画面（Vite の proxy）はここへ /api を渡す。3000 は前のアプリが使うので 3001 にする
       - "127.0.0.1:3001:3000"
@@ -80,6 +85,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      s3:
+        condition: service_started
     # debug の gem（binding.break）を使えるようにする
     tty: true
     stdin_open: true
