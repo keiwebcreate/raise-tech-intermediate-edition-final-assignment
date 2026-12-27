@@ -40,10 +40,19 @@ export function roleText({ myRole, myWaitingNumber }: EventSummary): string {
   }
 }
 
+const beforeStart = ({ status }: EventSummary) =>
+  status === 'open' || status === 'full' || status === 'closed'
+
+// 開催者の操作（event.md 4.6・4.7）。開催者かどうかは、使う側が見る。
+// 変更は開始の前だけ、中止は終了の前だけ
+export const canEdit = (event: EventSummary): boolean => beforeStart(event)
+export const canCallOff = (event: EventSummary): boolean =>
+  beforeStart(event) || event.status === 'ongoing'
+
 // 申し込み・取り消しは、開始の前（募集中・満席・締め切り）だけ
-export function actionFor({ status, myRole }: EventSummary): EventAction | null {
-  const beforeStart = status === 'open' || status === 'full' || status === 'closed'
-  if (!beforeStart || myRole === 'host') return null
+export function actionFor(event: EventSummary): EventAction | null {
+  const { status, myRole } = event
+  if (!beforeStart(event) || myRole === 'host') return null
   if (myRole === 'participating') return 'cancel'
   if (myRole === 'waiting') return 'cancelWaiting'
   if (status === 'closed') return null

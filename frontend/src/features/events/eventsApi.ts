@@ -1,5 +1,6 @@
 // イベントの API と型（docs/features/event.md 7章、形は detailed-design.md 3.4）
 import type { Post } from '@/features/posts/postsApi'
+import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
 
 export type EventStatus = 'open' | 'full' | 'closed' | 'ongoing' | 'ended' | 'canceled'
@@ -25,6 +26,13 @@ export type EventDetail = EventSummary & {
   onlineUrl?: string // 開催者・参加者への返事にだけある
 }
 
+export type EventParticipants = {
+  host: UserListItem
+  participants: UserListItem[] // 申し込んだ順
+  waitingCount: number
+  waiting?: { number: number; user: UserListItem }[] // 開催者への返事にだけある。100人まで
+}
+
 // 開くときに送る中身。日時は時差の付いた ISO 8601。選んでいないほうの場所のキーは入れない
 export type EventInput = {
   title: string
@@ -42,4 +50,24 @@ export async function applyToEvent(postId: number): Promise<EventDetail> {
 export async function cancelParticipation(postId: number): Promise<EventDetail> {
   const { data } = await api.delete<EventDetail>(`/posts/${postId}/participation`)
   return data
+}
+
+// 中止（開催者だけ）。返事には URL が入っているので、一覧へ渡す前に toSummary を通す
+export async function cancelEvent(postId: number): Promise<EventDetail> {
+  const { data } = await api.post<EventDetail>(`/posts/${postId}/event_cancellation`)
+  return data
+}
+
+export async function fetchParticipants(postId: number): Promise<EventParticipants> {
+  const { data } = await api.get<EventParticipants>(`/posts/${postId}/participants`)
+  return data
+}
+
+// 一覧の形にする。オンラインの URL と参加者のアイコンは、キーごと落とす
+export function toSummary({
+  onlineUrl: _onlineUrl,
+  participantsPreview: _participantsPreview,
+  ...summary
+}: EventDetail): EventSummary {
+  return summary
 }

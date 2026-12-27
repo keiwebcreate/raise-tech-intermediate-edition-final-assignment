@@ -33,6 +33,13 @@ function japanTime(date: Date) {
 
 type JapanTime = ReturnType<typeof japanTime>
 
+// 入力欄の値（日本時間）。例：{ date: '2027-01-10', hour: '14', minute: '00' }
+export function toJapanFields(iso: string) {
+  const { year, month, day, hour = '', minute = '' } = japanTime(new Date(iso))
+  const two = (value = '') => value.padStart(2, '0')
+  return { date: `${year}-${two(month)}-${two(day)}`, hour, minute }
+}
+
 // イベントの日時の部品。例：「1月10日（日）」と「8:05」（時は頭に 0 を付けない）
 const eventDay = ({ month, day, weekday }: JapanTime) => `${month}月${day}日（${weekday}）`
 const eventTime = ({ hour, minute }: JapanTime) => `${Number(hour)}:${minute}`
