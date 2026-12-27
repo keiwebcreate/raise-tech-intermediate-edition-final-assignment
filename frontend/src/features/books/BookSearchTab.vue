@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue'
+import { onActivated, onDeactivated, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
@@ -46,10 +46,19 @@ async function ensureBookId(item: BookCandidate): Promise<number> {
   return id
 }
 
+// 別のタブへ移っても、この部品は残る（SearchPage の KeepAlive）。
+// 離れている間は、本棚のモーダルを出さない（別のタブの上に開いてしまうため）
+const shown = ref(true)
+onActivated(() => (shown.value = true))
+onDeactivated(() => {
+  shown.value = false
+  shelfTarget.value = null
+})
+
 // 今の記録を読んでから開く。空のまま開くと、保存で前の星と感想が消える
 async function openShelf(bookId: number) {
   const detail = await fetchBook(bookId)
-  shelfTarget.value = { book: detail, entry: detail.myEntry }
+  if (shown.value) shelfTarget.value = { book: detail, entry: detail.myEntry }
 }
 
 const openBook = (item: BookCandidate) =>
@@ -103,7 +112,9 @@ function onRemoved(bookId: number) {
       </template>
     </BookSearchPanel>
 
+    <!-- 離れるときは部品ごと外す（中の確認のモーダルも残さない） -->
     <BookshelfEntryDialog
+      v-if="shown"
       :target="shelfTarget"
       @close="shelfTarget = null"
       @saved="onSaved"

@@ -9,5 +9,7 @@ Rails.application.config.filter_parameters += [
   # 投稿の本文（承認制のグループの投稿も通る）。:content だと contentType なども隠れるので、名前が同じものだけ
   /\Acontent\z/,
   # イベントのオンラインの URL（参加者だけに見せる。送られるのは onlineUrl）
-  /\Aonline_?url\z/i
+  /\Aonline_?url\z/i,
+  # 検索の言葉。:q だと q を含む名前がすべて隠れるので、名前がちょうど q のものだけ
+  /\Aq\z/
 ]

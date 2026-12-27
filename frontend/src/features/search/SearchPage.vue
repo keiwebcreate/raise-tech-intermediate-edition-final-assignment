@@ -74,19 +74,22 @@ function searchBooks(words: string) {
       </v-tab>
     </v-tabs>
 
-    <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
+    <!-- 中身は、選んだタブの1つだけを出す（id は同じ）。
+         本のタブは、離れても残す（検索の返事を待つ間に往復しても、同じ検索を送り直さないように） -->
     <section id="search-tabpanel" role="tabpanel" :aria-labelledby="`search-tab-${tab}`">
-      <UserSearchTab
-        v-if="tab === 'users'"
-        :query="query"
-        @search="(words) => searchAsTyped('users', words)"
-      />
-      <HashtagSearchTab
-        v-else-if="tab === 'hashtags'"
-        :query="query"
-        @search="(words) => searchAsTyped('hashtags', words)"
-      />
-      <BookSearchTab v-else :query="query" @search="searchBooks" />
+      <KeepAlive include="BookSearchTab">
+        <UserSearchTab
+          v-if="tab === 'users'"
+          :query="query"
+          @search="(words) => searchAsTyped('users', words)"
+        />
+        <HashtagSearchTab
+          v-else-if="tab === 'hashtags'"
+          :query="query"
+          @search="(words) => searchAsTyped('hashtags', words)"
+        />
+        <BookSearchTab v-else :query="query" @search="searchBooks" />
+      </KeepAlive>
     </section>
   </div>
 </template>

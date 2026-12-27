@@ -41,7 +41,12 @@ module PageCursor
     when :id
       return value if value.is_a?(Integer) && value.between?(1, MAX_ID)
     when :time
-      return Time.iso8601(value) if value.is_a?(String) && TIME_FORMAT.match?(value)
+      if value.is_a?(String) && TIME_FORMAT.match?(value)
+        # 実在しない日時（60秒・24時・2月30日）は、Time が別の日時に直すので、元の文字と同じかを確かめる
+        # （9999年の60秒は西暦10000年になり、DB で失敗する）
+        time = Time.iso8601(value)
+        return time if time.iso8601(6) == value
+      end
     when :section
       # 2つの区切りがある一覧の、どちらの区切りか（detailed-design.md 2.6）
       return value if value.is_a?(Integer) && value.between?(1, 2)
