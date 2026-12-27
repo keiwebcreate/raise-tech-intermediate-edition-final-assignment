@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.4 |
+| 版 | 1.5 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -119,7 +119,7 @@ flowchart LR
 | 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB（部品を入れたときのファイルのキャッシュも含む、多めの目安。12章 #6）。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
 | 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を ffprobe で調べるときに、S3 から一時的に落として使う |
 | ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチへは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
-| 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・S3 のバケットの名前・`AWS_REGION`・`SOLID_QUEUE_IN_PUMA=1`・`TRUST_CLOUDFRONT=1`（`CloudFront-Viewer-Address` を信じる。[detailed-design.md](detailed-design.md) 4.4）・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
+| 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・画像・動画用の S3 のバケットの名前 `S3_BUCKET`（本番はないと Rails が起動しない）・`AWS_REGION`（`S3_ENDPOINT` と `S3_PUBLIC_ENDPOINT` は開発だけで、本番では設定しない）・`SOLID_QUEUE_IN_PUMA=1`・`TRUST_CLOUDFRONT=1`（`CloudFront-Viewer-Address` を信じる。[detailed-design.md](detailed-design.md) 4.4）・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
 | DB の準備 | コンテナの起動時に、Rails の `bin/docker-entrypoint` が `bin/rails db:prepare` を流す（Rails の初期の形）。DB がなければ作り、表を作り、新しい migration があれば当てる（7.1）。SNS アプリの Flyway の役目 |
 | ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID 付き）。`awslogs` で CloudWatch Logs へ送る。パスワード・トークン・メールアドレスは出さない（N-42） |
 | ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8） |
@@ -171,7 +171,7 @@ flowchart LR
 | S3 | 2つのバケットとも「パブリックアクセスをすべてブロック」。画面用は CloudFront の OAC に読み取りを許す。画像・動画用はタスクロールと期限付きの URL で読み書きする |
 | 画像・動画用の S3 の CORS | 動画を画面から直接送るため、CloudFront の住所（`https://xxxx.cloudfront.net`）からの PUT を許す。CORS はブラウザに通信を許す決まりで、誰に許すかの確認ではないので、非公開の設定と期限付きの URL と組み合わせる |
 | タスク実行ロール | ECS が使う権限：ECR からイメージを取る・CloudWatch Logs に送る・Parameter Store の値を読む（`ssm:GetParameters`） |
-| タスクロール | Rails が使う権限：画像・動画用の S3 で、必要なものの読み取り・保存・コピー・削除。画面用の S3 には書けない |
+| タスクロール | Rails が使う権限：画像・動画用の S3 で、必要なものの読み取り・保存・コピー・削除と、一覧（`s3:ListBucket`。これがないと、ないファイルを写そうとしたときに「ない」ではなく「権限がない」が返り、「選び直してください」を出せない）。画面用の S3 には書けない |
 | 秘密の情報 | Parameter Store の `SecureString` に3つ：DB のパスワード（`HONTOMO_DATABASE_PASSWORD`。`rails new` に `--name hontomo` を付けたときに、Rails が作る `database.yml` が読む名前。7.1）・JWT の鍵（`HONTOMO_JWT_SECRET`。32バイト以上。本番はないか短いと Rails が起動しない）・`SECRET_KEY_BASE`（Rails が Cookie の暗号化・署名に使う。CSRF のトークンを入れる暗号化した Cookie もこれに頼る）。Rails の credentials（`master.key`）は使わない。値は Terraform がその場で作って書き込むだけにし、state に残さない（SNS アプリと同じ書き方。ephemeral・write-only） |
 | 暗号化 | RDS・S3 は保存するデータを暗号化する。利用者 → CloudFront、CloudFront → S3、利用者 → 画像・動画用の S3、Rails → RDS は暗号化した通信。CloudFront → ALB → Fargate は2章のとおり暗号化しない |
 | Terraform の state | 何を作ったかの記録（`terraform.tfstate`）。`terraform/` に置き、Git に入れない。CloudFront → ALB の秘密のヘッダーの値は state に残るので、PC の外に出さない |
@@ -349,3 +349,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 1.2 | 2026-12-21 | サーバーの環境構築（#21）の反映。4章の本番の Dockerfile に、`libvips`・`libssl-dev`・証明書のフォルダを先に作ること・`BUNDLE_WITHOUT="development:test"` を足した（実際に `docker build` して、ffprobe・libvips・`rails` ユーザーで証明書が読めることを確かめた） |
 | 1.3 | 2026-12-26 | 認証の実装（#27）の反映：JWT の鍵の環境変数の名前を `HONTOMO_JWT_SECRET` にした（本番は必須） |
 | 1.4 | 2026-12-26 | 本・本棚の実装（#31）の反映：5章に時間切れ（本の検索は約23秒。CloudFront の30秒・ALB の60秒は初期のまま） |
+| 1.5 | 2026-12-27 | 本の表紙の実装（#35）の反映：4章に S3 の環境変数の名前、6.2 のタスクロールに `s3:ListBucket`（本物の S3 ではまだ確かめていない。デプロイのときに確かめる） |
