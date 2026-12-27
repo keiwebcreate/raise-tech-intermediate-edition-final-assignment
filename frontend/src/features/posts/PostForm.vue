@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { mdiBookPlusOutline, mdiClose } from '@mdi/js'
-import { computed, ref, shallowRef } from 'vue'
+import { mdiBookPlusOutline, mdiClose, mdiImageOutline } from '@mdi/js'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
@@ -10,8 +10,9 @@ import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
-import { POST_MAX_LENGTH } from './postLimits'
+import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
 import { createPost, updatePost, type Post } from './postsApi'
+import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
 // initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意
@@ -35,7 +36,27 @@ const initial = props.post?.content ?? props.initialContent ?? ''
 const content = ref(initial)
 const trimmed = computed(() => trimContent(content.value))
 const remaining = computed(() => POST_MAX_LENGTH - countCharacters(trimmed.value))
-const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0)
+const attachments = useImageAttachments(props.post?.media)
+const { images, uploading } = attachments
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+// 画面で分かった誤りか、サーバーが media を断った理由
+const mediaError = computed(() => attachments.error.value || errors.value.media)
+
+function pickImages(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = '' // 同じファイルをもう一度選べるように
+  delete errors.value.media
+  void attachments.add(files)
+}
+
+function removeImage(index: number) {
+  delete errors.value.media
+  attachments.remove(index)
+}
+
+// 画像を送っているあいだは投稿できない
+const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0 && !uploading.value)
 
 // 付ける本（1冊）。表紙の画像は出さず、いつも色カード（N-25）
 const book = shallowRef<AttachedBook | null>(props.post?.book ?? props.initialBook ?? null)
@@ -50,15 +71,22 @@ function onSubmit() {
       const saved = await updatePost(props.post.id, {
         content: content.value,
         bookId: bookChanged.value ? (book.value?.id ?? null) : undefined,
+        media: attachments.changed.value ? attachments.keys.value : undefined,
       })
       emitPostEvent({ type: 'updated', post: saved })
       snackbar.show('投稿を更新しました')
     } else {
-      const created = await createPost({ content: content.value, bookId: book.value?.id })
+      const { value: keys } = attachments.keys
+      const created = await createPost({
+        content: content.value,
+        bookId: book.value?.id,
+        media: keys.length > 0 ? keys : undefined,
+      })
       emitPostEvent({ type: 'created', post: created })
       snackbar.show('投稿しました')
       content.value = ''
       book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
+      attachments.reset()
     }
     emit('done')
   })
@@ -66,7 +94,13 @@ function onSubmit() {
 
 // 閉じる前の確認に使う
 defineExpose({
-  dirty: computed(() => content.value !== initial || bookChanged.value),
+  dirty: computed(
+    () =>
+      content.value !== initial ||
+      bookChanged.value ||
+      attachments.changed.value ||
+      uploading.value,
+  ),
   submitting,
 })
 </script>
@@ -87,6 +121,28 @@ defineExpose({
       :error-messages="errors.content"
       hide-details="auto"
     />
+    <ul v-if="images.length > 0" class="images">
+      <li
+        v-for="(image, index) in images"
+        :key="image.key"
+        class="image"
+        data-test="attached-image"
+      >
+        <img :src="image.url" :alt="`画像${index + 1}`" />
+        <v-btn
+          :icon="mdiClose"
+          size="x-small"
+          class="remove-image"
+          :aria-label="`画像${index + 1}を外す`"
+          data-test="remove-image"
+          :disabled="submitting"
+          @click="removeImage(index)"
+        />
+      </li>
+    </ul>
+    <p v-if="mediaError" role="alert" class="media-error" data-test="media-error">
+      {{ mediaError }}
+    </p>
     <div v-if="book" class="book" data-test="attached-book">
       <BookCover :title="book.title" />
       <span class="book-text">
@@ -104,17 +160,40 @@ defineExpose({
       />
     </div>
     <div class="tools">
-      <v-btn
-        variant="text"
-        color="primary"
-        class="attach"
-        data-test="attach-book"
-        :prepend-icon="mdiBookPlusOutline"
-        :disabled="submitting"
-        @click="picking = true"
-      >
-        本を付ける
-      </v-btn>
+      <div class="attach">
+        <v-btn
+          variant="text"
+          color="primary"
+          aria-label="画像"
+          data-test="attach-image"
+          :prepend-icon="mdiImageOutline"
+          :loading="uploading"
+          :disabled="submitting || uploading"
+          @click="fileInput?.click()"
+        >
+          画像
+        </v-btn>
+        <v-btn
+          variant="text"
+          color="primary"
+          aria-label="本を付ける"
+          data-test="attach-book"
+          :prepend-icon="mdiBookPlusOutline"
+          :disabled="submitting"
+          @click="picking = true"
+        >
+          本を付ける
+        </v-btn>
+        <input
+          ref="fileInput"
+          type="file"
+          class="d-none"
+          multiple
+          :accept="IMAGE_TYPES.join()"
+          aria-label="画像を選ぶ"
+          @change="pickImages"
+        />
+      </div>
       <span
         class="remaining"
         data-test="remaining"
@@ -165,6 +244,35 @@ defineExpose({
 .book-authors {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.image {
+  position: relative;
+}
+.image img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+}
+.remove-image {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.media-error {
+  margin: 0 0 4px;
+  color: rgb(var(--v-theme-error));
+  font-size: 0.8125rem;
+}
 .tools {
   display: flex;
   flex-wrap: wrap;
@@ -172,19 +280,31 @@ defineExpose({
   justify-content: flex-end;
   gap: 8px 16px;
 }
-/* 「本を付ける」は左、残りの文字数と投稿のボタンは右 */
+/* 「画像」「本を付ける」は左、残りの文字数と投稿のボタンは右 */
 .attach {
+  display: flex;
   margin-right: auto;
 }
-/* とても狭い画面（320px など）でも1段に収める：「本を付ける」の絵を省き、間隔を詰める */
-@media (max-width: 359px) {
+/* スマホでも1段に収める：絵を省き、間隔を詰める */
+@media (max-width: 479px) {
   .tools {
     column-gap: 8px;
   }
-  .attach {
-    padding: 0 4px;
+  .attach .v-btn {
+    min-width: 0;
+    padding: 0 8px;
   }
   .attach :deep(.v-btn__prepend) {
+    display: none;
+  }
+}
+/* とても狭い画面（320px など）は、絵だけにする（名前は aria-label で読める） */
+@media (max-width: 359px) {
+  .attach :deep(.v-btn__prepend) {
+    display: inline-flex;
+    margin: 0;
+  }
+  .attach :deep(.v-btn__content) {
     display: none;
   }
 }

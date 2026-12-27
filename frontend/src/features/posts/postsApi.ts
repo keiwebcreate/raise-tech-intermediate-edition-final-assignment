@@ -3,21 +3,37 @@ import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
 
 // 投稿の API（docs/features/post.md 7.2、形は detailed-design.md 3.3）。
-// 返事の項目は、機能ができた分だけ（画像・いいねの数などは、それぞれの機能で足す）
+// 返事の項目は、機能ができた分だけ（いいねの数などは、それぞれの機能で足す）
+// 画像・動画。url は期限付き（1時間）
+export type Media = { type: 'image' | 'video'; key: string; url: string }
+
 export type Post = {
   id: number
   type: 'normal' | 'event' | 'article'
   content: string
   author: { id: number; username: string; displayName: string; iconUrl: string | null }
   book: Book | null
+  media: Media[]
   createdAt: string
   editedAt: string | null
   mine: boolean
   canDelete: boolean
 }
 
-// 値が undefined の項目は送られない
-export async function createPost(input: { content: string; bookId?: number }): Promise<Post> {
+// 画像を送る（post.md 7.1）。返るのは一時置き場のキーと、見本に使う URL
+export async function uploadImage(file: File): Promise<{ key: string; url: string }> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await api.post<{ key: string; url: string }>('/media/images', body)
+  return data
+}
+
+// 値が undefined の項目は送られない。media は付ける順のキー
+export async function createPost(input: {
+  content: string
+  bookId?: number
+  media?: string[]
+}): Promise<Post> {
   const { data } = await api.post<Post>('/posts', { type: 'normal', ...input })
   return data
 }
@@ -38,10 +54,11 @@ export async function fetchBookPosts(
   return data
 }
 
-// bookId は、本を変えたときだけ入れる（null は本を外す。送らなければ今の本のまま）
+// bookId は、本を変えたときだけ入れる（null は本を外す。送らなければ今の本のまま）。
+// media は、画像を変えたときだけ、残すものと足すものを付ける順に全部入れる（[] は全部外す）
 export async function updatePost(
   id: number,
-  input: { content: string; bookId?: number | null },
+  input: { content: string; bookId?: number | null; media?: string[] },
 ): Promise<Post> {
   const { data } = await api.patch<Post>(`/posts/${id}`, input)
   return data
