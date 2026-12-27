@@ -24,7 +24,8 @@ RSpec.describe "投稿の API：作る", type: :request do
         "book" => { "id" => book.id, "title" => book.title, "authors" => book.authors,
                     "publisher" => book.publisher, "publishedYear" => book.published_year,
                     "isbn13" => book.isbn13, "source" => book.source },
-        "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true
+        "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true,
+        "likeCount" => 0, "liked" => false
       )
     end
 

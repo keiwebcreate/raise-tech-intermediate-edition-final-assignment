@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_27_000010) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000020) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -59,6 +59,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000010) do
     t.check_constraint "`follower_id` <> `following_id`", name: "follows_not_self"
   end
 
+  create_table "post_likes", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["post_id", "id"], name: "index_post_likes_on_post_id_and_id"
+    t.index ["post_id", "user_id"], name: "index_post_likes_on_post_id_and_user_id", unique: true
+    t.index ["user_id"], name: "index_post_likes_on_user_id"
+  end
+
   create_table "posts", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.bigint "book_id"
@@ -105,6 +114,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_27_000010) do
   add_foreign_key "bookshelf_entries", "users", on_delete: :cascade
   add_foreign_key "follows", "users", column: "follower_id", on_delete: :cascade
   add_foreign_key "follows", "users", column: "following_id", on_delete: :cascade
+  add_foreign_key "post_likes", "posts", on_delete: :cascade
+  add_foreign_key "post_likes", "users", on_delete: :cascade
   add_foreign_key "posts", "books"
   add_foreign_key "posts", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade

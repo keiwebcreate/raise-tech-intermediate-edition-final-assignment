@@ -16,6 +16,13 @@ RSpec.describe PostDeletionService do
     expect(Book.exists?(book.id)).to be(true)
   end
 
+  it "いいねの付いた投稿を消すと、いいねも消える" do
+    post = create(:post, user: user)
+    create(:post_like, post: post)
+
+    expect { delete_post(post.id) }.to change(PostLike, :count).by(-1)
+  end
+
   it "他人の投稿は POST_NOT_FOUND で、消えない" do
     post = create(:post)
 
