@@ -93,7 +93,8 @@ RSpec.describe "イベントの API：申し込み", type: :request do
     end
 
     it "見せる相手（Post.visible_to）を通して探す", openapi: false do
-      expect(Post).to receive(:visible_to).with(user).and_call_original
+      # サービスの前と、返事を作るときの2回
+      expect(Post).to receive(:visible_to).with(user).twice.and_call_original
 
       put path
     end
@@ -173,6 +174,38 @@ RSpec.describe "イベントの API：申し込み", type: :request do
 
       expect(response).to have_http_status(:unauthorized)
       expect(EventParticipation.count).to eq(1)
+    end
+  end
+
+  # 返事を作っている間に、開催者が投稿を消すことがある
+  describe "申し込み・取り消しの間に投稿が消えたとき", openapi: false do
+    def delete_post
+      Post.where(id: event.post_id).delete_all
+    end
+
+    before { create(:event_participation, event: event) }
+
+    [ [ :put, :apply ], [ :delete, :cancel ] ].each do |method, action|
+      it "#{method.upcase}：返事の前に消えたら 404 POST_NOT_FOUND" do
+        allow(EventParticipationService).to receive(action).and_wrap_original do |original, **arguments|
+          original.call(**arguments).tap { delete_post }
+        end
+
+        public_send(method, path)
+
+        expect_error(:not_found, "POST_NOT_FOUND", "この投稿は見つかりません")
+      end
+
+      it "#{method.upcase}：返事を作る途中で消えても 500 にしない" do
+        allow(EventStats).to receive(:for).and_wrap_original do |original, **arguments|
+          delete_post
+          original.call(**arguments)
+        end
+
+        public_send(method, path)
+
+        expect(response).to have_http_status(:ok)
+      end
     end
   end
 end
