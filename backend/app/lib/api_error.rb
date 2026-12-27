@@ -44,6 +44,14 @@ class ApiError < StandardError
     not_found(code: "BOOK_NOT_FOUND", message: "この本は見つかりません")
   end
 
+  def self.post_not_found
+    not_found(code: "POST_NOT_FOUND", message: "この投稿は見つかりません")
+  end
+
+  def self.not_group_member
+    new(status: :conflict, code: "NOT_GROUP_MEMBER", message: "このグループには投稿できません")
+  end
+
   def self.bookshelf_entry_not_found
     not_found(code: "BOOKSHELF_ENTRY_NOT_FOUND", message: "この記録は見つかりません")
   end

@@ -30,6 +30,13 @@ module Api
       render json: { items: ReviewResource.new(items).to_h, nextCursor: next_cursor }
     end
 
+    def posts
+      position = PageCursor.decode(params[:cursor], t: :time, i: :id)
+      items, next_cursor = BookPosts.call(user: current_user, book: find_book, position: position)
+      render json: { items: PostResource.new(items, params: { current_user: current_user }).to_h,
+                     nextCursor: next_cursor }
+    end
+
     private
 
     def find_book

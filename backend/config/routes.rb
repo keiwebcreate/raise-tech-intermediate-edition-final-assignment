@@ -25,6 +25,19 @@ Rails.application.routes.draw do
         post "/", action: :create
         get ":id", action: :show, constraints: { id: /\d+/ }
         get ":id/reviews", action: :reviews, constraints: { id: /\d+/ }
+        get ":id/posts", action: :posts, constraints: { id: /\d+/ }
+      end
+      # 投稿（post.md 7.2）
+      scope :posts, controller: :posts do
+        post "/", action: :create
+        get ":id", action: :show, constraints: { id: /\d+/ }
+        patch ":id", action: :update, constraints: { id: /\d+/ }
+        delete ":id", action: :destroy, constraints: { id: /\d+/ }
+      end
+      # タイムライン（timeline.md 7章）
+      scope :timeline, controller: :timeline do
+        get "/", action: :index
+        get "new_count"
       end
       scope :bookshelf, controller: :bookshelf, constraints: { book_id: /\d+/ } do
         put ":book_id", action: :update

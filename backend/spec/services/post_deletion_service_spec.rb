@@ -1,0 +1,29 @@
+require "rails_helper"
+
+# 投稿を消す（post.md 4.5・7.2）。本人だけ（グループの管理者の削除は、グループを作るときに足す）
+RSpec.describe PostDeletionService do
+  let(:user) { create(:user) }
+
+  def delete_post(post_id)
+    PostDeletionService.call(user: user, post_id: post_id)
+  end
+
+  it "自分の投稿を消す。付いた本は残る" do
+    book = create(:book)
+    post = create(:post, user: user, book: book)
+
+    expect { delete_post(post.id) }.to change(Post, :count).by(-1)
+    expect(Book.exists?(book.id)).to be(true)
+  end
+
+  it "他人の投稿は POST_NOT_FOUND で、消えない" do
+    post = create(:post)
+
+    expect(post_error { delete_post(post.id) }).to eq("POST_NOT_FOUND")
+    expect(Post.exists?(post.id)).to be(true)
+  end
+
+  it "ない投稿は POST_NOT_FOUND" do
+    expect(post_error { delete_post(0) }).to eq("POST_NOT_FOUND")
+  end
+end

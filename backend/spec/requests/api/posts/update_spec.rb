@@ -1,0 +1,92 @@
+require "rails_helper"
+
+# 投稿を直す（post.md 4.4・7.2）。細かい確かめは PostEditor の spec に書き、ここは API の受け渡しを見る
+RSpec.describe "投稿の API：直す", type: :request do
+  let(:user) { create(:user) }
+  let(:book) { create(:book) }
+  let(:target) { create(:post, user: user, book: book, content: "はじめの本文", created_at: 1.day.ago) }
+
+  before { sign_in(user) }
+
+  def edit(id = target.id, **params)
+    patch "/api/posts/#{id}", params: params, as: :json
+  end
+
+  describe "PATCH /api/posts/{id}" do
+    it "送った項目だけ変えて、editedAt の入った Post を返す" do
+      edit(content: "直した本文")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("content" => "直した本文", "mine" => true)
+      expect(response.parsed_body["book"]).to include("id" => book.id)
+      expect(response.parsed_body["editedAt"]).to be_present
+      expect(response.parsed_body["createdAt"]).to eq(target.reload.created_at.iso8601(3))
+    end
+
+    it "何も変わらなければ editedAt は null" do
+      edit(content: "はじめの本文", type: "article", groupId: 1)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("type" => "normal", "editedAt" => nil)
+    end
+
+    it "bookId: null で本を外す" do
+      edit(bookId: nil)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["book"]).to be_nil
+    end
+
+    it "本文が文字でなければ 422（送っていないことにしない）", openapi: false do
+      # 1つの例で同じ API を何回も呼ぶので、N+1 の見張り（Prosopite）は止める
+      Prosopite.pause do
+        [ 1, [ "a" ], { a: "b" }, nil ].each do |value|
+          edit(content: value)
+
+          expect(response).to have_http_status(:unprocessable_content), "content: #{value.inspect}"
+        end
+      end
+      expect(target.reload.content).to eq("はじめの本文")
+    end
+
+    it "bookId が配列や文字なら 404（送っていないことにしない）", openapi: false do
+      # 1つの例で同じ API を何回も呼ぶので、N+1 の見張り（Prosopite）は止める
+      Prosopite.pause do
+        [ [ book.id ], "#{book.id}abc", { id: book.id } ].each do |value|
+          edit(bookId: value)
+
+          expect(response).to have_http_status(:not_found), "bookId: #{value.inspect}"
+        end
+      end
+    end
+
+    it "入力の誤りは項目ごとの 422" do
+      edit(content: "", media: [ "tmp/1/a.webp" ])
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to contain_exactly(
+        { "field" => "content", "message" => "本文を入力してください" },
+        { "field" => "media", "message" => "画像・動画が見つかりません。選び直してください" }
+      )
+    end
+
+    it "他人の投稿は 404 で、変わらない" do
+      other = create(:post, content: "他人の本文")
+
+      edit(other.id, content: "書き換え")
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body["code"]).to eq("POST_NOT_FOUND")
+      expect(other.reload.content).to eq("他人の本文")
+    end
+
+    it "ログインしていなければ 401" do
+      cookies.delete("access_token")
+
+      edit(content: "直した本文")
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(target.reload.content).to eq("はじめの本文")
+    end
+  end
+end

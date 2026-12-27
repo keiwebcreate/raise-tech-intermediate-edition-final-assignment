@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_000004) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_000001) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -49,6 +49,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_000004) do
     t.check_constraint "`status` in (_utf8mb4'want_to_read',_utf8mb4'reading',_utf8mb4'read')", name: "bookshelf_entries_status"
   end
 
+  create_table "posts", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "book_id"
+    t.string "post_type", limit: 10, null: false
+    t.string "content", limit: 280
+    t.datetime "edited_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id", "created_at", "id"], name: "index_posts_on_book_id_and_created_at_and_id"
+    t.index ["created_at", "id"], name: "index_posts_on_created_at_and_id"
+    t.index ["user_id", "created_at", "id"], name: "index_posts_on_user_id_and_created_at_and_id"
+    t.check_constraint "(`post_type` = _utf8mb4'article') = (`content` is null)", name: "posts_content_by_type"
+    t.check_constraint "`post_type` in (_utf8mb4'normal',_utf8mb4'event',_utf8mb4'article')", name: "posts_post_type"
+  end
+
   create_table "refresh_tokens", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "token_hash", limit: 64, null: false
@@ -78,5 +93,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_000004) do
 
   add_foreign_key "bookshelf_entries", "books"
   add_foreign_key "bookshelf_entries", "users", on_delete: :cascade
+  add_foreign_key "posts", "books"
+  add_foreign_key "posts", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade
 end
