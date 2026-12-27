@@ -1,11 +1,16 @@
 module Api
-  # プロフィール（見る・直す・投稿）・本棚の一覧（book.md 8.3）・フォローの一覧（profile.md 7章）
+  # ユーザー検索（user-search.md 7章）・プロフィール（見る・直す・投稿）・本棚の一覧（book.md 8.3）・フォローの一覧（profile.md 7章）
   class UsersController < ApplicationController
     include UserLookup
     include PostRendering
     include SentAttributes
 
     wrap_parameters false
+
+    def index
+      users, next_cursor = UserSearch.call(query: params[:q], cursor: params[:cursor])
+      render_user_list(users, next_cursor)
+    end
 
     def show
       render_profile(target_user, viewer: current_user)
@@ -49,6 +54,10 @@ module Api
     def render_follow_list(list)
       position = PageCursor.decode(params[:cursor], i: :id)
       users, next_cursor = FollowList.call(owner: target_user, list: list, position: position)
+      render_user_list(users, next_cursor)
+    end
+
+    def render_user_list(users, next_cursor)
       status = FollowStatus.for(viewer: current_user, user_ids: users.map(&:id))
       items = UserListItemResource.new(users, params: { viewer: current_user, follow_status: status }).to_h
       render json: { items: items, nextCursor: next_cursor }

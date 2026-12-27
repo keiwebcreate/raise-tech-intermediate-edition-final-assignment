@@ -70,6 +70,7 @@ Rails.application.routes.draw do
         post "icons" # アイコンの画像を一時置き場へ（同上）
       end
       scope :users, controller: :users do
+        get "/", action: :index # 検索（user-search.md 7章）
         patch "me", action: :update # 直せるのは自分だけ（ほかの人の名前への PATCH は作らない）
         get ":username", action: :show
         get ":username/posts", action: :posts

@@ -3446,6 +3446,132 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/users":
+    get:
+      summary: index
+      tags:
+      - Api::User
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: UserListItem の形で返す。following・followedBy は見ている自分から見た値で、自分は isMe。メールアドレスは入らない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        displayName:
+                          type: string
+                        iconUrl:
+                          type:
+                          - string
+                          - 'null'
+                        isMe:
+                          type: boolean
+                        following:
+                          type: boolean
+                        followedBy:
+                          type: boolean
+                        bio:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - id
+                      - username
+                      - displayName
+                      - iconUrl
+                      - isMe
+                      - following
+                      - followedBy
+                      - bio
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない cursor は 400（q が長すぎても 400 が先）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 51文字は 422（field は q）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
   "/api/users/me":
     patch:
       summary: update
