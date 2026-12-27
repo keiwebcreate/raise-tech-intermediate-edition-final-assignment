@@ -858,7 +858,7 @@ paths:
           type: integer
       responses:
         '200':
-          description: 21件あれば nextCursor を返し、続きを読める
+          description: 本のページの投稿
           content:
             application/json:
               schema:
@@ -919,6 +919,52 @@ paths:
                         media:
                           type: array
                           items: {}
+                        event:
+                          type:
+                          - object
+                          - 'null'
+                          properties:
+                            title:
+                              type: string
+                            startsAt:
+                              type: string
+                            endsAt:
+                              type: string
+                            deadlineAt:
+                              type: string
+                            locationType:
+                              type: string
+                            venue:
+                              type:
+                              - string
+                              - 'null'
+                            capacity:
+                              type: integer
+                            participantCount:
+                              type: integer
+                            waitingCount:
+                              type: integer
+                            status:
+                              type: string
+                            myRole:
+                              type: string
+                            myWaitingNumber:
+                              type:
+                              - integer
+                              - 'null'
+                          required:
+                          - title
+                          - startsAt
+                          - endsAt
+                          - deadlineAt
+                          - locationType
+                          - venue
+                          - capacity
+                          - participantCount
+                          - waitingCount
+                          - status
+                          - myRole
+                          - myWaitingNumber
                         createdAt:
                           type: string
                         editedAt:
@@ -942,6 +988,7 @@ paths:
                       - author
                       - book
                       - media
+                      - event
                       - createdAt
                       - editedAt
                       - mine
@@ -1982,6 +2029,52 @@ paths:
                         media:
                           type: array
                           items: {}
+                        event:
+                          type:
+                          - object
+                          - 'null'
+                          properties:
+                            title:
+                              type: string
+                            startsAt:
+                              type: string
+                            endsAt:
+                              type: string
+                            deadlineAt:
+                              type: string
+                            locationType:
+                              type: string
+                            venue:
+                              type:
+                              - string
+                              - 'null'
+                            capacity:
+                              type: integer
+                            participantCount:
+                              type: integer
+                            waitingCount:
+                              type: integer
+                            status:
+                              type: string
+                            myRole:
+                              type: string
+                            myWaitingNumber:
+                              type:
+                              - integer
+                              - 'null'
+                          required:
+                          - title
+                          - startsAt
+                          - endsAt
+                          - deadlineAt
+                          - locationType
+                          - venue
+                          - capacity
+                          - participantCount
+                          - waitingCount
+                          - status
+                          - myRole
+                          - myWaitingNumber
                         createdAt:
                           type: string
                         editedAt:
@@ -2005,6 +2098,7 @@ paths:
                       - author
                       - book
                       - media
+                      - event
                       - createdAt
                       - editedAt
                       - mine
@@ -2302,12 +2396,37 @@ paths:
                   type: array
                   items:
                     type: string
+                event:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+                    startsAt:
+                      type: string
+                    endsAt:
+                      type: string
+                    locationType:
+                      type: string
+                    onlineUrl:
+                      type: string
+                    capacity:
+                      type: integer
+                    deadlineAt:
+                      type: string
+                  required:
+                  - title
+                  - startsAt
+                  - endsAt
+                  - locationType
+                  - onlineUrl
+                  - capacity
+                  - deadlineAt
               required:
               - type
               - content
       responses:
         '201':
-          description: 本なしでも投稿できる
+          description: 'type: event でイベントを開くと、event の入った Post を返す。開催者にも URL は返さない'
           content:
             application/json:
               schema:
@@ -2377,6 +2496,48 @@ paths:
                       - type
                       - key
                       - url
+                  event:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      title:
+                        type: string
+                      startsAt:
+                        type: string
+                      endsAt:
+                        type: string
+                      deadlineAt:
+                        type: string
+                      locationType:
+                        type: string
+                      venue:
+                        type: 'null'
+                      capacity:
+                        type: integer
+                      participantCount:
+                        type: integer
+                      waitingCount:
+                        type: integer
+                      status:
+                        type: string
+                      myRole:
+                        type: string
+                      myWaitingNumber:
+                        type: 'null'
+                    required:
+                    - title
+                    - startsAt
+                    - endsAt
+                    - deadlineAt
+                    - locationType
+                    - venue
+                    - capacity
+                    - participantCount
+                    - waitingCount
+                    - status
+                    - myRole
+                    - myWaitingNumber
                   createdAt:
                     type: string
                   editedAt:
@@ -2398,6 +2559,7 @@ paths:
                 - author
                 - book
                 - media
+                - event
                 - createdAt
                 - editedAt
                 - mine
@@ -2460,7 +2622,7 @@ paths:
                 - message
                 - errors
         '422':
-          description: 入力の誤りは項目ごとの 422
+          description: イベントの誤りは event.startsAt の形の 422
           content:
             application/json:
               schema:
@@ -2620,6 +2782,71 @@ paths:
                   media:
                     type: array
                     items: {}
+                  event:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      title:
+                        type: string
+                      startsAt:
+                        type: string
+                      endsAt:
+                        type: string
+                      deadlineAt:
+                        type: string
+                      locationType:
+                        type: string
+                      venue:
+                        type: 'null'
+                      capacity:
+                        type: integer
+                      participantCount:
+                        type: integer
+                      waitingCount:
+                        type: integer
+                      status:
+                        type: string
+                      myRole:
+                        type:
+                        - string
+                        - 'null'
+                      myWaitingNumber:
+                        type: 'null'
+                      participantsPreview:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                      onlineUrl:
+                        type: string
+                    required:
+                    - title
+                    - startsAt
+                    - endsAt
+                    - deadlineAt
+                    - locationType
+                    - venue
+                    - capacity
+                    - participantCount
+                    - waitingCount
+                    - status
+                    - myRole
+                    - myWaitingNumber
+                    - participantsPreview
                   createdAt:
                     type: string
                   editedAt:
@@ -2643,6 +2870,7 @@ paths:
                 - author
                 - book
                 - media
+                - event
                 - createdAt
                 - editedAt
                 - mine
@@ -2786,6 +3014,8 @@ paths:
                       - type
                       - key
                       - url
+                  event:
+                    type: 'null'
                   createdAt:
                     type: string
                   editedAt:
@@ -2809,6 +3039,7 @@ paths:
                 - author
                 - book
                 - media
+                - event
                 - createdAt
                 - editedAt
                 - mine
@@ -3464,22 +3695,245 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/posts/{id}/participation":
+    delete:
+      summary: destroy
+      tags:
+      - Api::EventParticipation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 取り消すと、立場は null で URL のキーがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title:
+                    type: string
+                  startsAt:
+                    type: string
+                  endsAt:
+                    type: string
+                  deadlineAt:
+                    type: string
+                  locationType:
+                    type: string
+                  venue:
+                    type: 'null'
+                  capacity:
+                    type: integer
+                  participantCount:
+                    type: integer
+                  waitingCount:
+                    type: integer
+                  status:
+                    type: string
+                  myRole:
+                    type: 'null'
+                  myWaitingNumber:
+                    type: 'null'
+                  participantsPreview:
+                    type: array
+                    items: {}
+                required:
+                - title
+                - startsAt
+                - endsAt
+                - deadlineAt
+                - locationType
+                - venue
+                - capacity
+                - participantCount
+                - waitingCount
+                - status
+                - myRole
+                - myWaitingNumber
+                - participantsPreview
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 中止なら 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    put:
+      summary: update
+      tags:
+      - Api::EventParticipation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '200':
+          description: 満席ならキャンセル待ちになり、URL のキーがない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title:
+                    type: string
+                  startsAt:
+                    type: string
+                  endsAt:
+                    type: string
+                  deadlineAt:
+                    type: string
+                  locationType:
+                    type: string
+                  venue:
+                    type: 'null'
+                  capacity:
+                    type: integer
+                  participantCount:
+                    type: integer
+                  waitingCount:
+                    type: integer
+                  status:
+                    type: string
+                  myRole:
+                    type: string
+                  myWaitingNumber:
+                    type:
+                    - integer
+                    - 'null'
+                  participantsPreview:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        displayName:
+                          type: string
+                        iconUrl:
+                          type: 'null'
+                      required:
+                      - id
+                      - username
+                      - displayName
+                      - iconUrl
+                  onlineUrl:
+                    type: string
+                required:
+                - title
+                - startsAt
+                - endsAt
+                - deadlineAt
+                - locationType
+                - venue
+                - capacity
+                - participantCount
+                - waitingCount
+                - status
+                - myRole
+                - myWaitingNumber
+                - participantsPreview
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 中止なら 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 開催者は 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/timeline":
     get:
       summary: index
       tags:
       - Api::Timeline
-      parameters:
-      - name: cursor
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: tab
-        in: query
-        required: false
-        schema:
-          type: string
       responses:
         '200':
           description: tab=following は、自分とフォローしている人の投稿だけ
@@ -3552,6 +4006,52 @@ paths:
                             media:
                               type: array
                               items: {}
+                            event:
+                              type:
+                              - object
+                              - 'null'
+                              properties:
+                                title:
+                                  type: string
+                                startsAt:
+                                  type: string
+                                endsAt:
+                                  type: string
+                                deadlineAt:
+                                  type: string
+                                locationType:
+                                  type: string
+                                venue:
+                                  type:
+                                  - string
+                                  - 'null'
+                                capacity:
+                                  type: integer
+                                participantCount:
+                                  type: integer
+                                waitingCount:
+                                  type: integer
+                                status:
+                                  type: string
+                                myRole:
+                                  type: string
+                                myWaitingNumber:
+                                  type:
+                                  - integer
+                                  - 'null'
+                              required:
+                              - title
+                              - startsAt
+                              - endsAt
+                              - deadlineAt
+                              - locationType
+                              - venue
+                              - capacity
+                              - participantCount
+                              - waitingCount
+                              - status
+                              - myRole
+                              - myWaitingNumber
                             createdAt:
                               type: string
                             editedAt:
@@ -3575,6 +4075,7 @@ paths:
                           - author
                           - book
                           - media
+                          - event
                           - createdAt
                           - editedAt
                           - mine
@@ -3631,6 +4132,17 @@ paths:
                 - code
                 - message
                 - errors
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: tab
+        in: query
+        required: false
+        schema:
+          type: string
   "/api/timeline/new_count":
     get:
       summary: new_count
@@ -4598,6 +5110,52 @@ paths:
                                 - type
                                 - key
                                 - url
+                            event:
+                              type:
+                              - object
+                              - 'null'
+                              properties:
+                                title:
+                                  type: string
+                                startsAt:
+                                  type: string
+                                endsAt:
+                                  type: string
+                                deadlineAt:
+                                  type: string
+                                locationType:
+                                  type: string
+                                venue:
+                                  type:
+                                  - string
+                                  - 'null'
+                                capacity:
+                                  type: integer
+                                participantCount:
+                                  type: integer
+                                waitingCount:
+                                  type: integer
+                                status:
+                                  type: string
+                                myRole:
+                                  type: string
+                                myWaitingNumber:
+                                  type:
+                                  - integer
+                                  - 'null'
+                              required:
+                              - title
+                              - startsAt
+                              - endsAt
+                              - deadlineAt
+                              - locationType
+                              - venue
+                              - capacity
+                              - participantCount
+                              - waitingCount
+                              - status
+                              - myRole
+                              - myWaitingNumber
                             createdAt:
                               type: string
                             editedAt:
@@ -4619,6 +5177,7 @@ paths:
                           - author
                           - book
                           - media
+                          - event
                           - createdAt
                           - editedAt
                           - mine

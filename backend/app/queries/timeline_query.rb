@@ -42,7 +42,7 @@ class TimelineQuery
   # 続きの位置（position）から、新しい順に1ページ分を読む
   def self.read_page(scope, position)
     scope = scope.older_than(position) if position
-    rows = scope.includes(:user, :book, :media).newest_first.limit(PageCursor::FETCH_SIZE).to_a
+    rows = scope.includes(:user, :book, :media, :event).newest_first.limit(PageCursor::FETCH_SIZE).to_a
     PageCursor.paginate(rows) { |last| { t: last.created_at, i: last.id } }
   end
   private_class_method :read_page

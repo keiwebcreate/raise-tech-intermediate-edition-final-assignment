@@ -26,7 +26,7 @@ RSpec.describe "投稿の API：作る", type: :request do
                     "isbn13" => book.isbn13, "source" => book.source },
         "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true,
         "media" => [],
-        "likeCount" => 0, "liked" => false, "commentCount" => 0
+        "likeCount" => 0, "liked" => false, "commentCount" => 0, "event" => nil
       )
     end
 
@@ -77,7 +77,7 @@ RSpec.describe "投稿の API：作る", type: :request do
     end
 
     it "入力の誤りは項目ごとの 422" do
-      submit(type: "event", content: "あ" * 281, media: [ "tmp/1/a.webp" ])
+      submit(type: "video", content: "あ" * 281, media: [ "tmp/1/a.webp" ])
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["code"]).to eq("VALIDATION_ERROR")
@@ -99,6 +99,41 @@ RSpec.describe "投稿の API：作る", type: :request do
         end
       end
       expect(Post.count).to eq(0)
+    end
+
+    def event_params(**overrides)
+      starts_at = 3.days.from_now.change(min: 0, sec: 0)
+      { title: "読書会", startsAt: starts_at.iso8601, endsAt: (starts_at + 2.hours).iso8601, locationType: "online",
+        onlineUrl: "https://example.com/meeting/secret-room", capacity: 6, deadlineAt: starts_at.iso8601 }
+        .merge(overrides)
+    end
+
+    it "type: event でイベントを開くと、event の入った Post を返す。開催者にも URL は返さない" do
+      submit(type: "event", event: event_params)
+
+      expect(response).to have_http_status(:created)
+      event = Event.sole
+      expect(response.parsed_body).to include("type" => "event", "content" => "はじめての投稿")
+      expect(response.parsed_body["event"]).to eq(
+        "title" => "読書会", "startsAt" => event.starts_at.iso8601(3), "endsAt" => event.ends_at.iso8601(3),
+        "deadlineAt" => event.deadline_at.iso8601(3), "locationType" => "online", "venue" => nil, "capacity" => 6,
+        "participantCount" => 0, "waitingCount" => 0, "status" => "open", "myRole" => "host",
+        "myWaitingNumber" => nil
+      )
+      expect(response.body).not_to include("secret-room")
+      expect(event.online_url).to eq("https://example.com/meeting/secret-room")
+    end
+
+    it "イベントの誤りは event.startsAt の形の 422" do
+      submit(type: "event", content: "", event: event_params(startsAt: "2027-01-10T14:00:00", onlineUrl: "http://a"))
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to contain_exactly(
+        { "field" => "content", "message" => "本文を入力してください" },
+        { "field" => "event.startsAt", "message" => "開始日時を入力してください" },
+        { "field" => "event.onlineUrl", "message" => "https:// で始まる URL を入力してください" }
+      )
+      expect([ Post.count, Event.count ]).to eq([ 0, 0 ])
     end
 
     it "ログインしていなければ 401" do

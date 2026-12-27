@@ -6,7 +6,7 @@ class HashtagPosts
     tag_id = Hashtag.where(name: HashtagText.query(name)).pick(:id) # なければ nil（0件になる）
     scope = Post.visible_to(user).where(id: PostHashtag.where(hashtag_id: tag_id).select(:post_id))
     scope = scope.older_than(position) if position
-    rows = scope.includes(:user, :book, :media).newest_first.limit(PageCursor::FETCH_SIZE).to_a
+    rows = scope.includes(:user, :book, :media, :event).newest_first.limit(PageCursor::FETCH_SIZE).to_a
 
     PageCursor.paginate(rows) { |last| { t: last.created_at, i: last.id } }
   end

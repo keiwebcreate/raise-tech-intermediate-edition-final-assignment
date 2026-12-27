@@ -13,11 +13,12 @@ module Api
     end
 
     def show
-      post = Post.visible_to(current_user).includes(:user, :book, :media).find_by(id: params[:id])
+      post = Post.visible_to(current_user).includes(:user, :book, :media, :event).find_by(id: params[:id])
       raise ApiError.post_not_found unless post
 
       status = FollowStatus.for(viewer: current_user, user_ids: [ post.user_id ])
       resource_params = post_resource_params([ post ]).merge(viewer: current_user, follow_status: status)
+      resource_params[:participants_preview] = participants_preview(post.event) if post.event
       render json: PostDetailResource.new(post, params: resource_params).serialize
     end
 
