@@ -2,12 +2,15 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import type { EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
+import type { AttachedBook } from '@/features/books/booksApi'
 import PostForm from '@/features/posts/PostForm.vue'
 import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
+import { book } from '../../books/__tests__/fixtures'
 import { post } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 
@@ -38,7 +41,27 @@ describe('PostForm（投稿の入力欄）', () => {
       await flushPromises()
     }
     const remaining = () => mounted.wrapper.get('[data-test="remaining"]')
-    return { ...mounted, textarea, button, submit, remaining }
+    const attachButton = () => mounted.wrapper.get('[data-test="attach-book"]')
+    const attached = () => mounted.wrapper.find('[data-test="attached-book"]')
+    // M-07 で本を選んだことにする
+    const pick = async (chosen: AttachedBook = book) => {
+      mounted.wrapper.findComponent(BookPickerDialog).vm.$emit('pick', chosen)
+      await flushPromises()
+    }
+    const removeBook = async () => {
+      await mounted.wrapper.get('[data-test="remove-book"]').trigger('click')
+    }
+    return {
+      ...mounted,
+      textarea,
+      button,
+      submit,
+      remaining,
+      attachButton,
+      attached,
+      pick,
+      removeBook,
+    }
   }
 
   it('はじめは残り280で、押せない', async () => {
@@ -85,7 +108,7 @@ describe('PostForm（投稿の入力欄）', () => {
     await textarea.setValue('本文')
     await submit()
 
-    expect(postsApi.createPost).toHaveBeenCalledWith('本文')
+    expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文' })
     expect(collected.events).toEqual([{ type: 'created', post: created }])
     expect(useSnackbarStore(pinia).message).toBe('投稿しました')
     expect((textarea.element as HTMLTextAreaElement).value).toBe('')
@@ -175,7 +198,7 @@ describe('PostForm（投稿の入力欄）', () => {
       await textarea.setValue('直した本文')
       await submit()
 
-      expect(postsApi.updatePost).toHaveBeenCalledWith(1, '直した本文')
+      expect(postsApi.updatePost).toHaveBeenCalledWith(1, { content: '直した本文' })
       expect(collected.events).toEqual([{ type: 'updated', post: saved }])
       expect(useSnackbarStore(pinia).message).toBe('投稿を更新しました')
       expect(wrapper.emitted('done')).toHaveLength(1)
@@ -190,6 +213,80 @@ describe('PostForm（投稿の入力欄）', () => {
       await submit()
 
       expect(wrapper.text()).toContain(SAVE_FAILED_MESSAGE)
+    })
+  })
+
+  describe('本を付ける（P-05）', () => {
+    const other: AttachedBook = { id: 9, title: '夜のピクニック', authors: '恩田 陸' }
+
+    it('「本を付ける」で本を選ぶモーダルを開き、選んだ本を出す。外せる', async () => {
+      const { wrapper, attachButton, attached, pick, removeBook } = await setup()
+      const picker = () => wrapper.findComponent(BookPickerDialog)
+      expect(picker().props('modelValue')).toBe(false)
+      expect(attachButton().text()).toBe('本を付ける')
+      expect(attached().exists()).toBe(false)
+
+      await attachButton().trigger('click')
+      expect(picker().props('modelValue')).toBe(true)
+
+      await pick()
+      expect(attached().text()).toContain(book.title)
+      expect(attached().text()).toContain('J・P・ホーガン')
+
+      await removeBook()
+      expect(attached().exists()).toBe(false)
+    })
+
+    it('付けた本の ID を送り、投稿できたら本も外す', async () => {
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      const { textarea, submit, attached, pick } = await setup()
+
+      await textarea.setValue('本文')
+      await pick()
+      await submit()
+
+      expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文', bookId: 7 })
+      expect(attached().exists()).toBe(false)
+    })
+
+    it('本だけでは投稿できない', async () => {
+      const { button, pick } = await setup()
+
+      await pick()
+
+      expect(button.attributes('disabled')).toBeDefined()
+    })
+
+    it('送っているあいだは、本を替えられない', async () => {
+      vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+      const { wrapper, textarea, submit, attachButton, pick } = await setup()
+      await textarea.setValue('本文')
+      await pick()
+
+      await submit()
+
+      expect(attachButton().attributes('disabled')).toBeDefined()
+      expect(wrapper.get('[data-test="remove-book"]').attributes('disabled')).toBeDefined()
+    })
+
+    it.each<[string, (AttachedBook | 'remove')[], number | null | undefined]>([
+      ['触らなければ送らない', [], undefined],
+      ['外したら null を送る', ['remove'], null],
+      ['替えたら新しい ID を送る', [other], 9],
+      ['同じ本を付け直したら送らない', ['remove', book], undefined],
+    ])('編集：%s', async (_name, steps, bookId) => {
+      vi.mocked(postsApi.updatePost).mockResolvedValue(post())
+      const { submit, attached, pick, removeBook } = await setup({ post: post({ book }) })
+      expect(attached().text()).toContain(book.title)
+
+      for (const step of steps) {
+        if (step === 'remove') await removeBook()
+        else await pick(step)
+      }
+      await submit()
+
+      const [, sent] = vi.mocked(postsApi.updatePost).mock.calls[0] ?? []
+      expect(sent?.bookId).toBe(bookId)
     })
   })
 })

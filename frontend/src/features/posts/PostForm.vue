@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { mdiBookPlusOutline, mdiClose } from '@mdi/js'
+import { computed, ref, shallowRef } from 'vue'
 
+import BookCover from '@/features/books/BookCover.vue'
+import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
+import type { AttachedBook } from '@/features/books/booksApi'
 import { useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
@@ -28,25 +32,38 @@ const trimmed = computed(() => trimContent(content.value))
 const remaining = computed(() => MAX_LENGTH - countCharacters(trimmed.value))
 const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0)
 
+// 付ける本（1冊）。表紙の画像は出さず、いつも色カード（N-25）
+const book = shallowRef<AttachedBook | null>(props.post?.book ?? null)
+const initialBookId = book.value?.id ?? null
+const bookChanged = computed(() => (book.value?.id ?? null) !== initialBookId)
+const picking = ref(false)
+
 function onSubmit() {
   if (!canSubmit.value) return
   return submit({}, async () => {
     if (props.post) {
-      const saved = await updatePost(props.post.id, content.value)
+      const saved = await updatePost(props.post.id, {
+        content: content.value,
+        bookId: bookChanged.value ? (book.value?.id ?? null) : undefined,
+      })
       emitPostEvent({ type: 'updated', post: saved })
       snackbar.show('投稿を更新しました')
     } else {
-      const created = await createPost(content.value)
+      const created = await createPost({ content: content.value, bookId: book.value?.id })
       emitPostEvent({ type: 'created', post: created })
       snackbar.show('投稿しました')
       content.value = ''
+      book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
     }
     emit('done')
   })
 }
 
 // 閉じる前の確認に使う
-defineExpose({ dirty: computed(() => content.value !== initial), submitting })
+defineExpose({
+  dirty: computed(() => content.value !== initial || bookChanged.value),
+  submitting,
+})
 </script>
 
 <template>
@@ -64,7 +81,34 @@ defineExpose({ dirty: computed(() => content.value !== initial), submitting })
       :error-messages="errors.content"
       hide-details="auto"
     />
+    <div v-if="book" class="book" data-test="attached-book">
+      <BookCover :title="book.title" />
+      <span class="book-text">
+        <span class="book-title">{{ book.title }}</span>
+        <small v-if="book.authors" class="book-authors">{{ book.authors }}</small>
+      </span>
+      <v-btn
+        :icon="mdiClose"
+        variant="text"
+        size="small"
+        aria-label="本を外す"
+        data-test="remove-book"
+        :disabled="submitting"
+        @click="book = null"
+      />
+    </div>
     <div class="tools">
+      <v-btn
+        variant="text"
+        color="primary"
+        class="attach"
+        data-test="attach-book"
+        :prepend-icon="mdiBookPlusOutline"
+        :disabled="submitting"
+        @click="picking = true"
+      >
+        本を付ける
+      </v-btn>
       <span
         class="remaining"
         data-test="remaining"
@@ -82,15 +126,44 @@ defineExpose({ dirty: computed(() => content.value !== initial), submitting })
         {{ post ? '保存する' : '投稿する' }}
       </v-btn>
     </div>
+    <!-- モーダルは body の下に出るので、中のフォームは入れ子にならない -->
+    <BookPickerDialog v-model="picking" @pick="book = $event" />
   </form>
 </template>
 
 <style scoped>
-.tools {
+.book {
   display: flex;
   align-items: center;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 8px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+}
+.book-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.book-title {
+  font-weight: 700;
+}
+.book-authors {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: 16px;
+  gap: 8px 16px;
+}
+/* 「本を付ける」は左、残りの文字数と投稿のボタンは右 */
+.attach {
+  margin-right: auto;
 }
 .remaining {
   font-size: 0.8125rem;

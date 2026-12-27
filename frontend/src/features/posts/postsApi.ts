@@ -15,8 +15,9 @@ export type Post = {
   canDelete: boolean
 }
 
-export async function createPost(content: string): Promise<Post> {
-  const { data } = await api.post<Post>('/posts', { type: 'normal', content })
+// 値が undefined の項目は送られない
+export async function createPost(input: { content: string; bookId?: number }): Promise<Post> {
+  const { data } = await api.post<Post>('/posts', { type: 'normal', ...input })
   return data
 }
 
@@ -25,9 +26,12 @@ export async function fetchPost(id: number): Promise<Post> {
   return data
 }
 
-// 本は送らない（付いている本はそのまま残る。本を替えるのは、本を付ける画面を作るとき）
-export async function updatePost(id: number, content: string): Promise<Post> {
-  const { data } = await api.patch<Post>(`/posts/${id}`, { content })
+// bookId は、本を変えたときだけ入れる（null は本を外す。送らなければ今の本のまま）
+export async function updatePost(
+  id: number,
+  input: { content: string; bookId?: number | null },
+): Promise<Post> {
+  const { data } = await api.patch<Post>(`/posts/${id}`, input)
   return data
 }
 
