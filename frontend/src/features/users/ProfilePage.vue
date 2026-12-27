@@ -3,6 +3,7 @@ import { mdiCalendarBlankOutline, mdiLock } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { useAuthStore } from '@/features/auth/authStore'
 import BookCover from '@/features/books/BookCover.vue'
 import StarRating from '@/features/books/StarRating.vue'
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
@@ -14,7 +15,11 @@ import {
 } from '@/features/bookshelf/bookshelfApi'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import { useFollowStore } from '@/features/follows/followStore'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
+import PostCard from '@/features/posts/PostCard.vue'
+import { onPostEvent } from '@/features/posts/postEvents'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
+import { fetchUserPosts, type TimelineItem } from '@/features/timeline/timelineApi'
 import { toApiError } from '@/shared/api/errors'
 import { formatMonth } from '@/shared/date'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
@@ -24,11 +29,13 @@ import ReviewText from './ReviewText.vue'
 import UserAvatar from './UserAvatar.vue'
 import { fetchProfile, type UserProfile } from './usersApi'
 
-// プロフィール（S-05）。今は「本棚」だけ。「投稿」「記事」のタブは、その機能ができたら足す
+// プロフィール（S-05）。タブは「投稿」「本棚」。「記事」は、その機能ができたら足す
 const route = useRoute()
 const router = useRouter()
 const pageTitle = usePageTitleStore()
 const follows = useFollowStore()
+const likes = usePostLikeStore()
+const auth = useAuthStore()
 
 const FILTERS: { value: ShelfFilter; label: string }[] = [
   { value: 'all', label: 'すべて' },
@@ -43,6 +50,8 @@ const EMPTY_FILTERED: Record<ShelfStatus, string> = {
 
 // ほかの画面へ移る途中は null
 const username = computed(() => (route.name === 'profile' ? String(route.params.username) : null))
+// タブは URL の tab。知らない値は「投稿」
+const tab = computed(() => (route.query.tab === 'bookshelf' ? 'bookshelf' : 'posts'))
 // 絞り込みは URL の status。知らない値は「すべて」
 const filter = computed<ShelfFilter>(
   () => FILTERS.find((item) => item.value === route.query.status)?.value ?? 'all',
@@ -54,14 +63,34 @@ let shownName = ''
 let shownFilter: ShelfFilter = 'all'
 
 const {
-  items,
-  status: listStatus,
-  loadingMore,
-  moreError,
-  hasMore,
-  load,
-  loadMore,
+  items: entries,
+  status: shelfStatus,
+  loadingMore: loadingMoreShelf,
+  moreError: moreShelfError,
+  hasMore: hasMoreShelf,
+  load: loadShelf,
+  loadMore: loadMoreShelf,
+  reset: resetShelf,
 } = useCursorList<BookshelfEntry>((cursor) => fetchShelf(shownName, shownFilter, cursor))
+
+const {
+  items: posts,
+  status: postStatus,
+  loadingMore: loadingMorePosts,
+  moreError: morePostsError,
+  hasMore: hasMorePosts,
+  load: loadPosts,
+  loadMore: loadMorePosts,
+  reset: resetPosts,
+} = useCursorList<TimelineItem>(async (cursor) => {
+  const mark = likes.mark()
+  const page = await fetchUserPosts(shownName, cursor)
+  likes.learn(
+    page.items.map((item) => item.post),
+    mark,
+  )
+  return page
+})
 
 let generation = 0
 
@@ -84,21 +113,39 @@ async function loadProfile() {
   }
 }
 
+// 別の人に変わった・読み直すときは、2つの一覧を忘れてから、プロフィールを読む
 function open() {
   profile.value = null
   state.value = 'loading'
+  resetShelf()
+  resetPosts()
   void loadProfile()
-  void load()
+}
+
+// 一覧は、そのタブを開いたときに読む。本棚は、絞り込みが前に読んだものと違うときも読み直す
+function showTab() {
+  if (tab.value === 'posts') {
+    if (postStatus.value === 'idle') void loadPosts()
+  } else if (shelfStatus.value === 'idle' || filter.value !== shownFilter) {
+    shownFilter = filter.value
+    void loadShelf()
+  }
+}
+
+function reload() {
+  open()
+  showTab()
 }
 
 watch(
-  [username, filter],
-  ([name, nextFilter], [previousName]) => {
+  [username, tab, filter],
+  ([name], [previousName]) => {
     if (name === null) return
-    shownName = name
-    shownFilter = nextFilter
-    if (name !== previousName) open()
-    else void load()
+    if (name !== previousName) {
+      shownName = name
+      open()
+    }
+    showTab()
   },
   { immediate: true },
 )
@@ -106,6 +153,40 @@ watch(
 function setFilter(value: ShelfFilter) {
   void router.replace({ path: route.path, query: { tab: 'bookshelf', status: value } })
 }
+
+// 「投稿」の URL には何も付けない。「本棚」へ戻るときは、前の絞り込みのまま
+function setTab(value: unknown) {
+  if (value === 'bookshelf') setFilter(shownFilter)
+  else void router.replace({ path: route.path, query: {} })
+}
+
+// この人の投稿だけを一覧に出す。作った投稿は、自分のプロフィールのときだけ
+onPostEvent((event) => {
+  if (event.type === 'deleted') {
+    posts.value = posts.value.filter((item) => item.post.id !== event.id)
+    return
+  }
+  if (event.type === 'updated') {
+    posts.value = posts.value.map((item) =>
+      item.post.id === event.post.id ? { ...item, post: event.post } : item,
+    )
+    return
+  }
+  // プロフィールが届く前でも分かるように、URL の名前で見る。
+  // 送っている間に人が替わると、前の人の投稿の知らせが届くので、書いた人も確かめる
+  const mine = auth.user?.username
+  if (username.value?.toLowerCase() !== mine || event.post.author.username !== mine) return
+  // まだ読んでいなければ、タブを開いたときに読む。読み込み中・失敗のときは読み直す
+  if (postStatus.value === 'idle') return
+  if (postStatus.value !== 'ready') {
+    void loadPosts()
+    return
+  }
+  posts.value = [
+    { kind: 'post', post: event.post },
+    ...posts.value.filter((item) => item.post.id !== event.post.id),
+  ]
+})
 
 const shelfTarget = ref<{ book: BookshelfEntry['book']; entry: BookshelfEntry } | null>(null)
 
@@ -118,14 +199,14 @@ function openEntry(entry: BookshelfEntry) {
 // 保存・外したあとは、一覧はその1件だけ書き換え（下まで見ていた位置を保つ）、冊数は読み直す
 function onSaved(saved: BookshelfEntry) {
   const stays = shownFilter === 'all' || saved.status === shownFilter
-  items.value = items.value.flatMap((item) => {
+  entries.value = entries.value.flatMap((item) => {
     if (item.id !== saved.id) return [item]
     return stays ? [saved] : []
   })
   void loadProfile()
 }
 function onRemoved(bookId: number) {
-  items.value = items.value.filter((item) => item.book.id !== bookId)
+  entries.value = entries.value.filter((item) => item.book.id !== bookId)
   void loadProfile()
 }
 </script>
@@ -136,14 +217,23 @@ function onRemoved(bookId: number) {
     <p v-else-if="state === 'notFound'" class="text-center pa-8">このアカウントは存在しません</p>
     <div v-else-if="state === 'failed'" class="text-center pa-8">
       <p role="alert" class="mb-4">読み込みに失敗しました</p>
-      <v-btn color="primary" data-test="reload" @click="open">もう一度読み込む</v-btn>
+      <v-btn color="primary" data-test="reload" @click="reload">もう一度読み込む</v-btn>
     </div>
 
     <template v-else-if="profile">
       <section class="profile">
         <div class="icon-row">
           <UserAvatar :icon-url="profile.iconUrl" :size="80" />
-          <FollowButton :user="profile" />
+          <v-btn
+            v-if="profile.isMe"
+            variant="outlined"
+            color="primary"
+            rounded="pill"
+            to="/settings/profile"
+          >
+            プロフィールを編集
+          </v-btn>
+          <FollowButton v-else :user="profile" />
         </div>
         <h2>{{ profile.displayName }}</h2>
         <p class="text-medium-emphasis">
@@ -173,8 +263,45 @@ function onRemoved(bookId: number) {
         </div>
       </section>
 
-      <section aria-labelledby="shelf-heading">
-        <h2 id="shelf-heading" class="heading">本棚</h2>
+      <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
+        <v-tab id="profile-tab-posts" value="posts" aria-controls="profile-tabpanel">投稿</v-tab>
+        <v-tab id="profile-tab-bookshelf" value="bookshelf" aria-controls="profile-tabpanel">
+          本棚
+        </v-tab>
+      </v-tabs>
+
+      <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
+      <section
+        v-if="tab === 'posts'"
+        id="profile-tabpanel"
+        role="tabpanel"
+        aria-labelledby="profile-tab-posts"
+      >
+        <v-skeleton-loader v-if="postStatus === 'loading'" type="list-item-avatar-three-line@3" />
+        <div v-else-if="postStatus === 'failed'" class="text-center pa-4">
+          <p role="alert" class="mb-2">読み込みに失敗しました</p>
+          <v-btn variant="outlined" color="primary" data-test="reload-posts" @click="loadPosts">
+            もう一度読み込む
+          </v-btn>
+        </div>
+        <p
+          v-else-if="posts.length === 0 && !hasMorePosts"
+          class="text-center text-medium-emphasis pa-6"
+        >
+          まだ投稿がありません
+        </p>
+        <template v-else>
+          <PostCard v-for="item in posts" :key="item.post.id" :post="item.post" />
+        </template>
+        <InfiniteScroll
+          :has-more="hasMorePosts"
+          :loading="loadingMorePosts"
+          :failed="morePostsError !== null"
+          @load="loadMorePosts"
+        />
+      </section>
+
+      <section v-else id="profile-tabpanel" role="tabpanel" aria-labelledby="profile-tab-bookshelf">
         <div class="filters" role="group" aria-label="絞り込み">
           <button
             v-for="item in FILTERS"
@@ -189,13 +316,13 @@ function onRemoved(bookId: number) {
           </button>
         </div>
 
-        <v-skeleton-loader v-if="listStatus === 'loading'" type="list-item-avatar-three-line" />
-        <div v-else-if="listStatus === 'failed'" class="text-center pa-4">
+        <v-skeleton-loader v-if="shelfStatus === 'loading'" type="list-item-avatar-three-line" />
+        <div v-else-if="shelfStatus === 'failed'" class="text-center pa-4">
           <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn variant="outlined" color="primary" @click="load">もう一度読み込む</v-btn>
+          <v-btn variant="outlined" color="primary" @click="loadShelf">もう一度読み込む</v-btn>
         </div>
         <div
-          v-else-if="items.length === 0 && !hasMore"
+          v-else-if="entries.length === 0 && !hasMoreShelf"
           class="text-center text-medium-emphasis pa-6"
         >
           <p v-if="filter !== 'all'">{{ EMPTY_FILTERED[filter] }}</p>
@@ -208,7 +335,7 @@ function onRemoved(bookId: number) {
           <p v-else>まだ本棚に本がありません</p>
         </div>
         <ul v-else class="entries">
-          <li v-for="entry in items" :key="entry.id" class="entry" data-test="entry">
+          <li v-for="entry in entries" :key="entry.id" class="entry" data-test="entry">
             <BookCover :title="entry.book.title" :image-url="entry.coverUrl" />
             <div class="body">
               <div class="top">
@@ -234,10 +361,10 @@ function onRemoved(bookId: number) {
           </li>
         </ul>
         <InfiniteScroll
-          :has-more="hasMore"
-          :loading="loadingMore"
-          :failed="moreError !== null"
-          @load="loadMore"
+          :has-more="hasMoreShelf"
+          :loading="loadingMoreShelf"
+          :failed="moreShelfError !== null"
+          @load="loadMoreShelf"
         />
       </section>
     </template>
@@ -303,11 +430,6 @@ function onRemoved(bookId: number) {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
-}
-.heading {
-  margin: 0;
-  padding: 12px 16px 0;
-  font-size: 1rem;
 }
 .filters {
   display: flex;
