@@ -38,7 +38,7 @@ RSpec.describe "投稿の API：作る", type: :request do
                     "publisher" => book.publisher, "publishedYear" => book.published_year,
                     "isbn13" => book.isbn13, "source" => book.source },
         "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true,
-        "media" => [],
+        "media" => [], "group" => nil,
         "likeCount" => 0, "liked" => false, "commentCount" => 0, "event" => nil
       )
     end
@@ -174,5 +174,49 @@ RSpec.describe "投稿の API：作る", type: :request do
       expect(response).to have_http_status(:unauthorized)
       expect(Post.count).to eq(0)
     end
+  end
+end
+
+RSpec.describe "投稿の API：グループ指定", type: :request do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+  before { sign_in(user) }
+
+  def submit(**attributes)
+    post "/api/posts", params: { type: "normal", content: "本文", **attributes }, as: :json
+  end
+
+  %w[normal event].each do |type|
+    it "#{type} を groupId で作り、group は3項目だけ返す" do
+      create(:group_membership, group: group, user: user)
+      input = event_input.transform_keys { |key| key.to_s.camelize(:lower) }
+      submit(type: type, groupId: group.id, event: (input if type == "event"))
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.fetch("group")).to eq(group_option(group))
+      expect(Post.sole.group_id).to eq(group.id)
+    end
+  end
+
+  it "退会後の送り直しも 201 で前の投稿を返す" do
+    membership = create(:group_membership, group: group, user: user)
+    Prosopite.pause do
+      submit(groupId: group.id, requestKey: "b" * 32)
+      expect(response).to have_http_status(:created)
+      first = response.parsed_body
+      membership.destroy!
+      submit(groupId: group.id, requestKey: "b" * 32, bookId: 0, content: "")
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq(first)
+    end
+    expect(Post.count).to eq(1)
+  end
+
+  it "グループ不許可は決まった文言の 409 で、投稿もイベントも画像も作らない" do
+    submit(type: "event", groupId: group.id, content: "", event: {}, media: [ tmp_image_key(user) ])
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body).to eq("code" => "NOT_GROUP_MEMBER", "message" => "このグループには投稿できません", "errors" => [])
+    expect([ Post.count, Event.count, PostMedium.count ]).to eq([ 0, 0, 0 ])
   end
 end

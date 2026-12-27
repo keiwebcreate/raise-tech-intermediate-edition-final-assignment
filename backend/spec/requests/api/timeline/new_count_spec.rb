@@ -43,7 +43,7 @@ RSpec.describe "タイムラインの API：新しい投稿の数", type: :reque
     end
 
     it "知らない tab は 400" do
-      new_count(tab: "groups")
+      new_count(tab: "xxx")
 
       expect(response).to have_http_status(:bad_request)
     end
@@ -60,6 +60,32 @@ RSpec.describe "タイムラインの API：新しい投稿の数", type: :reque
       new_count
 
       expect(response).to have_http_status(:unauthorized)
+    end
+  end
+end
+
+RSpec.describe "タイムラインの API：グループの新しい数", type: :request do
+  it "groups を受け、参加中のグループの新しい他人だけ数える" do
+    user = create(:user)
+    group = create(:group)
+    create(:group_membership, group: group, user: user)
+    anchor = create(:post, group: group, created_at: 1.day.ago)
+    create(:post, group: group)
+    create(:post, group: group, user: user)
+    create(:post)
+    create(:post, group: create(:group))
+    sign_in(user)
+    get "/api/timeline/new_count", params: { tab: "groups", since: anchor.reload.cursor }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to eq("count" => 1)
+  end
+
+  [ "", [ "groups" ] ].each do |tab|
+    it "tab=#{tab.inspect} は今までどおり400" do
+      sign_in(create(:user))
+      get "/api/timeline/new_count", params: { tab: tab }
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body["code"]).to eq("BAD_REQUEST")
     end
   end
 end

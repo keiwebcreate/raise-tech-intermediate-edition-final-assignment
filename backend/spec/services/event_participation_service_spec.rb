@@ -226,3 +226,68 @@ RSpec.describe EventParticipationService do
     end
   end
 end
+
+RSpec.describe EventParticipationService, "グループの申し込みの再確認" do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+
+  it "グループ外の申し込みでは groups の SQL がない" do
+    event = create(:event)
+    queries = recorded_sql { described_class.apply(event_id: event.id, user: user) }
+    expect(queries.grep(/`groups`/)).to be_empty
+    expect(EventParticipation.where(event: event, user: user).pluck(:status)).to eq([ "participating" ])
+  end
+
+  %w[open approval].each do |policy|
+    %w[member pending stranger left].each do |role|
+      it "#{policy}・#{role} は見られるときだけ申し込める" do
+        group = create(:group, join_policy: policy)
+        create(:group_membership, group: group, user: user) if role == "member"
+        create(:group_membership, :pending, group: group, user: user) if role == "pending"
+        create(:group_membership, group: group, user: user).destroy! if role == "left"
+        event = group_event(group: group)
+        if policy == "open" || role == "member"
+          queries = recorded_sql { described_class.apply(event_id: event.id, user: user) }
+          expect(queries.grep(/FROM `groups`.*FOR SHARE/i)).not_to be_empty
+          expect(EventParticipation.where(event: event, user: user).count).to eq(1)
+        else
+          expect_api_error("POST_NOT_FOUND") { described_class.apply(event_id: event.id, user: user) }
+          expect(EventParticipation.where(event: event, user: user)).to be_empty
+        end
+      end
+    end
+  end
+
+  it "消えたイベントは 404" do
+    event = create(:event)
+    Post.where(id: event.post_id).delete_all
+    expect_api_error("POST_NOT_FOUND") { described_class.apply(event_id: event.id, user: user) }
+  end
+end
+
+RSpec.describe EventParticipationService, ".withdraw_all" do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+
+  it "READ COMMITTED の中で参加・待ち・開催中を消し、終了・中止・別の範囲・他人は残す" do
+    active = group_event(group: group)
+    waiting_event = group_event(group: group)
+    ongoing = group_event(group: group, starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+    ended = group_event(group: group, starts_at: 2.hours.ago, ends_at: Time.current)
+    canceled = group_event(group: group, canceled_at: Time.current)
+    outside = create(:event)
+    another = group_event(group: create(:group, :approval))
+    [ active, ongoing, ended, canceled, outside, another ].each { |event| create(:event_participation, event: event, user: user) }
+    create(:event_participation, :waiting, event: waiting_event, user: user)
+    other = create(:event_participation, event: active)
+    scope = Event.joins(:post).where(posts: { group_id: group.id })
+
+    EventParticipation.transaction(isolation: :read_committed) do
+      described_class.withdraw_all(user: user, events: scope)
+    end
+
+    expect(EventParticipation.where(user: user).pluck(:event_id)).to match_array([ ended, canceled, outside, another ].map(&:id))
+    expect(EventParticipation.exists?(other.id)).to be(true)
+  end
+end

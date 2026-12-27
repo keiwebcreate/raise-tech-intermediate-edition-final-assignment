@@ -114,3 +114,36 @@ RSpec.describe "グループの API：参加と退会", type: :request do
     end
   end
 end
+
+RSpec.describe "グループの API：参加・退会の返事の件数", type: :request do
+  include_context "退会すると取り消す申し込みの準備"
+  before { sign_in(user) }
+
+  %w[open approval].each do |policy|
+    it "#{policy} の参加・申請の直後の applicationsToCancel は 0" do
+      group.update!(join_policy: policy)
+      put "/api/groups/#{group.id}/membership"
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("applicationsToCancel")).to eq(0)
+      expect(response.parsed_body["myStatus"]).to eq(policy == "open" ? "member" : "pending")
+    end
+  end
+
+  it "承認制のメンバーの参加の送り直しは今の件数を返す" do
+    create(:group_membership, group: group, user: user)
+    prepare_applications
+    put "/api/groups/#{group.id}/membership"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("applicationsToCancel")).to eq(3)
+  end
+
+  it "承認制を抜けた直後は 0 で、参加・待ち・開催中の申し込みは取り消される" do
+    create(:group_membership, group: group, user: user)
+    prepare_applications
+    delete "/api/groups/#{group.id}/membership"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("applicationsToCancel" => 0, "myStatus" => nil)
+    scope = EventParticipation.joins(event: :post).where(user: user, posts: { group_id: group.id })
+    expect(scope.count).to eq(2) # 終了と中止だけ残る
+  end
+end

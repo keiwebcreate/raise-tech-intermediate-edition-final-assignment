@@ -64,7 +64,32 @@ RSpec.describe "投稿の表の決まり" do
   it "一覧に使う索引がある" do
     columns = ActiveRecord::Base.connection.indexes(:posts).map(&:columns)
 
-    expect(columns).to contain_exactly(%w[created_at id], %w[user_id created_at id], %w[book_id created_at id],
+    expect(columns).to contain_exactly(%w[group_id created_at id], %w[user_id created_at id], %w[book_id created_at id],
                                        %w[user_id request_key])
+  end
+
+  it "グループの列は bigint で NULL を許す" do
+    column = Post.columns_hash.fetch("group_id")
+    expect([ column.type, column.limit, column.null ]).to eq([ :integer, 8, true ])
+  end
+
+  it "グループの外部キーは連鎖削除で、ない番号は入らない" do
+    key = ActiveRecord::Base.connection.foreign_keys(:posts).find { |item| item.column == "group_id" }
+    expect(key).to be_present
+    expect([ key.to_table, key.on_delete ]).to eq([ "groups", :cascade ])
+    expect { insert_post(group_id: 0) }.to raise_error(ActiveRecord::InvalidForeignKey)
+  end
+
+  it "グループを DB で消すと中の投稿とイベントは消え、外の投稿は残る" do
+    group = create(:group)
+    inside = create(:post, group: group)
+    event = create(:event, post: create(:post, group: group, post_type: "event"))
+    outside = create(:post)
+
+    Group.where(id: group.id).delete_all
+
+    expect(Post.where(id: [ inside.id, event.post_id ])).to be_empty
+    expect(Event.exists?(event.id)).to be(false)
+    expect(Post.exists?(outside.id)).to be(true)
   end
 end

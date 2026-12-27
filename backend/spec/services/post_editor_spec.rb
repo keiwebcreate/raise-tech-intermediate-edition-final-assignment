@@ -283,3 +283,18 @@ RSpec.describe PostEditor do
     end
   end
 end
+
+RSpec.describe PostEditor, "退会後の投稿" do
+  let(:user) { create(:user) }
+
+  it "退会した自分の投稿を編集でき、group_id を送っても場所は変わらない" do
+    group = create(:group, :approval)
+    membership = create(:group_membership, group: group, user: user)
+    target = create(:post, group: group, user: user)
+    membership.destroy!
+
+    described_class.call(user: user, post_id: target.id, attributes: { content: "変更", group_id: nil })
+
+    expect(target.reload).to have_attributes(content: "変更", group_id: group.id)
+  end
+end

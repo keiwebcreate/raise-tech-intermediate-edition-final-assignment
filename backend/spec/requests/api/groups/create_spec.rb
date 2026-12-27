@@ -24,7 +24,7 @@ RSpec.describe "グループの API：作る", type: :request do
           "id" => Group.sole.id, "name" => "読書会", "description" => "本の話をする会", "joinPolicy" => "approval",
           "memberCount" => 1,
           "owner" => { "id" => user.id, "username" => "taro", "displayName" => user.display_name, "iconUrl" => nil },
-          "myStatus" => "owner", "createdAt" => Time.current.utc.iso8601(3)
+          "myStatus" => "owner", "createdAt" => Time.current.utc.iso8601(3), "applicationsToCancel" => 0
         )
         expect(response.body).not_to include(user.email)
       end

@@ -331,3 +331,122 @@ RSpec.describe PostCreator do
     end
   end
 end
+
+RSpec.describe PostInput, "グループの受け渡し" do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+
+  it "find_group(nil, user) は nil" do
+    expect(described_class.find_group(nil, user)).to be_nil
+  end
+
+  %w[owner member].each do |role|
+    it "find_group は #{role} の整数の番号から Group を返す" do
+      actor = role == "owner" ? group.owner : user
+      create(:group_membership, group: group, user: user) if role == "member"
+      expect(described_class.find_group(group.id, actor)).to eq(group)
+    end
+  end
+
+  it "グループ外の recheck_group! は groups を一度も読まない" do
+    post = create(:post, user: user)
+    queries = recorded_sql { Post.transaction { described_class.recheck_group!(post) } }
+    expect(queries.grep(/`groups`/)).to be_empty
+  end
+end
+
+RSpec.describe PostCreator, "グループへの投稿" do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  let(:group) { create(:group, :approval) }
+
+  def submit(**attributes)
+    described_class.call(user: user, attributes: { type: "normal", content: "本文", **attributes })
+  end
+
+  %w[normal event].each do |type|
+    %w[owner member].each do |role|
+      it "#{role} は #{type} をグループに出せる" do
+        actor = role == "owner" ? group.owner : user
+        create(:group_membership, group: group, user: user) if role == "member"
+        result = described_class.call(user: actor, attributes: {
+          type: type, content: "本文", group_id: group.id, event: (event_input if type == "event")
+        })
+        expect(result.reload.group).to eq(group)
+        expect(result.event.present?).to be(type == "event")
+      end
+    end
+
+    %w[string float array missing pending left stranger].each do |invalid|
+      it "#{type}：#{invalid} のグループ指定は 409 で行も画像も残らない" do
+        create(:group_membership, group: group, user: user) if %w[string float array].include?(invalid)
+        create(:group_membership, :pending, group: group, user: user) if invalid == "pending"
+        create(:group_membership, group: group, user: user).destroy! if invalid == "left"
+        value = case invalid
+        when "string" then group.id.to_s
+        when "float" then group.id.to_f
+        when "array" then [ group.id ]
+        when "missing" then 0
+        else group.id
+        end
+        expect(MediaStorage).not_to receive(:copy)
+        expect_api_error("NOT_GROUP_MEMBER") do
+          submit(type: type, group_id: value, event: (event_input if type == "event"), media: [ tmp_image_key(user) ])
+        end
+        expect([ Post.count, Event.count, PostMedium.count ]).to eq([ 0, 0, 0 ])
+      end
+    end
+
+    it "#{type}：find_group のあとに退会すると保存直前の再確認で 409、コピー画像は削除予約" do
+      membership = create(:group_membership, group: group, user: user)
+      allow(PostInput).to receive(:find_group).and_wrap_original do |original, *args|
+        original.call(*args).tap { membership.destroy! }
+      end
+      copies = []
+      allow(MediaStorage).to receive(:copy) { |to:, **| copies << to }
+      expect(S3ObjectsDeleteJob).to receive(:schedule) { |keys| expect(keys).to eq(copies) }
+
+      expect_api_error("NOT_GROUP_MEMBER") do
+        submit(type: type, group_id: group.id, event: (event_input if type == "event"), media: [ tmp_image_key(user) ])
+      end
+      expect(copies.size).to eq(1)
+      expect([ Post.count, Event.count, PostMedium.count ]).to eq([ 0, 0, 0 ])
+    end
+  end
+
+  it "同じ requestKey は退会後も前の投稿を返し、ハッシュタグと画像を増やさない" do
+    membership = create(:group_membership, group: group, user: user)
+    first = submit(group_id: group.id, request_key: "a" * 32, content: "#前の言葉", media: [ tmp_image_key(user) ])
+    membership.destroy!
+    expect(MediaStorage).not_to receive(:copy)
+
+    result = submit(group_id: group.id, request_key: "a" * 32, book_id: 0, content: "")
+
+    expect(result.id).to eq(first.id)
+    expect([ Post.count, PostMedium.count, PostHashtag.count ]).to eq([ 1, 1, 1 ])
+  end
+
+  it "グループなしは groups を読まず、nil の指定で作れる" do
+    queries = recorded_sql { expect(submit(group_id: nil)).to be_persisted }
+    expect(queries.grep(/`groups`/)).to be_empty
+  end
+
+  it "本の 404 はグループの 409 より先" do
+    expect_api_error("BOOK_NOT_FOUND") { submit(book_id: 0, group_id: group.id, content: "") }
+  end
+
+  it "グループの 409 は本文の 422 より先" do
+    expect_api_error("NOT_GROUP_MEMBER") { submit(group_id: group.id, content: "") }
+  end
+
+  it "メンバーなら入力の 422 まで確かめる" do
+    create(:group_membership, group: group, user: user)
+    expect { submit(group_id: group.id, content: "") }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(Post.count).to eq(0)
+  end
+
+  it "番号の 400 は本とグループより先" do
+    expect_api_error("BAD_REQUEST") { submit(request_key: "x", book_id: 0, group_id: group.id) }
+  end
+end

@@ -220,3 +220,29 @@ RSpec.describe Event do
     end
   end
 end
+
+RSpec.describe Event, ".applied_by" do
+  let(:user) { create(:user) }
+  let(:now) { Time.current.change(usec: 0) }
+
+  %w[participating waiting].each do |status|
+    [ -1, 0, 1 ].each do |seconds|
+      it "#{status} で終了まで #{seconds} 秒なら #{seconds.positive? ? '入る' : '入らない'}" do
+        event = create(:event, :ongoing, ends_at: now + seconds)
+        create(:event_participation, event: event, user: user, status: status)
+
+        expect(Event.applied_by(user, now: now).pluck(:id)).to eq(seconds.positive? ? [ event.id ] : [])
+      end
+    end
+  end
+
+  it "中止・他人の申し込み・未申し込み・開催者だけのイベントは入らない" do
+    canceled = create(:event, :canceled)
+    create(:event_participation, event: canceled, user: user)
+    create(:event_participation)
+    create(:event)
+    create(:event, post: create(:post, user: user, post_type: "event"))
+
+    expect(Event.applied_by(user, now: now)).to be_empty
+  end
+end
