@@ -167,4 +167,62 @@ RSpec.describe EventParticipationService do
       expect(waiting.reload.status).to eq("waiting")
     end
   end
+
+  describe "中止（call_off）" do
+    def call_off(by: host, event_id: event.id)
+      described_class.call_off(event_id: event_id, host: by)
+    end
+
+    before { users.first(3).each { |user| apply(user) } } # 参加2・待ち1
+
+    it "canceled_at を入れる。申し込みは消さない" do
+      call_off
+
+      expect(event.reload.canceled_at).to be_within(5.seconds).of(Time.current)
+      expect(rows.size).to eq(3)
+    end
+
+    it "開始のあと・終了の前はできる" do
+      travel_to(event.starts_at) { expect(post_error { call_off }).to be_nil }
+
+      expect(event.reload.canceled_at).to be_present
+    end
+
+    it "終了のちょうどから EVENT_ENDED" do
+      travel_to(event.ends_at) { expect(post_error { call_off }).to eq("EVENT_ENDED") }
+
+      expect(event.reload.canceled_at).to be_nil
+    end
+
+    it "2回目は何もしない。中止して終わったあとでも成功する" do
+      call_off
+      canceled_at = event.reload.canceled_at
+
+      travel_to(1.minute.from_now) { expect(post_error { call_off }).to be_nil }
+      travel_to(event.ends_at) { expect(post_error { call_off }).to be_nil }
+
+      expect(event.reload.canceled_at).to eq(canceled_at)
+    end
+
+    it "開催者でない人は POST_NOT_FOUND（終了のあとや中止のあとでも）" do
+      expect(post_error { call_off(by: users[0]) }).to eq("POST_NOT_FOUND")
+      travel_to(event.ends_at) { expect(post_error { call_off(by: users[0]) }).to eq("POST_NOT_FOUND") }
+      expect(event.reload.canceled_at).to be_nil
+      call_off
+      expect(post_error { call_off(by: users[0]) }).to eq("POST_NOT_FOUND")
+    end
+
+    it "ないイベントは POST_NOT_FOUND" do
+      expect(post_error { call_off(event_id: 0) }).to eq("POST_NOT_FOUND")
+    end
+
+    it "中止のあとは、申し込みも取り消しもできず、繰り上げが起きない" do
+      call_off
+
+      expect(post_error { apply(users[3]) }).to eq("EVENT_CANCELED")
+      expect(post_error { cancel(users[0]) }).to eq("EVENT_CANCELED")
+      described_class.promote!(event.reload)
+      expect_rows([ users[0], "participating" ], [ users[1], "participating" ], [ users[2], "waiting" ])
+    end
+  end
 end

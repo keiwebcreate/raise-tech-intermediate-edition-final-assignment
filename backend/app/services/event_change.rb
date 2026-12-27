@@ -17,7 +17,7 @@ class EventChange
     return if @value.nil?
     return post.errors.add(:event, INVALID_MESSAGE) unless event && @value.is_a?(Hash)
 
-    assign(event)
+    assign(event, event.event_participations)
     EventInput.add_errors(post, event)
   end
 
@@ -34,7 +34,7 @@ class EventChange
     ensure_changeable(event)
     return false if @value.nil?
 
-    assign(event)
+    assign(event, event.event_participations.lock)
     changed = event.has_changes_to_save?
     EventInput.add_errors(post, event)
     raise ActiveRecord::RecordInvalid, post if post.errors.any?
@@ -54,16 +54,14 @@ class EventChange
     raise ApiError.event_started if event.started?(Time.current)
   end
 
-  # 送られた値を入れて、定員が今の参加者の数より少なくならないかを見る（2〜100の外は、あとで入力の誤りになる）
-  def assign(event)
+  # 送られた値を入れて、定員が今の参加者の数より少なくならないかを見る（2〜100の外は、あとで入力の誤りになる）。
+  # participations は、保存のときだけロック付きにする
+  # （★ロックの外でロック付きの読み取りをすると、申し込み・取り消しと待ち合ってデッドロックになる）
+  def assign(event, participations)
     EventInput.assign(event, @value)
-    ensure_capacity(event)
-  end
-
-  def ensure_capacity(event)
     return unless event.capacity
 
-    count = event.event_participations.lock.where(status: "participating").count
+    count = participations.where(status: "participating").count
     raise ApiError.capacity_below_participants(count) if event.capacity < count
   end
 end

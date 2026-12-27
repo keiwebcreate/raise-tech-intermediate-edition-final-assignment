@@ -39,6 +39,10 @@ Rails.application.routes.draw do
         put ":id/participation", action: :update
         delete ":id/participation", action: :destroy
       end
+      # 開催者のイベントの中止・参加者の一覧・自分のイベント（event.md 7.2）
+      scope :posts, controller: :events, constraints: { id: /\d+/ } do
+        post ":id/event_cancellation", action: :cancellation
+      end
       # いいね（like.md 7章）
       scope :posts, controller: :post_likes, constraints: { id: /\d+/ } do
         put ":id/like", action: :update

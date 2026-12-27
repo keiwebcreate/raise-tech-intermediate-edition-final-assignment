@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# 申し込み・取り消しは、CSRF のトークンが要る（event.md 7章）
+# 申し込み・取り消し・中止は、CSRF のトークンが要る（event.md 7章）
 RSpec.describe "イベントの API：CSRF", type: :request, openapi: false do
   around do |example|
     original = ApplicationController.allow_forgery_protection
@@ -33,5 +33,14 @@ RSpec.describe "イベントの API：CSRF", type: :request, openapi: false do
     put path, headers: { "X-CSRF-Token" => cookies["XSRF-TOKEN"] }
 
     expect(response).to have_http_status(:ok)
+  end
+
+  it "中止も、トークンがなければ 403 で、何も変わらない" do
+    sign_in(event.post.user)
+
+    post "/api/posts/#{event.post_id}/event_cancellation"
+
+    expect(response).to have_http_status(:forbidden)
+    expect(event.reload.canceled_at).to be_nil
   end
 end
