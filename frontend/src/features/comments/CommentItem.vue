@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiReply } from '@mdi/js'
+import { mdiReply } from '@mdi/js'
 import { computed } from 'vue'
 
 import FollowButton from '@/features/follows/FollowButton.vue'
 import LikeControls from '@/features/likes/LikeControls.vue'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { formatExact, formatRelative } from '@/shared/date'
 import { useCommentLikeStore } from './commentLikeStore'
 import { fetchCommentLikes, type Comment } from './commentsApi'
@@ -40,10 +41,7 @@ function reply(event: Event) {
     data-test="comment"
   >
     <RouterLink :to="profile" class="avatar" tabindex="-1" aria-hidden="true">
-      <v-avatar size="32">
-        <v-img v-if="comment.author.iconUrl" :src="comment.author.iconUrl" alt="" />
-        <v-icon v-else :icon="mdiAccountCircle" size="32" />
-      </v-avatar>
+      <UserAvatar :icon-url="comment.author.iconUrl" :size="32" />
     </RouterLink>
 
     <div class="body">

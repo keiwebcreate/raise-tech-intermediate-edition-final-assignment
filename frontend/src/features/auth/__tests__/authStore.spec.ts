@@ -138,4 +138,31 @@ describe('authStore', () => {
 
     expect(auth.user).toEqual(me)
   })
+
+  describe('プロフィールを直したあと', () => {
+    const changed = { displayName: '山田', iconUrl: 'http://127.0.0.1:9091/icons/a.webp' }
+
+    it('ログイン中の人の名前とアイコンを替える（ほかはそのまま）', () => {
+      const auth = useAuthStore()
+      auth.user = me
+
+      auth.updateProfile({ id: 1, ...changed })
+
+      expect(auth.user).toEqual({ ...me, ...changed })
+    })
+
+    // 保存の返事を待つ間に別の人になっていたら、その人の名前は変えない
+    it('送ったのがログイン中の人でなければ、何もしない', () => {
+      const auth = useAuthStore()
+      auth.user = { ...me, id: 2 }
+
+      auth.updateProfile({ id: 1, ...changed })
+
+      expect(auth.user).toEqual({ ...me, id: 2 })
+
+      auth.user = null
+      auth.updateProfile({ id: 1, ...changed })
+      expect(auth.user).toBeNull()
+    })
+  })
 })

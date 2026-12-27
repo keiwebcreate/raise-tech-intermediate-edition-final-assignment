@@ -23,3 +23,15 @@ export async function fetchNewCount(tab: TimelineTab, since: string | null): Pro
   })
   return data.count
 }
+
+// 1人の投稿（プロフィールの「投稿」タブ。profile.md 7.1）
+export async function fetchUserPosts(
+  username: string,
+  cursor: string | null,
+): Promise<CursorPage<TimelineItem>> {
+  const { data } = await api.get<CursorPage<TimelineItem>>(
+    `/users/${encodeURIComponent(username)}/posts`,
+    { params: cursor === null ? {} : { cursor } },
+  )
+  return data
+}

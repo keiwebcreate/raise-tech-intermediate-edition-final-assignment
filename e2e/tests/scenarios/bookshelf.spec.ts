@@ -9,6 +9,7 @@ import {
   saveRecord,
   shelfDialog,
 } from '../../fixtures/books.ts'
+import { openFromMenu } from '../../fixtures/profile.ts'
 import { logout, signUp } from '../../fixtures/user.ts'
 
 // 本・本棚（BK-01〜BK-04・BK-06〜BK-08。docs/features/book.md）
@@ -21,11 +22,10 @@ test('手で入れて読書中にし、読了・星・感想にすると、プ�
   await saveRecord(page, { status: '読書中' })
   await expect(page.getByText('本棚に保存しました')).toBeVisible()
 
-  // メニューの「プロフィール」から開く（スマホは引き出しの中）
-  const openDrawer = page.getByRole('button', { name: 'メニューを開く' })
-  if (await openDrawer.isVisible()) await openDrawer.click()
-  await page.getByRole('link', { name: 'プロフィール' }).click()
+  // メニューの「プロフィール」から開いて、「本棚」タブへ
+  await openFromMenu(page, 'プロフィール')
   await expect(page).toHaveURL(`/users/${user.username}`)
+  await page.getByRole('tab', { name: '本棚' }).click()
 
   await page.getByRole('button', { name: book.title }).click()
   await saveRecord(page, { status: '読了', stars: 4, review: '後半の展開に驚いた。' })
@@ -53,13 +53,13 @@ test('「自分だけ」の記録は、ほかの人のプロフィールと本�
     review: 'ないしょの感想',
     onlyMe: true,
   })
-  await page.goto(`/users/${owner.username}`)
+  await page.goto(`/users/${owner.username}?tab=bookshelf`)
   await expect(page.getByText('ないしょの感想')).toBeVisible()
   await expect(page.getByRole('img', { name: '自分だけ' })).toBeVisible()
   await logout(page) // 自分のプロフィールからは、スマホでもメニューを開ける
   await signUp(page)
 
-  await page.goto(`/users/${owner.username}`)
+  await page.goto(`/users/${owner.username}?tab=bookshelf`)
   await expect(page.getByText('まだ本棚に本がありません')).toBeVisible()
   await expect(page.getByRole('button', { name: '読了 0冊' })).toBeVisible()
   await expect(page.getByText(book.title)).toHaveCount(0)
@@ -80,7 +80,7 @@ test('表紙を付けると本棚に画像が出て、外すと色カードに�
   await attachCover(page)
   await saveRecord(page, { status: '読書中' })
 
-  await page.goto(`/users/${user.username}`)
+  await page.goto(`/users/${user.username}?tab=bookshelf`)
   const entry = page.getByRole('listitem').filter({ hasText: book.title })
   const image = entry.locator('img')
   await expect(image).toBeVisible()
@@ -93,7 +93,7 @@ test('表紙を付けると本棚に画像が出て、外すと色カードに�
   await expect(page.getByRole('heading', { name: book.title })).toBeVisible()
   await expect(page.getByRole('main').locator('img')).toHaveCount(0)
 
-  await page.goto(`/users/${user.username}`)
+  await page.goto(`/users/${user.username}?tab=bookshelf`)
   await entry.getByRole('button', { name: book.title }).click()
   await shelfDialog(page).getByRole('button', { name: '表紙を外す' }).click()
   await shelfDialog(page).getByRole('button', { name: '保存する' }).click()
@@ -120,7 +120,7 @@ test('本棚から外すと、本棚から消える（本のページは残る�
   await expect(page.getByRole('button', { name: '本棚に入れる' })).toBeVisible()
   await expect(page.getByRole('heading', { name: book.title })).toBeVisible()
 
-  await page.goto(`/users/${user.username}`)
+  await page.goto(`/users/${user.username}?tab=bookshelf`)
   await expect(page.getByText('まだ本棚に本がありません。')).toBeVisible()
 })
 

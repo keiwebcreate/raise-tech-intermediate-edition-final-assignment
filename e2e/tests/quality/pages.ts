@@ -25,6 +25,7 @@ import {
   postCard,
   writePost,
 } from '../../fixtures/posts.ts'
+import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
@@ -89,12 +90,23 @@ async function writeImagePost(page: Page) {
   return text
 }
 
+// 長い表示名と160文字の自己紹介、アイコンの画像を持つ人を作る
+async function withLongProfile(page: Page) {
+  const user = await signUp(page)
+  await page.goto('/settings/profile')
+  await page.getByRole('textbox', { name: '表示名' }).fill(LONG_NAME)
+  await page.getByRole('textbox', { name: '自己紹介' }).fill(LONG_BIO)
+  await chooseIcon(page)
+  await save(page)
+  return user
+}
+
 // はみ出しを確かめるための、長い表示名（50文字）の相手を作る。相手は自分をフォローしている
 async function withLongNameFollower(page: Page) {
   const me = await signUp(page)
   const other = await signUpAnother(page, {
     ...newUser(),
-    displayName: 'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWX',
+    displayName: LONG_NAME,
   })
   await follow(other.page, me.username)
   return { me, other }
@@ -340,8 +352,26 @@ export const TARGET_PAGES: TargetPage[] = [
     name: 'プロフィール',
     open: async (page) => {
       const { user, book } = await withRecord(page)
-      await page.goto(`/users/${user.username}`)
+      await page.goto(`/users/${user.username}?tab=bookshelf`)
       await page.getByRole('button', { name: book.title }).waitFor()
+    },
+  },
+  {
+    name: 'プロフィールの「投稿」タブ（長い名前と自己紹介・画像あり）',
+    open: async (page) => {
+      const user = await withLongProfile(page)
+      await page.goto('/')
+      await writePost(page, longText())
+      await page.goto(`/users/${user.username}`)
+      await page.locator('article').first().waitFor()
+    },
+  },
+  {
+    name: 'プロフィールの編集',
+    open: async (page) => {
+      await withLongProfile(page)
+      await page.goto('/settings/profile')
+      await page.getByRole('button', { name: '画像を外す' }).waitFor()
     },
   },
   {

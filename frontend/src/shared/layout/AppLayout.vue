@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
+import { mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -7,6 +7,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import ReadSuggestionDialog from '@/features/bookshelf/ReadSuggestionDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { fetchProfile, type UserProfile } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
@@ -51,6 +52,11 @@ function clearCounts() {
   countRequest += 1
   counts.value = null
 }
+
+// 引き出しのアイコンは、開くたびに読むプロフィールがあれば、そちら（新しい期限の URL）を出す
+const drawerIconUrl = computed(() =>
+  counts.value ? counts.value.iconUrl : (auth.user?.iconUrl ?? null),
+)
 
 watch(drawer, async (open) => {
   if (!open) return
@@ -136,7 +142,7 @@ async function logout() {
                 : 'アカウントのメニュー'
             "
           >
-            <v-icon :icon="mdiAccountCircle" size="32" />
+            <UserAvatar :icon-url="auth.user?.iconUrl ?? null" :size="32" />
             <span v-if="isDesktop" class="name">{{ auth.user?.displayName }}</span>
           </button>
         </template>
@@ -166,7 +172,7 @@ async function logout() {
           aria-label="メニューを開く"
           @click="drawer = true"
         >
-          <v-icon :icon="mdiAccountCircle" size="32" />
+          <UserAvatar :icon-url="auth.user?.iconUrl ?? null" :size="32" />
         </button>
         <h1 v-if="title">{{ title }}</h1>
       </header>
@@ -198,7 +204,7 @@ async function logout() {
 
     <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary aria-label="アカウント">
       <div class="profile">
-        <v-icon :icon="mdiAccountCircle" size="48" />
+        <UserAvatar :icon-url="drawerIconUrl" :size="48" />
         <p class="display-name">{{ auth.user?.displayName }}</p>
         <p class="text-medium-emphasis">@{{ auth.user?.username }}</p>
         <p v-if="counts" class="counts">

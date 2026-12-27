@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { mdiAccountCircle } from '@mdi/js'
 import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import { useFollowStore } from '@/features/follows/followStore'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { useSnackbarStore } from '@/shared/snackbarStore'
@@ -225,10 +225,12 @@ defineExpose({ focusInput: () => form.value?.focus() })
 <template>
   <section ref="section" class="comments" tabindex="-1" aria-label="コメント">
     <div class="write">
-      <v-avatar size="32" class="avatar" aria-hidden="true">
-        <v-img v-if="auth.user?.iconUrl" :src="auth.user.iconUrl" alt="" />
-        <v-icon v-else :icon="mdiAccountCircle" size="32" />
-      </v-avatar>
+      <UserAvatar
+        class="avatar"
+        aria-hidden="true"
+        :icon-url="auth.user?.iconUrl ?? null"
+        :size="32"
+      />
       <CommentForm
         ref="form"
         class="form"
