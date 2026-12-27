@@ -1,6 +1,8 @@
 module Api
   # 本の API（book.md 8.1・8.2）。判断はモデルとサービスに書き、ここは受け渡しだけにする
   class BooksController < ApplicationController
+    include PostRendering
+
     wrap_parameters false
 
     def search
@@ -33,7 +35,7 @@ module Api
     def posts
       position = PageCursor.decode(params[:cursor], t: :time, i: :id)
       items, next_cursor = BookPosts.call(user: current_user, book: find_book, position: position)
-      render json: { items: PostResource.new(items, params: { current_user: current_user }).to_h,
+      render json: { items: PostResource.new(items, params: post_resource_params(items)).to_h,
                      nextCursor: next_cursor }
     end
 
