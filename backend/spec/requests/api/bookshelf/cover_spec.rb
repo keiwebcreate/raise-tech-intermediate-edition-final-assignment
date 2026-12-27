@@ -158,6 +158,19 @@ RSpec.describe "本棚の API：表紙", type: :request do
 
       expect { delete "/api/bookshelf/#{book.id}" }.not_to have_enqueued_job(S3ObjectsDeleteJob)
     end
+
+    it "先にほかの操作で外されていたら、記録の 404（book.md 8.3）", openapi: false do
+      create(:bookshelf_entry, user: user, book: book)
+      # 探した直後・ロックする前に、別の操作が同じ記録を消した状態を作る
+      allow(BookshelfEntry).to receive(:find_by).and_wrap_original do |original, *args|
+        original.call(*args).tap { |entry| entry&.delete }
+      end
+
+      delete "/api/bookshelf/#{book.id}"
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body["code"]).to eq("BOOKSHELF_ENTRY_NOT_FOUND")
+    end
   end
 
   describe "出す所（N-25）" do

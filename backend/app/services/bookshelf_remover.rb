@@ -6,7 +6,7 @@ class BookshelfRemover
 
     BookshelfEntry.transaction do
       # ロックして読み直す（同時の差し替えで、新しい画像が残らないように）
-      entry = BookshelfEntry.lock.find(found.id)
+      entry = BookshelfEntry.lock.find_by(id: found.id) or raise ApiError.bookshelf_entry_not_found
       entry.destroy!
       S3ObjectsDeleteJob.schedule([ entry.cover_image_key ]) if entry.cover_image_key
     end
