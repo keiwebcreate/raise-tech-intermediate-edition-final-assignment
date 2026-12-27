@@ -15,4 +15,5 @@ class PostResource
   # 渡し忘れたら、黙って 0 を返さずに失敗させる（fetch）
   attribute(:like_count) { |post| params.fetch(:stats).like_count(post.id) }
   attribute(:liked) { |post| params.fetch(:stats).liked?(post.id) }
+  attribute(:comment_count) { |post| params.fetch(:stats).comment_count(post.id) }
 end

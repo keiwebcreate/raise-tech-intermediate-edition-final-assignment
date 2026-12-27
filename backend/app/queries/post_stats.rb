@@ -1,20 +1,27 @@
-# 並んでいる投稿の、数と「見ている人がしたか」をまとめて読む。投稿の数によらず SQL は2回（N+1 を起こさない）。
-# コメント数・リポスト数も、それぞれの機能を作るときにここへ足す
+# 並んでいる投稿の、数と「見ている人がしたか」をまとめて読む。投稿の数によらず SQL は3回（N+1 を起こさない）。
+# リポスト数も、それぞれの機能を作るときにここへ足す
 class PostStats
   def self.for(viewer:, post_ids:)
-    return new(like_counts: {}, liked_ids: Set.new) if post_ids.empty?
+    return new(like_counts: {}, liked_ids: Set.new, comment_counts: {}) if post_ids.empty?
 
     new(like_counts: PostLike.where(post_id: post_ids).group(:post_id).count,
-        liked_ids: PostLike.where(post_id: post_ids, user_id: viewer.id).pluck(:post_id).to_set)
+        liked_ids: PostLike.where(post_id: post_ids, user_id: viewer.id).pluck(:post_id).to_set,
+        # 投稿に直接付いたコメントだけ（返信は数えない。comment.md 4.3）
+        comment_counts: Comment.where(post_id: post_ids, parent_comment_id: nil).group(:post_id).count)
   end
 
-  def initialize(like_counts:, liked_ids:)
+  def initialize(like_counts:, liked_ids:, comment_counts:)
     @like_counts = like_counts
     @liked_ids = liked_ids
+    @comment_counts = comment_counts
   end
 
   def like_count(post_id)
     @like_counts.fetch(post_id, 0)
+  end
+
+  def comment_count(post_id)
+    @comment_counts.fetch(post_id, 0)
   end
 
   # 見ている人が、この投稿にいいねしたか
