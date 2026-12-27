@@ -1,14 +1,17 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import App from '@/App.vue'
 import { useAuthStore } from '@/features/auth/authStore'
+import * as timelineApi from '@/features/timeline/timelineApi'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { reloadPage } from '@/shared/reload'
+import { stubBrowserForVuetify } from '../shared/__tests__/browserStubs'
 
+vi.mock('@/features/timeline/timelineApi')
 vi.mock('@/shared/reload')
 
 const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
@@ -28,6 +31,11 @@ async function mountAt(path: string, status: 'checking' | 'ready' | 'failed', lo
 describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    stubBrowserForVuetify()
+    vi.mocked(timelineApi.fetchTimeline).mockResolvedValue({ items: [], nextCursor: null })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('ログインの状態を確かめているあいだは、読み込み中の表示だけ', async () => {

@@ -8,6 +8,7 @@ import {
   newTitle,
   saveRecord,
 } from '../../fixtures/books.ts'
+import { composeDialog, newText, openCompose, openPost, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
@@ -29,6 +30,9 @@ async function withRecord(page: Page) {
   return { user, book }
 }
 
+// はみ出しを確かめるための、長い英字の本文（毎回違う言葉で探せるようにする）
+const longText = () => newText(`長い本文${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)}`)
+
 export const TARGET_PAGES: TargetPage[] = [
   {
     name: 'ログイン',
@@ -48,6 +52,30 @@ export const TARGET_PAGES: TargetPage[] = [
     name: 'ホーム',
     open: async (page) => {
       await signUp(page) // ログインしないと開けないので、新規登録して入る
+    },
+  },
+  {
+    name: 'ホーム（投稿あり）',
+    open: async (page) => {
+      await signUp(page)
+      await writePost(page, longText())
+    },
+  },
+  {
+    name: '投稿の詳細',
+    open: async (page) => {
+      await signUp(page)
+      const text = longText()
+      await writePost(page, text)
+      await openPost(page, text)
+    },
+  },
+  {
+    name: '投稿のモーダル',
+    open: async (page) => {
+      await signUp(page)
+      await openCompose(page)
+      await composeDialog(page).getByRole('textbox', { name: '本文' }).fill(longText())
     },
   },
   {

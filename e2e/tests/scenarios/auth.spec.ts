@@ -19,7 +19,8 @@ test('新規登録すると、そのままホームが出る', async ({ page }) 
   await signUp(page)
 
   await expect(page).toHaveURL('/')
-  await expect(page.getByText('まだ投稿がありません')).toBeVisible()
+  // 空の文言は、ほかのテストの投稿が DB にあると出ないので、見出しで確かめる
+  await expectHome(page)
 })
 
 test('登録済みのメールアドレス・ユーザー名は、欄の下に文言が出る', async ({ page }) => {
@@ -41,7 +42,7 @@ test('ログアウトするとログイン画面へ。「戻る」でも中は�
   await page.goBack()
 
   await expect(page.getByRole('heading', loginHeading)).toBeVisible()
-  await expect(page.getByText('まだ投稿がありません')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'ホーム', exact: true })).toHaveCount(0)
 })
 
 test('ログインすると、開こうとしていた画面へ戻る', async ({ page }) => {

@@ -131,4 +131,51 @@ describe('useCursorList', () => {
     expect(list.status.value).toBe('idle')
     expect(list.items.value).toEqual([])
   })
+
+  describe('headCursor（タイムラインの一番上の位置）', () => {
+    const headed = (items: string[], headCursor: string | null, nextCursor: string | null = null) =>
+      ({ items, nextCursor, headCursor }) as CursorPage<string>
+
+    it('最初の読み込みのときだけ覚え、続きの読み込みでは変えない', async () => {
+      const fetchPage = vi
+        .fn<Fetch>()
+        .mockResolvedValueOnce(headed(['a'], 'head', 'next'))
+        .mockResolvedValueOnce(headed(['b'], 'other'))
+      const list = useCursorList<string>(fetchPage)
+      expect(list.headCursor.value).toBeNull()
+
+      await list.load()
+      expect(list.headCursor.value).toBe('head')
+
+      await list.loadMore()
+      expect(list.headCursor.value).toBe('head')
+    })
+
+    it('読み直しを始めたら消し、古い返事では変えない', async () => {
+      const old = deferred()
+      const fetchPage = vi
+        .fn<Fetch>()
+        .mockResolvedValueOnce(headed(['a'], 'head'))
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce(headed(['new'], 'new-head'))
+      const list = useCursorList<string>(fetchPage)
+      await list.load()
+
+      const slow = list.load()
+      expect(list.headCursor.value).toBeNull()
+      await list.load()
+      old.resolve(headed(['old'], 'old-head'))
+      await slow
+
+      expect(list.headCursor.value).toBe('new-head')
+    })
+
+    it('返事に headCursor がない一覧では null のまま', async () => {
+      const list = useCursorList<string>(vi.fn<Fetch>().mockResolvedValue(page(['a'])))
+
+      await list.load()
+
+      expect(list.headCursor.value).toBeNull()
+    })
+  })
 })

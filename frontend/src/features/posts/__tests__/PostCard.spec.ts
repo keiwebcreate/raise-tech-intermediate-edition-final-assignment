@@ -1,0 +1,196 @@
+import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import type { EffectScope } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { useComposerStore } from '@/features/posts/composerStore'
+import PostCard from '@/features/posts/PostCard.vue'
+import * as postsApi from '@/features/posts/postsApi'
+import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
+import { useSnackbarStore } from '@/shared/snackbarStore'
+import { book } from '../../books/__tests__/fixtures'
+import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
+import { body, click } from '../../../shared/__tests__/mountScreen'
+import { post } from './fixtures'
+import { collectPostEvents, mountPart } from './mountPosts'
+
+vi.mock('@/features/posts/postsApi')
+
+describe('PostCard（投稿1件）', () => {
+  let scope: EffectScope | undefined
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    stubBrowserForVuetify()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-27T02:03:00.000Z'))
+  })
+  afterEach(() => {
+    scope?.stop()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+  enableAutoUnmount(afterEach)
+
+  const path = (mounted: Awaited<ReturnType<typeof mountPart>>) =>
+    mounted.router.currentRoute.value.path
+
+  it('名前・ユーザー名・相対の日時・本文・付けた本を出す', async () => {
+    const { wrapper } = await mountPart(PostCard, { post: post({ book }) })
+
+    for (const part of ['たろう', '@taro', '3分前', '『星を継ぐもの』読了', 'J・P・ホーガン']) {
+      expect(wrapper.text()).toContain(part)
+    }
+    expect(wrapper.text()).not.toContain('編集済み')
+    const time = wrapper.get('a[title]')
+    expect(time.attributes('title')).toBe('2026年12月27日 11:00')
+    expect(time.attributes('href')).toBe('/posts/1')
+    expect(wrapper.get(`a[href="/books/${book.id}"]`).text()).toContain('星を継ぐもの')
+    expect(wrapper.find('img').exists()).toBe(false) // 表紙の画像は出さない（N-25）
+  })
+
+  it('直した投稿には「編集済み」', async () => {
+    const { wrapper } = await mountPart(PostCard, {
+      post: post({ editedAt: '2026-12-27T02:01:00.000000Z' }),
+    })
+
+    expect(wrapper.text()).toContain('編集済み')
+  })
+
+  describe('カードを押す', () => {
+    it('本文を押すと詳細へ移る', async () => {
+      const mounted = await mountPart(PostCard, { post: post() })
+
+      await mounted.wrapper.get('[data-test="content"]').trigger('click')
+      await vi.waitFor(() => expect(path(mounted)).toBe('/posts/1'))
+    })
+
+    it('名前を押したときは、詳細ではなくプロフィールへ', async () => {
+      const mounted = await mountPart(PostCard, { post: post() })
+
+      await mounted.wrapper.get('[data-test="author"]').trigger('click')
+      await vi.waitFor(() => expect(path(mounted)).toBe('/users/taro'))
+    })
+
+    it('「…」を押しても移らない', async () => {
+      const mounted = await mountPart(PostCard, { post: post() })
+
+      await mounted.wrapper.get('[data-test="menu"]').trigger('click')
+      await flushPromises()
+
+      expect(path(mounted)).toBe('/search')
+    })
+
+    it('文字を選んでいる間は移らない', async () => {
+      vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => '読了' } as Selection)
+      const mounted = await mountPart(PostCard, { post: post() })
+
+      await mounted.wrapper.get('[data-test="content"]').trigger('click')
+      await flushPromises()
+
+      expect(path(mounted)).toBe('/search')
+    })
+
+    it('詳細の画面では移らず、正確な日時を出す', async () => {
+      const mounted = await mountPart(PostCard, { post: post(), detail: true })
+
+      await mounted.wrapper.get('[data-test="content"]').trigger('click')
+      await flushPromises()
+
+      expect(path(mounted)).toBe('/search')
+      expect(mounted.wrapper.text()).toContain('2026年12月27日 11:00')
+      expect(mounted.wrapper.text()).not.toContain('3分前')
+    })
+  })
+
+  describe('「…」のメニュー', () => {
+    it.each([
+      ['自分の投稿', { mine: true, canDelete: true }, ['編集', '削除']],
+      ['消せるだけの投稿', { mine: false, canDelete: true }, ['削除']],
+    ])('%sは %j', async (_name, values, labels) => {
+      await mountPart(PostCard, { post: post(values) })
+
+      await click('[data-test="menu"]')
+
+      const found = ['編集', '削除'].filter((label) =>
+        body()
+          .findAll('.v-list-item')
+          .some((item) => item.text() === label),
+      )
+      expect(found).toEqual(labels)
+    })
+
+    it('他人の投稿には「…」を出さない', async () => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ mine: false, canDelete: false }),
+      })
+
+      expect(wrapper.find('[data-test="menu"]').exists()).toBe(false)
+    })
+
+    it('「編集」で、今の内容の入力を開く', async () => {
+      const target = post()
+      const { pinia } = await mountPart(PostCard, { post: target })
+
+      await click('[data-test="menu"]')
+      await click('[data-test="edit"]')
+
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'edit', post: target })
+    })
+  })
+
+  describe('削除', () => {
+    async function openConfirm() {
+      const mounted = await mountPart(PostCard, { post: post({ id: 5 }) })
+      await click('[data-test="menu"]')
+      await click('[data-test="delete"]')
+      return mounted
+    }
+
+    it('確かめてから消し、知らせて「投稿を削除しました」', async () => {
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { pinia } = await openConfirm()
+      expect(body().text()).toContain('この投稿を削除しますか？ コメントといいねも消えます')
+      expect(postsApi.deletePost).not.toHaveBeenCalled()
+
+      await click('[data-test="confirm"]')
+
+      expect(postsApi.deletePost).toHaveBeenCalledWith(5)
+      expect(collected.events).toEqual([{ type: 'deleted', id: 5 }])
+      expect(useSnackbarStore(pinia).message).toBe('投稿を削除しました')
+    })
+
+    it('サーバーの失敗は文言を出し、知らせない', async () => {
+      vi.mocked(postsApi.deletePost).mockRejectedValue(
+        new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { pinia } = await openConfirm()
+
+      await click('[data-test="confirm"]')
+
+      expect(useSnackbarStore(pinia).message).toBe(
+        '削除に失敗しました。時間をおいて再度お試しください',
+      )
+      expect(collected.events).toEqual([])
+    })
+
+    // 別のタブなどで消されていた投稿。残しておくと、消せないカードが一覧に残る
+    it('もう消えている投稿は文言を出し、消えたことを知らせる', async () => {
+      vi.mocked(postsApi.deletePost).mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { pinia } = await openConfirm()
+
+      await click('[data-test="confirm"]')
+
+      expect(useSnackbarStore(pinia).message).toBe('この投稿は見つかりません')
+      expect(collected.events).toEqual([{ type: 'deleted', id: 5 }])
+    })
+  })
+})

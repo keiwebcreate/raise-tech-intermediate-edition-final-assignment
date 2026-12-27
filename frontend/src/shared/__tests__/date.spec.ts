@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatMonth } from '@/shared/date'
+import { formatExact, formatMonth, formatRelative } from '@/shared/date'
 
 describe('formatMonth', () => {
   it.each([
@@ -9,5 +9,41 @@ describe('formatMonth', () => {
     ['2026-12-31T15:00:00.000Z', '2027年1月'],
   ])('%s は、日本時間の「%s」', (iso, expected) => {
     expect(formatMonth(iso)).toBe(expected)
+  })
+})
+
+describe('formatRelative', () => {
+  const now = new Date('2026-12-27T03:00:00.000Z')
+  const before = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString()
+
+  it.each([
+    [-30, 'たった今'], // 端末の時計が遅れていて、未来になっても
+    [0, 'たった今'],
+    [59, 'たった今'],
+    [60, '1分前'],
+    [59 * 60 + 59, '59分前'],
+    [60 * 60, '1時間前'],
+    [24 * 60 * 60 - 1, '23時間前'],
+    [24 * 60 * 60, '12月26日'],
+  ])('%i 秒前は「%s」', (seconds, expected) => {
+    expect(formatRelative(before(seconds), now)).toBe(expected)
+  })
+
+  it.each([
+    // 日本時間の 2027年1月1日 0:00（UTC ではまだ 2026年）は、今年なので年を付けない
+    ['2026-12-31T15:00:00.000Z', '1月1日'],
+    // 日本時間の 2026年12月31日 23:59 は、去年なので年を付ける
+    ['2026-12-31T14:59:00.000Z', '2026年12月31日'],
+  ])('年の区切りは日本時間（%s は「%s」）', (iso, expected) => {
+    expect(formatRelative(iso, new Date('2027-01-05T00:00:00.000Z'))).toBe(expected)
+  })
+})
+
+describe('formatExact', () => {
+  it.each([
+    ['2026-12-27T05:05:00.000Z', '2026年12月27日 14:05'],
+    ['2026-12-26T15:05:00.000Z', '2026年12月27日 00:05'], // 0時台は「24時」にしない
+  ])('%s は、日本時間の「%s」', (iso, expected) => {
+    expect(formatExact(iso)).toBe(expected)
   })
 })

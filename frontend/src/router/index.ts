@@ -7,7 +7,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'home',
-    component: () => import('@/pages/HomePage.vue'),
+    component: () => import('@/features/timeline/TimelinePage.vue'),
     meta: { title: 'ホーム' },
   },
   {
@@ -34,6 +34,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'book',
     component: () => import('@/features/books/BookPage.vue'),
     meta: { title: '本', back: true },
+  },
+  {
+    path: '/posts/:id(\\d+)',
+    name: 'post',
+    component: () => import('@/features/posts/PostPage.vue'),
+    meta: { title: '投稿', back: true },
   },
   {
     // 見出しは、読んだ名前を画面が入れる（shared/layout/pageTitleStore.ts）

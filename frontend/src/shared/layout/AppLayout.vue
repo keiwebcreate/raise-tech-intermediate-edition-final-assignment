@@ -1,19 +1,23 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiArrowLeft, mdiLogout } from '@mdi/js'
+import { mdiAccountCircle, mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDisplay } from 'vuetify'
 
 import { useAuthStore } from '@/features/auth/authStore'
+import { useComposerStore } from '@/features/posts/composerStore'
+import PostDialog from '@/features/posts/PostDialog.vue'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { menuItems } from './menuItems'
 import { usePageTitleStore } from './pageTitleStore'
+import { useGoBack } from './useGoBack'
+import { useScreenWidth } from './useScreenWidth'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const snackbar = useSnackbarStore()
+const composer = useComposerStore()
 const pageTitle = usePageTitleStore()
 
 const items = computed(() => menuItems(auth.user?.username ?? ''))
@@ -25,16 +29,8 @@ const title = computed(() =>
   pageTitle.current?.path === route.path ? pageTitle.current.title : route.meta.title,
 )
 
-// 前の画面がなければ（URL を直接開いたとき）、ホームへ
-async function goBack() {
-  if (router.options.history.state.back) router.back()
-  else await router.push('/')
-}
-
-// 幅の区切りは screen-design.md 3.1（Vuetify の区切りとは数字が違う）
-const { width } = useDisplay()
-const isMobile = computed(() => width.value < 768)
-const isDesktop = computed(() => width.value >= 1024)
+const goBack = useGoBack()
+const { isMobile, isDesktop } = useScreenWidth()
 
 // 自分のプロフィールはメニューから開く画面なので、スマホでは「←」でなく自分のアイコンを出す
 // （引き出しが開けないと、このページからログアウトできない）
@@ -82,6 +78,26 @@ async function logout() {
           <span v-if="isDesktop">{{ item.label }}</span>
         </RouterLink>
       </nav>
+      <v-btn
+        v-if="isDesktop"
+        color="primary"
+        rounded="pill"
+        size="large"
+        :prepend-icon="mdiPencilPlusOutline"
+        data-test="compose"
+        @click="composer.openNew()"
+      >
+        投稿する
+      </v-btn>
+      <v-btn
+        v-else
+        class="compose-icon"
+        color="primary"
+        :icon="mdiPencilPlusOutline"
+        aria-label="投稿する"
+        data-test="compose"
+        @click="composer.openNew()"
+      />
       <v-menu location="top">
         <template #activator="{ props }">
           <button
@@ -143,6 +159,17 @@ async function logout() {
       </RouterLink>
     </nav>
 
+    <v-btn
+      v-if="isMobile"
+      class="fab"
+      color="primary"
+      size="large"
+      :icon="mdiPlus"
+      aria-label="投稿する"
+      data-test="compose-fab"
+      @click="composer.openNew()"
+    />
+
     <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary aria-label="アカウント">
       <div class="profile">
         <v-icon :icon="mdiAccountCircle" size="48" />
@@ -176,6 +203,7 @@ async function logout() {
       </template>
     </v-navigation-drawer>
 
+    <PostDialog />
     <v-snackbar v-model="snackbar.visible">{{ snackbar.message }}</v-snackbar>
   </div>
 </template>
@@ -234,6 +262,16 @@ async function logout() {
   color: rgb(var(--v-theme-primary));
   font-weight: 700;
 }
+.compose-icon {
+  align-self: center;
+}
+.fab {
+  position: fixed;
+  right: 16px;
+  bottom: 72px; /* 下のメニューの上 */
+  z-index: 5;
+}
+
 /* ブラウザ初期の、灰色の四角いボタンの見た目を消す */
 .account,
 .back,
@@ -266,7 +304,7 @@ async function logout() {
 }
 .mobile .column {
   border-inline: none;
-  padding-bottom: 56px; /* 下のメニューに隠れないように */
+  padding-bottom: 136px; /* 下のメニューと「＋」に隠れないように */
 }
 .top {
   position: sticky;

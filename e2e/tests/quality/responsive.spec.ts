@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { newText, writePost } from '../../fixtures/posts.ts'
+import { signUp } from '../../fixtures/user.ts'
 import { TARGET_PAGES } from './pages.ts'
 
 // 横幅 320px でも横にはみ出さない（要件 N-01）
@@ -19,4 +21,18 @@ test.describe('横幅 320px（N-01）', () => {
       )
     })
   }
+
+  // 画面の下のお知らせは固定の位置に出るので、はみ出してもページの幅には表れない
+  test('画面の下のお知らせが横にはみ出さない', async ({ page }) => {
+    await signUp(page)
+    await writePost(page, newText())
+    await expect(page.getByText('投稿しました')).toBeVisible()
+
+    // offsetWidth は、出るときの拡大の動きに左右されない
+    const widths = await page.locator('.v-snackbar__wrapper').evaluate((element) => ({
+      snackbar: (element as HTMLElement).offsetWidth,
+      client: document.documentElement.clientWidth,
+    }))
+    expect(widths.snackbar, `お知らせの幅 ${widths.snackbar}px`).toBeLessThan(widths.client)
+  })
 })
