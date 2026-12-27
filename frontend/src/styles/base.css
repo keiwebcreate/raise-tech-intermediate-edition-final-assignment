@@ -11,6 +11,11 @@ body,
   overflow-wrap: anywhere;
 }
 
+/* 画面の下のお知らせは、最低幅が 344px なので、320px の画面では左右にはみ出る */
+.v-snackbar__wrapper {
+  min-width: min(344px, 100%);
+}
+
 /* ボタンの形のリンクは、ボタンの色のままにする */
 .v-application a:not(.v-btn) {
   color: rgb(var(--v-theme-primary));
