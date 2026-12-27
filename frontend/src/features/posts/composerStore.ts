@@ -3,13 +3,16 @@ import { shallowRef, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import type { AttachedBook } from '@/features/books/booksApi'
-import type { Post } from './postsApi'
+import type { Post, PostDetail } from './postsApi'
 
 // 新しい投稿に、はじめから入れておくもの（本のページから開いたときの本など）
 export type ComposerDraft = { book?: AttachedBook; content?: string; notice?: string }
 
-// M-01（投稿・編集）の開け閉め。target があるあいだ開く
-export type ComposerTarget = ({ mode: 'create' } & ComposerDraft) | { mode: 'edit'; post: Post }
+// M-01（投稿・編集）の開け閉め。target があるあいだ開く。
+// イベントを直すときは、URL の入っている詳細の形（PostDetail）で開く
+export type ComposerTarget =
+  | ({ mode: 'create' } & ComposerDraft)
+  | { mode: 'edit'; post: Post | PostDetail }
 
 export const useComposerStore = defineStore('composer', () => {
   const target = shallowRef<ComposerTarget | null>(null)
@@ -18,7 +21,7 @@ export const useComposerStore = defineStore('composer', () => {
     target.value = { mode: 'create', ...draft }
   }
 
-  function openEdit(post: Post) {
+  function openEdit(post: Post | PostDetail) {
     target.value = { mode: 'edit', post }
   }
 

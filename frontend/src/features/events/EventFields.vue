@@ -10,8 +10,13 @@ import {
   type EventFormFields,
 } from './eventForm'
 
-// イベントの項目の入力欄（M-01。screen-design.md 4.7）。誤りは、サーバーの field と同じ名前で受ける
-defineProps<{ errors: Record<string, string>; disabled: boolean }>()
+// イベントの項目の入力欄（M-01。screen-design.md 4.7）。誤りは、サーバーの field と同じ名前で受ける。
+// editing（直す）では、開始を変えても終了と締め切りを動かさない
+const props = defineProps<{
+  errors: Record<string, string>
+  disabled: boolean
+  editing?: boolean
+}>()
 const model = defineModel<EventFormFields>({ required: true })
 
 // 自分で触った欄は、開始に合わせて勝手に変えない（空に戻しても「触った」のまま）
@@ -31,7 +36,7 @@ function updateDateTime(
   if (key === 'ends' && part === 'date') touched.endDate = true
   if (key === 'deadline') touched.deadline = true
   const next = { ...model.value, [key]: { ...model.value[key], [part]: value } }
-  model.value = key === 'starts' ? followStart(next, touched) : next
+  model.value = key === 'starts' && !props.editing ? followStart(next, touched) : next
 }
 </script>
 
@@ -106,6 +111,7 @@ function updateDateTime(
       label="オンラインの URL"
       name="event.onlineUrl"
       inputmode="url"
+      autocomplete="off"
       density="comfortable"
       hide-details="auto"
       :model-value="model.onlineUrl"
