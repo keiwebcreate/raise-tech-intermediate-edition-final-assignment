@@ -55,6 +55,11 @@ Rails.application.routes.draw do
         delete ":id/like", action: :destroy
         get ":id/likes", action: :index
       end
+      # ハッシュタグ（hashtag.md 7章）。言葉は「.」を含んでも 404 にせず、空の一覧にする
+      scope :hashtags, controller: :hashtags do
+        get "/", action: :index
+        get ":name/posts", action: :posts, constraints: { name: %r{[^/]+} }
+      end
       # タイムライン（timeline.md 7章）
       scope :timeline, controller: :timeline do
         get "/", action: :index
