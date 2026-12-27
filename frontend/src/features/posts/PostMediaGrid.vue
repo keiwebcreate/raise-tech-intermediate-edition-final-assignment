@@ -63,6 +63,7 @@ function markBroken(url: string) {
   min-height: 0;
   padding: 0;
   overflow: hidden;
+  border: 0;
   background: rgba(var(--v-theme-on-surface), 0.04);
   cursor: zoom-in;
 }

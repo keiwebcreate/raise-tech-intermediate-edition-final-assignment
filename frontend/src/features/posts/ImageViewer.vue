@@ -91,7 +91,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   width: 100%;
   height: 100%;
   padding: 56px 8px;
-  background: rgba(0, 0, 0, 0.92);
+  background: #000;
 }
 .large {
   max-width: 100%;

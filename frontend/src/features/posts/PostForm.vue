@@ -244,9 +244,10 @@ defineExpose({
 .book-authors {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
+/* 4枚までなので、狭い画面でも1段に並べる（1枚は大きくても96px） */
 .images {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 96px));
   gap: 8px;
   margin: 4px 0 8px;
   padding: 0;
@@ -257,16 +258,20 @@ defineExpose({
 }
 .image img {
   display: block;
-  width: 96px;
-  height: 96px;
+  width: 100%;
+  aspect-ratio: 1;
   object-fit: cover;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   border-radius: 8px;
 }
+/* 小さい見本の画像が隠れないように、外すボタンは小さくする（押せる大きさの 24px は保つ） */
 .remove-image {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  font-size: 0.75rem;
 }
 .media-error {
   margin: 0 0 4px;
