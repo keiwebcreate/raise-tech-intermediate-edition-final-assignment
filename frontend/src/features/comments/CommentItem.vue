@@ -114,11 +114,13 @@ function reply(event: Event) {
 }
 .head {
   display: flex;
+  flex-wrap: wrap; /* せまいときは、フォローのボタンを次の行に送る（名前を縦長にしない） */
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 .by {
+  flex: 1 1 6em;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -126,6 +128,9 @@ function reply(event: Event) {
   min-width: 0;
   font-size: 0.875rem;
   overflow-wrap: anywhere;
+}
+.head > :deep(.v-btn) {
+  margin-left: auto; /* 次の行に送られても、右に寄せる */
 }
 .name {
   color: inherit;

@@ -97,6 +97,11 @@ const showToggle = computed(
 .replies {
   padding-left: 40px; /* アイコンの幅の分だけ、1段下げる */
 }
+@media (max-width: 400px) {
+  .replies {
+    padding-left: 24px;
+  }
+}
 .toggle {
   margin: 4px 0;
   letter-spacing: normal;

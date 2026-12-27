@@ -10,7 +10,7 @@ import {
   saveRecord,
   shelfDialog,
 } from '../../fixtures/books.ts'
-import { commentBox, writeComment } from '../../fixtures/comments.ts'
+import { commentBox, replyInput, writeComment, writeReply } from '../../fixtures/comments.ts'
 import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
 import { like, likeCount, likedUsers } from '../../fixtures/likes.ts'
 import {
@@ -175,6 +175,28 @@ export const TARGET_PAGES: TargetPage[] = [
         .getByRole('button', { name: '1人がいいね。いいねしたユーザーを見る' })
         .waitFor()
       await followButton(page, 'フォローバック', other.user.username).waitFor()
+    },
+  },
+  {
+    name: '投稿の詳細（返信と入力欄を開いた形）',
+    open: async (page) => {
+      // 長い表示名の人の返信と、それへの返信（「返信先」が出る）を並べる
+      const { other } = await withLongNameFollower(page)
+      const text = longText()
+      await page.goto('/')
+      await writePost(page, text)
+      const path = await openPost(page, text)
+      const first = longText()
+      await writeComment(page, first)
+      await other.page.goto(path)
+      const second = longText()
+      await writeReply(other.page, first, second)
+      await other.page.context().close()
+      await page.reload()
+      await page.getByRole('button', { name: '返信を表示（1件）' }).click()
+      await writeReply(page, second, longText())
+      await commentBox(page, second).getByRole('button', { name: /^返信/ }).click()
+      await replyInput(page).fill(longText())
     },
   },
   {

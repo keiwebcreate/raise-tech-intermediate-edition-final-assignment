@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { commentBox, commentInput, writeComment } from '../../fixtures/comments.ts'
+import {
+  commentBox,
+  commentInput,
+  replyInput,
+  writeComment,
+  writeReply,
+} from '../../fixtures/comments.ts'
 import { signUpAnother } from '../../fixtures/follows.ts'
 import { waitForLikeReply } from '../../fixtures/likes.ts'
 import { newText, openPost, postCard, writePost } from '../../fixtures/posts.ts'
@@ -61,6 +67,69 @@ test.describe('コメント', () => {
     await expect(b.getByText('コメントを削除しました')).toBeVisible()
     await expect(b.getByText('まだコメントはありません')).toBeVisible()
     await expect(count(b, text)).toHaveText('0')
+    await b.context().close()
+  })
+
+  test('返信して、返信に返信して、消すまで（2人）', async ({ page }) => {
+    await signUp(page)
+    const text = newText()
+    await writePost(page, text)
+    const path = await openPost(page, text)
+    const first = newText('E2E の元のコメント')
+    await writeComment(page, first)
+    const other = await signUpAnother(page, { ...newUser(), displayName: '返信する人' })
+    const b = other.page
+
+    // B が返信する。すぐ下の欄で書き、返信の並びが開く。コメントへの返信に「返信先」は出ない
+    await b.goto(path)
+    await commentBox(b, first).getByRole('button', { name: '返信', exact: true }).click()
+    await expect(replyInput(b)).toBeFocused()
+    await expectTapHeight(commentBox(b, first).getByRole('button', { name: '返信', exact: true }))
+    const second = newText('E2E の返信')
+    await replyInput(b).fill(second)
+    await b.getByRole('button', { name: '返信する', exact: true }).click()
+    await expect(commentBox(b, second)).toBeVisible()
+    await expect(replyInput(b)).toHaveCount(0)
+    await expect(commentBox(b, second)).not.toContainText('返信先')
+
+    // 書きかけで Esc。やめれば残り、破棄すれば閉じて「返信」へ戻る
+    const button = commentBox(b, second).getByRole('button', { name: '返信', exact: true })
+    await button.click()
+    await replyInput(b).fill('書きかけ')
+    await replyInput(b).press('Escape')
+    await expect(b.getByText('編集内容を破棄しますか？')).toBeVisible()
+    await b.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click()
+    await expect(replyInput(b)).toHaveValue('書きかけ')
+    await expect(replyInput(b)).toBeFocused()
+    await replyInput(b).press('Escape')
+    await b.getByRole('button', { name: '破棄する' }).click()
+    await expect(replyInput(b)).toHaveCount(0)
+    await expect(button).toBeFocused()
+
+    // A がその返信に返信すると「返信先：@B」が出る
+    await page.reload()
+    await page.getByRole('button', { name: '返信を表示（1件）' }).click()
+    const third = newText('E2E の返信への返信')
+    await writeReply(page, second, third)
+    await expect(commentBox(page, third)).toContainText(`返信先：@${other.user.username}`)
+
+    // 読み直すと閉じていて、数が出る。B が自分の返信を消すと、下の A の返信も消える
+    await b.reload()
+    await expect(commentBox(b, second)).toHaveCount(0)
+    await b.getByRole('button', { name: '返信を表示（2件）' }).click()
+    await expect(commentBox(b, third)).toBeVisible()
+    await commentBox(b, second).getByRole('button', { name: '削除' }).click()
+    await expect(
+      b.getByText('このコメントを削除しますか？ このコメントへの返信も消えます'),
+    ).toBeVisible()
+    await b.getByRole('button', { name: '削除する' }).click()
+    await expect(b.getByText('コメントを削除しました')).toBeVisible()
+    await expect(commentBox(b, second)).toHaveCount(0)
+    await expect(commentBox(b, third)).toHaveCount(0)
+    await expect(
+      commentBox(b, first).getByRole('button', { name: '返信', exact: true }),
+    ).toBeVisible()
+    await expect(b.getByRole('button', { name: /返信を(表示|隠す)/ })).toHaveCount(0)
     await b.context().close()
   })
 })
