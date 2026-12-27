@@ -143,7 +143,8 @@ describe('EventFields', () => {
   it('送信中はすべての入力を無効にする', async () => {
     const { wrapper, selects } = await setup()
     await wrapper.setProps({ disabled: true })
-    for (const input of wrapper.findAll('input')) expect(input.attributes('disabled')).toBeDefined()
+    for (const input of wrapper.findAll('input:not([type="hidden"])'))
+      expect(input.attributes('disabled')).toBeDefined()
     for (const select of selects()) expect(select.props('disabled')).toBe(true)
   })
 })
