@@ -10,6 +10,9 @@ Rails.application.config.filter_parameters += [
   /\Acontent\z/,
   # イベントのオンラインの URL（参加者だけに見せる。送られるのは onlineUrl）
   /\Aonline_?url\z/i,
+  # イベントの題名と会場（承認制のグループのイベントも通る。ログに書く時点ではどのグループか分からないので、全部隠す）。
+  # 本の題名など、event の中でない title は残る
+  /\Aevent\.(title|venue)\z/,
   # 検索の言葉。:q だと q を含む名前がすべて隠れるので、名前がちょうど q のものだけ
   /\Aq\z/
 ]

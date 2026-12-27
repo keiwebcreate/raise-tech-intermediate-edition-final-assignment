@@ -26,6 +26,11 @@ class Group < ApplicationRecord
   validates :description,
             length: { maximum: DESCRIPTION_MAX_LENGTH, message: "説明は500文字以内で入力してください" }
 
+  # 承認制か（enum のメソッドは作らないので、ここに書く）
+  def approval?
+    join_policy == "approval"
+  end
+
   # 参加中か（member の行がある）。管理者も member の行を持つ。承認待ちは入らない
   def member?(user)
     GroupMembership.exists?(group_id: id, user_id: user.id, status: "member")
@@ -39,7 +44,7 @@ class Group < ApplicationRecord
   # 退会すると、中のイベントの申し込みが取り消しになる立場か（group.md 4.6）。
   # status は member・pending・owner・nil。承認制のグループのメンバーだけ（管理者は退会できない）
   def withdraws_applications?(status)
-    join_policy == "approval" && status == "member"
+    approval? && status == "member"
   end
 
   private
