@@ -1029,6 +1029,8 @@ paths:
                   type: string
                 isPublic:
                   type: boolean
+                coverKey:
+                  type: string
                 rating:
                   type: integer
                 review:
@@ -1036,7 +1038,6 @@ paths:
               required:
               - status
               - isPublic
-              - rating
       responses:
         '200':
           description: もう本棚にある本は、同じ記録を変える
@@ -1075,7 +1076,9 @@ paths:
                   status:
                     type: string
                   rating:
-                    type: integer
+                    type:
+                    - integer
+                    - 'null'
                   review:
                     type:
                     - string
@@ -1083,9 +1086,13 @@ paths:
                   isPublic:
                     type: boolean
                   coverUrl:
-                    type: 'null'
+                    type:
+                    - string
+                    - 'null'
                   finishedAt:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                   createdAt:
                     type: string
                   updatedAt:
