@@ -79,6 +79,7 @@ Rails.application.routes.draw do
         get "postable"
         get ":id", action: :show, constraints: { id: /\d+/ }
         patch ":id", action: :update, constraints: { id: /\d+/ }
+        delete ":id", action: :destroy, constraints: { id: /\d+/ }
         get ":id/posts", action: :posts, constraints: { id: /\d+/ }
         get ":id/events", action: :events, constraints: { id: /\d+/ }
         get ":id/members", action: :members, constraints: { id: /\d+/ }

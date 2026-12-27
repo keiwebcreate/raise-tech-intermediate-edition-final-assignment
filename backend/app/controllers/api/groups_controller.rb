@@ -33,6 +33,11 @@ module Api
       render_group(group)
     end
 
+    def destroy
+      GroupDeletionService.call(owner: current_user, group_id: params[:id])
+      head :no_content
+    end
+
     def members
       memberships, next_cursor = GroupMemberList.call(user: current_user, group_id: params[:id],
                                                       cursor: params[:cursor])
