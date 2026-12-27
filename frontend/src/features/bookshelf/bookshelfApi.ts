@@ -24,6 +24,16 @@ export type EntryInput = {
   rating: number | null
   review: string
   isPublic: boolean
+  // 表紙：一時置き場のキーで付ける・差し替える、null で外す、送らなければそのまま
+  coverKey?: string | null
+}
+
+// 表紙の画像を送る（post.md 7.1）。返るのは一時置き場のキーと、見本に使う URL
+export async function uploadCover(file: File): Promise<{ key: string; url: string }> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await api.post<{ key: string; url: string }>('/media/covers', body)
+  return data
 }
 
 export async function saveEntry(bookId: number, input: EntryInput): Promise<BookshelfEntry> {

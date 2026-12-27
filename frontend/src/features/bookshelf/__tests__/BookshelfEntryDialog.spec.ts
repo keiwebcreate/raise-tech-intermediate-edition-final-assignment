@@ -194,6 +194,178 @@ describe('本棚の記録のモーダル（M-04）', () => {
     expect(body().get('[data-test="remove"]').attributes('disabled')).toBeDefined()
   })
 
+  describe('表紙', () => {
+    const saved = 'http://127.0.0.1:9091/covers/old.webp'
+    const uploaded = {
+      key: `tmp/1/${'a'.repeat(32)}.webp`,
+      url: 'http://127.0.0.1:9091/tmp/1/a.webp',
+    }
+
+    const image = () => body().find('[role="dialog"] .cover img')
+    const button = (name: string) => body().find(`[data-test="cover-${name}"]`)
+    const photo = (size = 100) =>
+      new File([new Uint8Array(size)], 'photo.jpg', { type: 'image/jpeg' })
+
+    // jsdom はファイルを選べないので、選ばれた中身を入れてから change を起こす
+    async function pick(file: File) {
+      const input = body().get<HTMLInputElement>('input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      vi.mocked(bookshelfApi.uploadCover).mockResolvedValue(uploaded)
+    })
+
+    it('表紙がなければ色カードと「表紙を付ける」。選べるのは JPEG・PNG・WebP', async () => {
+      await open(entry())
+
+      expect(image().exists()).toBe(false)
+      expect(button('add').text()).toBe('表紙を付ける')
+      expect(button('remove').exists()).toBe(false)
+      expect(body().get('input[type="file"]').attributes('accept')).toBe(
+        'image/jpeg,image/png,image/webp',
+      )
+    })
+
+    it('画像を選ぶと送って見本を出し、保存すると記録に付ける', async () => {
+      await open(entry())
+      const file = photo()
+
+      await pick(file)
+
+      expect(bookshelfApi.uploadCover).toHaveBeenCalledWith(file)
+      expect(image().attributes('src')).toBe(uploaded.url)
+      expect(button('change').text()).toBe('表紙を変える')
+      expect(bookshelfApi.saveEntry).not.toHaveBeenCalled()
+      await submit()
+      expect(bookshelfApi.saveEntry).toHaveBeenCalledWith(
+        book.id,
+        expect.objectContaining({ coverKey: uploaded.key }),
+      )
+    })
+
+    it('付いている表紙を外すと色カードに戻り、保存すると外す', async () => {
+      await open(entry({ coverUrl: saved }))
+      expect(image().attributes('src')).toBe(saved)
+      expect(button('change').exists()).toBe(true)
+
+      await click('[data-test="cover-remove"]')
+
+      expect(image().exists()).toBe(false)
+      expect(button('add').exists()).toBe(true)
+      await submit()
+      expect(bookshelfApi.saveEntry).toHaveBeenCalledWith(
+        book.id,
+        expect.objectContaining({ coverKey: null }),
+      )
+    })
+
+    it('表紙を変えていなければ、coverKey は送らない', async () => {
+      await open(entry({ coverUrl: saved }))
+
+      await submit()
+
+      const sent = vi.mocked(bookshelfApi.saveEntry).mock.calls[0]![1]
+      expect(sent).not.toHaveProperty('coverKey')
+    })
+
+    it('選んだ表紙を、保存の前に外せる（もとが色カードなら、coverKey は送らない）', async () => {
+      await open(entry())
+      await pick(photo())
+
+      await click('[data-test="cover-remove"]')
+      await submit()
+
+      expect(vi.mocked(bookshelfApi.saveEntry).mock.calls[0]![1]).not.toHaveProperty('coverKey')
+    })
+
+    it('5MB を超える画像は、送らずに文言を出す', async () => {
+      await open(entry())
+
+      await pick(photo(5 * 1024 * 1024 + 1))
+
+      expect(bookshelfApi.uploadCover).not.toHaveBeenCalled()
+      expect(body().text()).toContain('画像は5MBまでです')
+    })
+
+    it.each([
+      [
+        new ApiError(422, 'VALIDATION_ERROR', '確認してください', {
+          file: 'JPEG・PNG・WebP の画像を選んでください',
+        }),
+        'JPEG・PNG・WebP の画像を選んでください',
+      ],
+      [new ApiError(500, 'INTERNAL_ERROR', 'x'), '画像の送信に失敗しました'],
+      // 送る途中で通信が切れたとき（返事がない）も、表紙の文言にする（book.md 6章）
+      [new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE), '画像の送信に失敗しました'],
+    ])('送るのに失敗したら、文言を出して今の表紙のままにする（%#）', async (error, message) => {
+      vi.mocked(bookshelfApi.uploadCover).mockRejectedValue(error)
+      await open(entry({ coverUrl: saved }))
+
+      await pick(photo())
+
+      expect(body().get('[data-test="cover-error"]').text()).toBe(message)
+      expect(image().attributes('src')).toBe(saved)
+    })
+
+    it('送っているあいだは、保存も外すのも押せない', async () => {
+      vi.mocked(bookshelfApi.uploadCover).mockReturnValue(new Promise(() => {}))
+      await open(entry())
+
+      await pick(photo())
+
+      expect(body().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+      expect(body().get('[data-test="remove"]').attributes('disabled')).toBeDefined()
+      await submit()
+      expect(bookshelfApi.saveEntry).not.toHaveBeenCalled()
+    })
+
+    it('閉じて開き直したあとに届いた返事は、使わない', async () => {
+      let arrive: (value: typeof uploaded) => void = () => {}
+      vi.mocked(bookshelfApi.uploadCover).mockReturnValue(
+        new Promise((resolve) => (arrive = resolve)),
+      )
+      const { wrapper } = await open(entry())
+      await pick(photo())
+
+      await wrapper.setProps({ target: null })
+      await wrapper.setProps({ target: { book, entry: entry() } })
+      arrive(uploaded)
+      await flushPromises()
+
+      expect(image().exists()).toBe(false)
+      expect(body().get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    })
+
+    it('表紙を変えただけでも、閉じるときに確かめる', async () => {
+      const { wrapper } = await open(entry())
+      await pick(photo())
+
+      await click('[data-test="close"]')
+
+      expect(wrapper.emitted('close')).toBeUndefined()
+      expect(body().text()).toContain('編集内容を破棄しますか？')
+    })
+
+    it('一時置き場の期限が切れていたら（coverKey の誤り）、文言を出す', async () => {
+      vi.mocked(bookshelfApi.saveEntry).mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', '確認してください', {
+          coverKey: '画像・動画が見つかりません。選び直してください',
+        }),
+      )
+      await open(entry())
+      await pick(photo())
+
+      await submit()
+
+      expect(body().get('[data-test="cover-error"]').text()).toBe(
+        '画像・動画が見つかりません。選び直してください',
+      )
+    })
+  })
+
   it('何も変えていなければ、すぐ閉じる', async () => {
     const { wrapper } = await open(entry())
 

@@ -6,7 +6,7 @@ class BookshelfEntryResource
   attributes :id
   one :book, resource: BookResource
   attributes :status, :rating, :review, :is_public
-  # 表紙の機能（BK-09）ができるまで null
-  attribute(:cover_url) { nil }
+  # 自分で付けた表紙の期限付き URL（なければ null）。この記録を見られる人にだけ返る（N-25）
+  attribute(:cover_url) { |entry| entry.cover_image_key && MediaStorage.url(entry.cover_image_key) }
   attributes :finished_at, :created_at, :updated_at
 end

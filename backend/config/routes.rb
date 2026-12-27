@@ -30,6 +30,9 @@ Rails.application.routes.draw do
         put ":book_id", action: :update
         delete ":book_id", action: :destroy
       end
+      scope :media, controller: :media do
+        post "covers" # 表紙の画像を一時置き場へ（post.md 7.1）
+      end
       scope :users, controller: :users do
         get ":username", action: :show
         get ":username/bookshelf", action: :bookshelf

@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { coverColor } from './coverColor'
 
-// 表紙の代わりの、題名入りの色カード（book.md 3.2）。
-// 題名はとなりに文字で出すので、読み上げからは外す
-const props = defineProps<{ title: string; size?: 'large' }>()
+// 本の表紙（book.md 3.2・5.8）。自分で付けた画像（imageUrl）があれば画像、なければ題名入りの色カード。
+// 画像を渡すのは、本棚の一覧と記録のモーダルだけ（N-25）。題名はとなりに文字で出すので、読み上げからは外す
+const props = defineProps<{ title: string; size?: 'large'; imageUrl?: string | null }>()
 const color = computed(() => coverColor(props.title))
+
+// 画像が読めなければ色カードに戻す（期限付き URL は1時間で切れる）
+const broken = ref(false)
+watch(
+  () => props.imageUrl,
+  () => (broken.value = false),
+)
+const image = computed(() => (broken.value ? null : (props.imageUrl ?? null)))
 </script>
 
 <template>
   <span
     class="cover"
-    :class="{ large: size === 'large' }"
-    :style="{ backgroundColor: color }"
+    :class="{ large: size === 'large', picture: image !== null }"
+    :style="image === null ? { backgroundColor: color } : undefined"
     aria-hidden="true"
   >
-    <span class="name">{{ title }}</span>
+    <img v-if="image !== null" :src="image" alt="" loading="lazy" @error="broken = true" />
+    <span v-else class="name">{{ title }}</span>
   </span>
 </template>
 
@@ -41,6 +50,17 @@ const color = computed(() => coverColor(props.title))
   width: 112px;
   padding: 12px 8px 12px 16px;
   font-size: 0.9375rem;
+}
+/* 付けた画像は切り取らずに全部出し、余った所はうすい地にする */
+.cover.picture {
+  padding: 0;
+  background: rgba(var(--v-border-color), 0.08);
+}
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .name {
   display: -webkit-box;

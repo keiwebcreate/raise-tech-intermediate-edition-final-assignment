@@ -27,6 +27,8 @@ gem "nokogiri", "~> 1.19"
 gem "image_processing", "~> 2.3"
 # image_processing 2.x は ruby-vips を連れてこないので、自分で足す（libvips を呼ぶ部品）
 gem "ruby-vips", "~> 2.3"
+# 画像の種類を、ファイル名でなく中身から見分ける
+gem "marcel", "~> 1.2"
 
 # S3 への保存・期限付きの URL
 gem "aws-sdk-s3", "~> 1.249"

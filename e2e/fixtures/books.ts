@@ -68,6 +68,16 @@ export async function addManualBook(page: Page, title = newTitle()) {
   return { id, title }
 }
 
+// 開いているモーダルで表紙を付ける（送り終わるまで待つ）。画像は、画面の一部を撮った PNG
+export async function attachCover(page: Page) {
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 300 } })
+  const dialog = shelfDialog(page)
+  await dialog
+    .getByLabel('表紙の画像')
+    .setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer })
+  await expect(dialog.getByRole('button', { name: '表紙を変える' })).toBeVisible()
+}
+
 type Record = {
   status: '読みたい' | '読書中' | '読了'
   stars?: number

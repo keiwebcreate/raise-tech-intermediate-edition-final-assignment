@@ -1029,6 +1029,8 @@ paths:
                   type: string
                 isPublic:
                   type: boolean
+                coverKey:
+                  type: string
                 rating:
                   type: integer
                 review:
@@ -1036,7 +1038,6 @@ paths:
               required:
               - status
               - isPublic
-              - rating
       responses:
         '200':
           description: もう本棚にある本は、同じ記録を変える
@@ -1075,7 +1076,9 @@ paths:
                   status:
                     type: string
                   rating:
-                    type: integer
+                    type:
+                    - integer
+                    - 'null'
                   review:
                     type:
                     - string
@@ -1083,9 +1086,13 @@ paths:
                   isPublic:
                     type: boolean
                   coverUrl:
-                    type: 'null'
+                    type:
+                    - string
+                    - 'null'
                   finishedAt:
-                    type: string
+                    type:
+                    - string
+                    - 'null'
                   createdAt:
                     type: string
                   updatedAt:
@@ -1164,6 +1171,82 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/media/covers":
+    post:
+      summary: covers
+      tags:
+      - Api::Media
+      responses:
+        '201':
+          description: 自分の一時置き場に WebP で置き、キーと期限付き URL を 201 で返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: string
+                  url:
+                    type: string
+                required:
+                - key
+                - url
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 名前だけ .jpg の文字のファイルは 422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
   "/api/users/{username}":
     get:
       summary: show

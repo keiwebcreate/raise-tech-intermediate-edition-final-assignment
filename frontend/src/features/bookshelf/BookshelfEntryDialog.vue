@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiClose } from '@mdi/js'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import BookCover from '@/features/books/BookCover.vue'
 import type { Book } from '@/features/books/booksApi'
@@ -10,7 +10,13 @@ import { useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters } from '@/shared/text'
-import { removeEntry, saveEntry, type BookshelfEntry, type ShelfStatus } from './bookshelfApi'
+import {
+  removeEntry,
+  saveEntry,
+  uploadCover,
+  type BookshelfEntry,
+  type ShelfStatus,
+} from './bookshelfApi'
 import StarInput from './StarInput.vue'
 import { SHELF_STATUSES } from './status'
 
@@ -19,6 +25,7 @@ const props = defineProps<{ target: { book: Book; entry: BookshelfEntry | null }
 const emit = defineEmits<{ close: []; saved: [BookshelfEntry]; removed: [bookId: number] }>()
 
 const REVIEW_MAX_LENGTH = 1000
+const COVER_MAX_BYTES = 5 * 1024 * 1024
 
 const snackbar = useSnackbarStore()
 const { errors, message, submitting, submit } = useForm({
@@ -32,14 +39,73 @@ const isPublic = ref(true)
 
 const remaining = computed(() => REVIEW_MAX_LENGTH - countCharacters(review.value))
 
+// 表紙。coverUrl は見本に出す画像、coverKey は保存で送る値（undefined は「変えない」）
+const coverUrl = ref<string | null>(null)
+const coverKey = ref<string | null | undefined>(undefined)
+const coverError = ref('')
+const uploading = ref(false)
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+let coverRequest = 0 // 送っている間に閉じた・選び直したときの返事は使わない
+
+async function pickCover(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = '' // 同じファイルをもう一度選べるように
+  if (!file) return
+  coverError.value = ''
+  delete errors.value.coverKey
+  if (file.size > COVER_MAX_BYTES) {
+    coverError.value = '画像は5MBまでです'
+    return
+  }
+
+  const current = ++coverRequest
+  uploading.value = true
+  try {
+    const uploaded = await uploadCover(file)
+    if (current !== coverRequest) return
+    coverKey.value = uploaded.key
+    coverUrl.value = uploaded.url
+  } catch (error) {
+    if (current !== coverRequest) return
+    const failure = toApiError(error)
+    // 返事がない（通信が切れた）・サーバーの失敗は、送る途中の失敗として出す（book.md 6章）
+    const sendFailed = failure.status === null || failure.status >= 500
+    coverError.value =
+      failure.fieldErrors.file ?? (sendFailed ? '画像の送信に失敗しました' : failure.message)
+  } finally {
+    if (current === coverRequest) uploading.value = false
+  }
+}
+
+function removeCover() {
+  coverUrl.value = null
+  // もう付いている表紙を外すときだけ null を送る
+  coverKey.value = props.target?.entry?.coverUrl ? null : undefined
+  coverError.value = ''
+  delete errors.value.coverKey
+}
+
 // 開いたときの内容。変えたまま閉じるかを確かめるのに使う
-const snapshot = () => JSON.stringify([status.value, rating.value, review.value, isPublic.value])
+const snapshot = () =>
+  JSON.stringify([
+    status.value,
+    rating.value,
+    review.value,
+    isPublic.value,
+    coverKey.value === undefined ? 'same' : coverKey.value,
+  ])
 let opened = ''
 
 watch(
   () => props.target,
   (target) => {
+    coverRequest += 1
+    uploading.value = false
     if (!target) return
+    coverUrl.value = target.entry?.coverUrl ?? null
+    coverKey.value = undefined
+    coverError.value = ''
     status.value = target.entry?.status ?? null
     rating.value = target.entry?.rating ?? null
     review.value = target.entry?.review ?? ''
@@ -68,7 +134,7 @@ function discard() {
 
 function onSubmit() {
   const { target } = props
-  if (!target || remaining.value < 0) return
+  if (!target || remaining.value < 0 || uploading.value) return
   const chosen = status.value
   return submit(chosen ? {} : { status: '状態を選んでください' }, async () => {
     if (!chosen) return
@@ -77,6 +143,7 @@ function onSubmit() {
       rating: chosen === 'read' ? rating.value : null, // 星は読了のときだけ
       review: review.value,
       isPublic: isPublic.value,
+      ...(coverKey.value !== undefined && { coverKey: coverKey.value }),
     })
     snackbar.show('本棚に保存しました')
     emit('saved', saved)
@@ -114,7 +181,7 @@ async function remove() {
   >
     <v-card v-if="target">
       <div class="head">
-        <BookCover :title="target.book.title" />
+        <BookCover :title="target.book.title" :image-url="coverUrl" />
         <div class="book">
           <h2>{{ target.book.title }}</h2>
           <p v-if="target.book.authors" class="text-medium-emphasis">{{ target.book.authors }}</p>
@@ -127,6 +194,45 @@ async function remove() {
           @click="requestClose"
         />
       </div>
+      <div class="cover-actions">
+        <v-btn
+          size="small"
+          variant="outlined"
+          color="primary"
+          :data-test="coverUrl ? 'cover-change' : 'cover-add'"
+          :loading="uploading"
+          :disabled="uploading || submitting || removing"
+          @click="fileInput?.click()"
+        >
+          {{ coverUrl ? '表紙を変える' : '表紙を付ける' }}
+        </v-btn>
+        <v-btn
+          v-if="coverUrl"
+          size="small"
+          variant="text"
+          data-test="cover-remove"
+          :disabled="uploading || submitting || removing"
+          @click="removeCover"
+        >
+          表紙を外す
+        </v-btn>
+        <input
+          ref="fileInput"
+          type="file"
+          class="d-none"
+          accept="image/jpeg,image/png,image/webp"
+          aria-label="表紙の画像"
+          @change="pickCover"
+        />
+      </div>
+      <p
+        v-if="coverError || errors.coverKey"
+        role="alert"
+        class="cover-error"
+        data-test="cover-error"
+      >
+        {{ coverError || errors.coverKey }}
+      </p>
       <v-card-text>
         <v-alert v-if="message" type="error" variant="tonal" class="mb-4">{{ message }}</v-alert>
         <form ref="form" novalidate @submit.prevent="onSubmit">
@@ -177,7 +283,7 @@ async function remove() {
             size="large"
             block
             :loading="submitting"
-            :disabled="submitting || remaining < 0"
+            :disabled="submitting || uploading || remaining < 0"
           >
             保存する
           </v-btn>
@@ -187,7 +293,7 @@ async function remove() {
             variant="text"
             color="error"
             data-test="remove"
-            :disabled="submitting"
+            :disabled="submitting || uploading"
             @click="confirmingRemove = true"
           >
             本棚から外す
@@ -229,6 +335,18 @@ async function remove() {
 .book h2 {
   margin: 0;
   font-size: 1.125rem;
+}
+.cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 12px 24px 0;
+}
+.cover-error {
+  margin: 4px 0 0;
+  padding: 0 24px;
+  color: rgb(var(--v-theme-error));
+  font-size: 0.8125rem;
 }
 .remaining {
   margin: 4px 0 12px;

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import {
   addManualBook,
+  attachCover,
   candidate,
   mockSearch,
   mockSearchUnavailable,
@@ -69,6 +70,39 @@ test('「自分だけ」の記録は、ほかの人のプロフィールと本�
   await expect(page.getByText('まだ感想はありません')).toBeVisible()
   await expect(page.getByText('読了 0人・読書中 0人・読みたい 0人')).toBeVisible()
   await expect(page.getByText('ないしょの感想')).toHaveCount(0)
+})
+
+test('表紙を付けると本棚に画像が出て、外すと色カードに戻る（本のページには出さない）', async ({
+  page,
+}) => {
+  const user = await signUp(page)
+  const book = await addManualBook(page)
+  await attachCover(page)
+  await saveRecord(page, { status: '読書中' })
+
+  await page.goto(`/users/${user.username}`)
+  const entry = page.getByRole('listitem').filter({ hasText: book.title })
+  const image = entry.locator('img')
+  await expect(image).toBeVisible()
+  // 置き場（S3）から実際に読めたかは、画像の幅で確かめる
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0)
+
+  await page.goto(`/books/${book.id}`)
+  await expect(page.getByRole('heading', { name: book.title })).toBeVisible()
+  await expect(page.getByRole('main').locator('img')).toHaveCount(0)
+
+  await page.goto(`/users/${user.username}`)
+  await entry.getByRole('button', { name: book.title }).click()
+  await shelfDialog(page).getByRole('button', { name: '表紙を外す' }).click()
+  await shelfDialog(page).getByRole('button', { name: '保存する' }).click()
+  await expect(shelfDialog(page)).toBeHidden()
+
+  await expect(entry.locator('img')).toHaveCount(0)
+  await page.reload()
+  await expect(entry).toBeVisible()
+  await expect(entry.locator('img')).toHaveCount(0)
 })
 
 test('本棚から外すと、本棚から消える（本のページは残る）', async ({ page }) => {
