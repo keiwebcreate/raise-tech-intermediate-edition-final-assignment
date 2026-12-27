@@ -109,7 +109,7 @@ describe('EventCard', () => {
     const button = wrapper.get('[data-test="event-participants"]')
     expect(button.element.tagName).toBe('BUTTON')
     expect(button.attributes('type')).toBe('button')
-    expect(button.attributes('aria-label')).toBe('参加者の一覧（3人）')
+    expect(button.attributes('aria-label')).toBe('参加 3/6人、参加者の一覧を開く')
     expect(button.find('[data-test="event-count"]').exists()).toBe(true)
     expect(button.find('ul').exists()).toBe(false)
     expect(button.get('[title="たろう"]').element.closest('[aria-hidden="true"]')).not.toBeNull()
@@ -126,7 +126,7 @@ describe('EventCard', () => {
     expect(wrapper.find('[data-test="event-url"]').exists()).toBe(false)
     const button = wrapper.get('[data-test="event-participants"]')
     expect(button.element.tagName).toBe('BUTTON')
-    expect(button.attributes('aria-label')).toBe('参加者の一覧（0人）')
+    expect(button.attributes('aria-label')).toBe('参加 0/6人、参加者の一覧を開く')
     expect(button.attributes('disabled')).toBeUndefined()
   })
 

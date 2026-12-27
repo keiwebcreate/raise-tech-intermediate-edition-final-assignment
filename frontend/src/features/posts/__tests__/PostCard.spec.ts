@@ -171,6 +171,69 @@ describe('PostCard（投稿1件）', () => {
       expect(router.currentRoute.value.path).toBe('/search')
     })
 
+    it.each(['編集できる', '中止済み', '404', '500'] as const)(
+      '編集の読み直し中に別の投稿入力を開いたら、%sの返事でも差し替えず通知しない',
+      async (result) => {
+        let finish!: (value: postsApi.PostDetail) => void
+        let reject!: (error: ApiError) => void
+        vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+          new Promise((resolve, fail) => {
+            finish = resolve
+            reject = fail
+          }),
+        )
+        const { pinia, events } = await openAction('edit')
+        const composer = useComposerStore(pinia)
+        const draft = { content: '別の投稿の書きかけ' }
+        composer.openNew(draft)
+        const message = useSnackbarStore(pinia).message
+        if (result === '404' || result === '500') {
+          reject(
+            new ApiError(
+              result === '404' ? 404 : 500,
+              result === '404' ? 'POST_NOT_FOUND' : 'INTERNAL_ERROR',
+              '取得の失敗',
+            ),
+          )
+        } else {
+          finish(
+            result === '中止済み'
+              ? postDetail({ ...detail(), event: eventDetail({ status: 'canceled' }) })
+              : detail(),
+          )
+        }
+        await flushPromises()
+        expect(composer.target).toEqual({ mode: 'create', ...draft })
+        expect(useSnackbarStore(pinia).message).toBe(message)
+        expect(events).toEqual([])
+      },
+    )
+
+    it('イベント編集を閉じると「…」へフォーカスを戻す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(detail())
+      const { pinia, wrapper } = await openAction('edit')
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'edit', post: detail() })
+      // 閉じたモーダルの入力が消えて、フォーカスの行き先がなくなった状況。
+      const input = document.createElement('input')
+      document.body.append(input)
+      input.focus()
+      input.remove()
+      useComposerStore(pinia).close()
+      await flushPromises()
+      expect(document.activeElement).toBe(wrapper.get('[data-test="menu"]').element)
+    })
+
+    it('イベント編集を閉じても、ほかの入力へ移っていたフォーカスは動かさない', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValue(detail())
+      const { pinia } = await openAction('edit')
+      const input = document.createElement('input')
+      document.body.append(input)
+      input.focus()
+      useComposerStore(pinia).close()
+      await flushPromises()
+      expect(document.activeElement).toBe(input)
+    })
+
     it('編集を2回押しても読むのは1回で、返事までは開かない', async () => {
       let finish!: (value: postsApi.PostDetail) => void
       vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
