@@ -5,6 +5,8 @@ class Post < ApplicationRecord
 
   belongs_to :user
   belongs_to :book, optional: true
+  # 行は、投稿を消すと DB の連鎖削除で消える。S3 のファイルは PostDeletionService が消す
+  has_many :media, -> { order(:position) }, class_name: "PostMedium", inverse_of: :post
 
   # normal などの名前がほかの名前とぶつからないように、scope とメソッドは作らない
   enum :post_type, TYPES.index_with(&:itself), scopes: false, instance_methods: false, validate: true

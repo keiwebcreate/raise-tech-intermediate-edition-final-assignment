@@ -16,7 +16,7 @@ class TimelineQuery
   def self.page(user:, position:, tab: nil)
     scope = base_scope(user, tab)
     scope = scope.older_than(position) if position
-    rows = scope.includes(:user, :book).newest_first.limit(PageCursor::FETCH_SIZE).to_a
+    rows = scope.includes(:user, :book, :media).newest_first.limit(PageCursor::FETCH_SIZE).to_a
     posts, next_cursor = PageCursor.paginate(rows) { |last| { t: last.created_at, i: last.id } }
 
     Page.new(posts: posts, next_cursor: next_cursor, head_cursor: posts.first&.cursor)

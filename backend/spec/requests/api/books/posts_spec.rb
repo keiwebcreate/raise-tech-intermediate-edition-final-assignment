@@ -30,6 +30,18 @@ RSpec.describe "本の API：投稿の一覧", type: :request do
       expect(response.parsed_body["items"].last).to include("mine" => true, "type" => "normal")
     end
 
+    # 投稿ごとに画像を1件ずつ読むと、Prosopite が失敗にする
+    it "画像の付いた投稿がいくつあっても、まとめて読む", openapi: false do
+      media = 2.times.map do |i|
+        create(:post_medium, post: create(:post, book: book, created_at: i.minutes.ago))
+      end
+
+      book_posts
+
+      expect(response.parsed_body["items"].map { |item| item["media"].map { |m| m["key"] } })
+        .to eq(media.map { |medium| [ medium.s3_key ] })
+    end
+
     it "21件あれば nextCursor を返し、続きを読める" do
       author = create(:user)
       21.times { |i| create(:post, user: author, book: book, content: "投稿#{i}", created_at: i.minutes.ago) }
