@@ -21,4 +21,24 @@ class Post < ApplicationRecord
   def self.visible_to(_user)
     all
   end
+
+  # 一覧の並びは新しい順（同じ日時は id の大きい順）。position は { t:, i: }（目印の中身）
+  def self.newest_first
+    order(created_at: :desc, id: :desc)
+  end
+
+  def self.older_than(position)
+    where(arel_table[:created_at].lt(position[:t])
+                                 .or(arel_table[:created_at].eq(position[:t]).and(arel_table[:id].lt(position[:i]))))
+  end
+
+  def self.newer_than(position)
+    where(arel_table[:created_at].gt(position[:t])
+                                 .or(arel_table[:created_at].eq(position[:t]).and(arel_table[:id].gt(position[:i]))))
+  end
+
+  # この投稿の位置を指す目印
+  def cursor
+    PageCursor.encode(t: created_at, i: id)
+  end
 end
