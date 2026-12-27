@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiCalendarBlankOutline, mdiLock } from '@mdi/js'
+import { mdiCalendarBlankOutline, mdiLock } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -21,6 +21,7 @@ import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useCursorList } from '@/shared/useCursorList'
 import ReviewText from './ReviewText.vue'
+import UserAvatar from './UserAvatar.vue'
 import { fetchProfile, type UserProfile } from './usersApi'
 
 // プロフィール（S-05）。今は「本棚」だけ。「投稿」「記事」のタブは、その機能ができたら足す
@@ -141,10 +142,7 @@ function onRemoved(bookId: number) {
     <template v-else-if="profile">
       <section class="profile">
         <div class="icon-row">
-          <v-avatar size="80">
-            <v-img v-if="profile.iconUrl" :src="profile.iconUrl" alt="" />
-            <v-icon v-else :icon="mdiAccountCircle" size="80" />
-          </v-avatar>
+          <UserAvatar :icon-url="profile.iconUrl" :size="80" />
           <FollowButton :user="profile" />
         </div>
         <h2>{{ profile.displayName }}</h2>

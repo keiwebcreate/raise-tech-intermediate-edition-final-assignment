@@ -10,6 +10,7 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { useReadSuggestionStore } from '@/features/bookshelf/readSuggestionStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import * as usersApi from '@/features/users/usersApi'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { ApiError } from '@/shared/api/errors'
@@ -284,6 +285,40 @@ describe('AppLayout', () => {
     )
     expect(auth.user).toEqual(me)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  describe('自分のアイコン', () => {
+    const URL = 'http://127.0.0.1:9091/icons/me.webp'
+    const icons = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) =>
+      wrapper.findAllComponents(UserAvatar).map((avatar) => avatar.props('iconUrl'))
+
+    it.each([
+      ['パソコン', 1280],
+      ['スマホ（上の帯と引き出し）', 375],
+    ])('%sの幅：ログイン中の人の画像を出し、変わったらそろえる', async (_name, width) => {
+      vi.mocked(usersApi.fetchProfile).mockReturnValue(new Promise(() => {}))
+      const { wrapper, auth } = await mountAt(width)
+      if (width < 768) await click('button[aria-label="メニューを開く"]')
+      expect(icons(wrapper).every((url) => url === null)).toBe(true)
+
+      auth.user = { ...me, iconUrl: URL }
+      await flushPromises()
+
+      expect(icons(wrapper)).toEqual(width < 768 ? [URL, URL] : [URL])
+    })
+
+    it('引き出しは、開くたびに読んだプロフィールの画像があれば、そちらを出す', async () => {
+      const fresh = 'http://127.0.0.1:9091/icons/fresh.webp'
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(
+        profile({ id: 1, username: 'taro', isMe: true, iconUrl: fresh }),
+      )
+      const { wrapper, auth } = await mountAt(375)
+      auth.user = { ...me, iconUrl: URL }
+
+      await click('button[aria-label="メニューを開く"]')
+
+      expect(icons(wrapper)).toEqual([URL, fresh])
+    })
   })
 
   describe('引き出しのフォロー数（M-08）', () => {

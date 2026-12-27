@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import {
-  mdiAccountCircle,
   mdiCommentOutline,
   mdiDeleteOutline,
   mdiDotsHorizontal,
@@ -13,6 +12,7 @@ import BookCover from '@/features/books/BookCover.vue'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { formatExact, formatRelative } from '@/shared/date'
@@ -87,10 +87,7 @@ async function remove() {
       tabindex="-1"
       aria-hidden="true"
     >
-      <v-avatar size="40">
-        <v-img v-if="post.author.iconUrl" :src="post.author.iconUrl" alt="" />
-        <v-icon v-else :icon="mdiAccountCircle" size="40" />
-      </v-avatar>
+      <UserAvatar :icon-url="post.author.iconUrl" :size="40" />
     </RouterLink>
 
     <div class="body">

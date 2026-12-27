@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { mdiAccountCircle } from '@mdi/js'
-
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import type { UserListItem } from '@/features/users/usersApi'
 import FollowButton from './FollowButton.vue'
 
@@ -11,10 +10,7 @@ defineProps<{ user: UserListItem }>()
 <template>
   <div class="user">
     <RouterLink :to="`/users/${user.username}`" class="avatar" tabindex="-1" aria-hidden="true">
-      <v-avatar size="40">
-        <v-img v-if="user.iconUrl" :src="user.iconUrl" alt="" />
-        <v-icon v-else :icon="mdiAccountCircle" size="40" />
-      </v-avatar>
+      <UserAvatar :icon-url="user.iconUrl" :size="40" />
     </RouterLink>
 
     <div class="body">

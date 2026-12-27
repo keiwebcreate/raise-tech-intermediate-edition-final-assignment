@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiAccountCircle, mdiMenuDown } from '@mdi/js'
+import { mdiMenuDown } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -11,6 +11,7 @@ import { useComposerStore } from '@/features/posts/composerStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
 import { fetchBookPosts, type Post } from '@/features/posts/postsApi'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useCursorList } from '@/shared/useCursorList'
@@ -218,10 +219,7 @@ const publication = computed(() =>
         </p>
         <ul v-else class="reviews">
           <li v-for="item in reviews" :key="item.user.id" class="review">
-            <v-avatar size="32">
-              <v-img v-if="item.user.iconUrl" :src="item.user.iconUrl" alt="" />
-              <v-icon v-else :icon="mdiAccountCircle" size="32" />
-            </v-avatar>
+            <UserAvatar :icon-url="item.user.iconUrl" :size="32" />
             <div class="body">
               <div class="by">
                 <RouterLink :to="`/users/${item.user.username}`">
