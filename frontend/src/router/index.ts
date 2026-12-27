@@ -25,7 +25,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/search',
     name: 'search',
-    component: () => import('@/features/books/SearchPage.vue'),
+    component: () => import('@/features/search/SearchPage.vue'),
     meta: { title: '検索' },
   },
   // 数字だけを本の ID とする（12abc を 12 と読まない）

@@ -73,7 +73,9 @@ test('「フォロー中」には、自分とフォローした人の投稿だ�
   await page.goto('/')
   await page.getByRole('tab', { name: 'フォロー中' }).click()
   await expect(
-    page.getByText('まだ誰もフォローしていません。『すべて』から、気になる人を探してみましょう'),
+    page.getByText(
+      'まだ誰もフォローしていません。『すべて』や検索から、気になる人を探してみましょう',
+    ),
   ).toBeVisible()
 
   await follow(page, followed.user.username)

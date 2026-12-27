@@ -49,7 +49,8 @@ function select(next: TimelineTab) {
 // 「フォロー中」が空のときは、誰もフォローしていないかどうかで文言を分ける。
 // 数が分かるまでは何も出さない
 const NO_POSTS = 'まだ投稿がありません'
-const NOBODY_FOLLOWED = 'まだ誰もフォローしていません。『すべて』から、気になる人を探してみましょう'
+const NOBODY_FOLLOWED =
+  'まだ誰もフォローしていません。『すべて』や検索から、気になる人を探してみましょう'
 const empty = computed(() => status.value === 'ready' && items.value.length === 0 && !hasMore.value)
 const followingEmpty = ref<string | null>(null)
 const emptyMessage = computed(() => (tab.value === 'all' ? NO_POSTS : followingEmpty.value))
@@ -141,9 +142,18 @@ function showNew() {
         <v-btn color="primary" data-test="reload" @click="load">もう一度読み込む</v-btn>
       </div>
       <template v-else-if="empty">
-        <p v-if="emptyMessage" class="text-center text-medium-emphasis pa-8" data-test="empty">
-          {{ emptyMessage }}
-        </p>
+        <div v-if="emptyMessage" class="text-center pa-8">
+          <p class="text-medium-emphasis" data-test="empty">{{ emptyMessage }}</p>
+          <v-btn
+            v-if="emptyMessage === NOBODY_FOLLOWED"
+            class="mt-4"
+            color="primary"
+            to="/search?tab=users"
+            data-test="find-users"
+          >
+            ユーザーを検索
+          </v-btn>
+        </div>
       </template>
       <template v-else>
         <PostCard v-for="item in items" :key="item.post.id" :post="item.post" />

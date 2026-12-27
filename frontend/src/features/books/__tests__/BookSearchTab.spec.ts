@@ -28,7 +28,7 @@ async function search(words: string) {
   await flushPromises()
 }
 
-describe('検索の画面（S-08 の「本」）', () => {
+describe('BookSearchTab（検索の画面の「本」タブ）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
@@ -44,7 +44,7 @@ describe('検索の画面（S-08 の「本」）', () => {
   it('「題名か ISBN で探す」の欄があり、空のあいだは押せない。開いただけでは探さない', async () => {
     const { wrapper } = await mountScreen('/search?tab=books')
 
-    expect(wrapper.get('h2').text()).toBe('本')
+    expect(wrapper.find('h2').exists()).toBe(false) // 見出しは、タブになった
     expect(wrapper.text()).toContain('題名か ISBN で探す')
     expect(searchButton().attributes('disabled')).toBeDefined()
     expect(booksApi.searchBooks).not.toHaveBeenCalled()

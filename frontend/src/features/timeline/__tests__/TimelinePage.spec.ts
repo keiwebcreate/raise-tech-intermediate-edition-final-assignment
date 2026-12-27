@@ -226,7 +226,8 @@ describe('TimelinePage（S-03）', () => {
   describe('「フォロー中」のタブ', () => {
     const following = '#timeline-tab-following'
     const fetchProfile = vi.mocked(usersApi.fetchProfile)
-    const NOBODY = 'まだ誰もフォローしていません。『すべて』から、気になる人を探してみましょう'
+    const NOBODY =
+      'まだ誰もフォローしていません。『すべて』や検索から、気になる人を探してみましょう'
 
     beforeEach(() => {
       fetchTimeline.mockImplementation(async (tab) =>
@@ -317,6 +318,20 @@ describe('TimelinePage（S-03）', () => {
 
       expect(fetchProfile).toHaveBeenCalledWith('me')
       expect(wrapper.get('[data-test="empty"]').text()).toBe(message)
+      // 「ユーザーを検索」は、誰もフォローしていないときだけ
+      expect(wrapper.find('[data-test="find-users"]').exists()).toBe(message === NOBODY)
+    })
+
+    it('「ユーザーを検索」で、検索の「ユーザー」タブへ（T-39）', async () => {
+      fetchProfile.mockResolvedValue(profile({ followingCount: 0 }))
+      fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+      localStorage.setItem('hontomo:timeline-tab:1', 'following')
+      const { wrapper } = await mountScreen('/')
+
+      const button = wrapper.get('[data-test="find-users"]')
+
+      expect(button.text()).toBe('ユーザーを検索')
+      expect(button.attributes('href')).toBe('/search?tab=users')
     })
 
     it('数が届くまで、空の文言は出さない', async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, useTemplateRef } from 'vue'
+import { useRouter } from 'vue-router'
 
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
 import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
@@ -9,21 +9,13 @@ import { bookActionMessage } from './bookActionMessage'
 import { fetchBook, importBook, type Book, type BookCandidate } from './booksApi'
 import BookSearchPanel from './BookSearchPanel.vue'
 
-// 検索の画面（S-08）。今は「本」だけ。タブは、ほかの検索ができたら足す
-const route = useRoute()
+// 検索の画面（S-08）の「本」タブ。言葉は呼ぶ側が URL に入れる
+defineProps<{ query: string | null }>()
+const emit = defineEmits<{ search: [string] }>()
+
 const router = useRouter()
 const snackbar = useSnackbarStore()
 const panel = useTemplateRef<InstanceType<typeof BookSearchPanel>>('panel')
-
-// 探している言葉は URL に入れる（戻る・再読み込みでも同じ結果）。ほかの画面へ移る途中は null
-const query = computed(() => {
-  if (route.name !== 'search') return null
-  return typeof route.query.q === 'string' ? route.query.q.trim() : ''
-})
-
-function onSearch(text: string) {
-  void router.push({ path: '/search', query: { tab: 'books', q: text } })
-}
 
 // 結果の行を、探し直さずに書き換える
 function patch(match: (item: BookCandidate) => boolean, changes: Partial<BookCandidate>) {
@@ -85,8 +77,12 @@ function onRemoved(bookId: number) {
 
 <template>
   <div>
-    <h2 class="heading">本</h2>
-    <BookSearchPanel ref="panel" :query="query" @search="onSearch" @created="onCreated">
+    <BookSearchPanel
+      ref="panel"
+      :query="query"
+      @search="(text) => emit('search', text)"
+      @created="onCreated"
+    >
       <template #title="{ item }">
         <button type="button" class="title" data-test="open-book" @click="openBook(item)">
           {{ item.title }}
@@ -117,11 +113,6 @@ function onRemoved(bookId: number) {
 </template>
 
 <style scoped>
-.heading {
-  margin: 0;
-  padding: 12px 16px 0;
-  font-size: 1rem;
-}
 .title {
   padding: 0;
   border: 0;
