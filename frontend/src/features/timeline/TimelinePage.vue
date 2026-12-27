@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
 import PostForm from '@/features/posts/PostForm.vue'
@@ -18,9 +19,18 @@ const { isDesktop } = useScreenWidth()
 const userId = useAuthStore().user?.id ?? 0
 
 const tab = ref<TimelineTab>(readLastTab(userId))
+const likes = usePostLikeStore()
 
 const { items, status, loadingMore, moreError, hasMore, headCursor, load, loadMore } =
-  useCursorList<TimelineItem>((cursor) => fetchTimeline(tab.value, cursor))
+  useCursorList<TimelineItem>(async (cursor) => {
+    const mark = likes.mark()
+    const page = await fetchTimeline(tab.value, cursor)
+    likes.learn(
+      page.items.map((item) => item.post),
+      mark,
+    )
+    return page
+  })
 const { count } = useNewPostCount(
   () => tab.value,
   () => status.value === 'ready',
