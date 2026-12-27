@@ -189,8 +189,9 @@ watch(listOpen, async (open) => {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.people:hover {
-  background: rgba(var(--v-theme-primary), 0.06);
+/* 地の色は変えない（満席の色は、薄い地を敷くと 4.5:1 を割る） */
+.people:hover .people-count {
+  text-decoration-thickness: 2px;
 }
 .faces {
   display: flex;
