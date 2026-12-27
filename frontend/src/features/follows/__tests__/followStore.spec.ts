@@ -208,6 +208,18 @@ describe('followStore（フォローの状態をそろえる係）', () => {
     expect(unfollowUser).not.toHaveBeenCalled() // 前の人の操作を、次の人で送らない
   })
 
+  it('前の人が読み始めた値が、次の人になってから届いても、使わない', () => {
+    const store = useFollowStore()
+    const before = store.mark() // 前の人が読み始める
+
+    useAuthStore().user = null
+    useAuthStore().user = { ...me, id: 9 }
+    store.learn([user({ following: false })], store.mark()) // 次の人が読んだ値
+    store.learn([user({ following: true })], before) // 前の人の返事が遅れて届く
+
+    expect(store.isFollowing(user())).toBe(false)
+  })
+
   it('ログアウトで空にして、遅れた失敗は文言を出さない', async () => {
     const reply = later<followApi.FollowResult>()
     followUser.mockReturnValue(reply.promise)

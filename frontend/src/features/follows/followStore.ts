@@ -22,6 +22,7 @@ export const useFollowStore = defineStore('follow', () => {
   const snackbar = useSnackbarStore()
   let clock = 0
   let session = 0 // 空にするたびに増やし、前の人の返事を捨てる
+  let clearedAt = 0 // 最後に空にした順番。これより前に読み始めた値は、前の人のもの
 
   // ログアウト・期限切れ・別の人のログインで、必ず空にする
   const auth = useAuthStore()
@@ -29,6 +30,7 @@ export const useFollowStore = defineStore('follow', () => {
     () => auth.user?.id,
     () => {
       session += 1
+      clearedAt = ++clock
       entries.clear()
     },
     { flush: 'sync' },
@@ -94,6 +96,7 @@ export const useFollowStore = defineStore('follow', () => {
   // 画面が新しく読んだ値で上書きする。
   // 読み始めたあとに押された人・送っている最中の人は、古い値かもしれないので上書きしない
   function learn(users: (UserListItem | UserProfile)[], since: number) {
+    if (since < clearedAt) return
     for (const user of users) {
       const entry = entries.get(user.id)
       if (entry && (entry.sending || entry.changedAt > since)) continue
