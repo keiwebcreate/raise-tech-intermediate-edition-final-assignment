@@ -60,6 +60,23 @@ class ApiError < StandardError
     new(status: :conflict, code: "NOT_GROUP_MEMBER", message: "このグループには投稿できません")
   end
 
+  def self.group_not_found
+    not_found(code: "GROUP_NOT_FOUND", message: "このグループは見つかりません")
+  end
+
+  def self.join_request_not_found
+    not_found(code: "JOIN_REQUEST_NOT_FOUND", message: "この申請は取り下げられました")
+  end
+
+  # 承認制のグループの中身は、参加すれば見られるので 409
+  def self.group_members_only
+    new(status: :conflict, code: "GROUP_MEMBERS_ONLY", message: "このグループの投稿はメンバーだけが見られます")
+  end
+
+  def self.owner_cannot_leave
+    new(status: :unprocessable_content, code: "OWNER_CANNOT_LEAVE", message: "管理者は退会できません")
+  end
+
   def self.event_closed
     new(status: :conflict, code: "EVENT_CLOSED", message: "申し込みは締め切りました")
   end
