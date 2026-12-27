@@ -10,7 +10,7 @@ class GroupMemberList
 
     scope = GroupMembership.where(group_id: group.id, status: "member")
     scope = scope.where(later_than(position)) if position
-    rows = scope.includes(:user).order(joined_at: :asc, id: :asc).limit(PageCursor::FETCH_SIZE).to_a
+    rows = scope.includes(:user, :group).order(joined_at: :asc, id: :asc).limit(PageCursor::FETCH_SIZE).to_a
 
     PageCursor.paginate(rows) { |last| { t: last.joined_at, i: last.id } }
   end
