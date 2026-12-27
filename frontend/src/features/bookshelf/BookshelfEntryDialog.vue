@@ -10,6 +10,7 @@ import { useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters } from '@/shared/text'
+import { useSingleImage } from '@/shared/useSingleImage'
 import {
   removeEntry,
   saveEntry,
@@ -26,7 +27,6 @@ const props = defineProps<{ target: { book: Book; entry: BookshelfEntry | null }
 const emit = defineEmits<{ close: []; saved: [BookshelfEntry]; removed: [bookId: number] }>()
 
 const REVIEW_MAX_LENGTH = 1000
-const COVER_MAX_BYTES = 5 * 1024 * 1024
 
 const snackbar = useSnackbarStore()
 const readSuggestion = useReadSuggestionStore()
@@ -42,51 +42,16 @@ const isPublic = ref(true)
 const remaining = computed(() => REVIEW_MAX_LENGTH - countCharacters(review.value))
 
 // 表紙。coverUrl は見本に出す画像、coverKey は保存で送る値（undefined は「変えない」）
-const coverUrl = ref<string | null>(null)
-const coverKey = ref<string | null | undefined>(undefined)
-const coverError = ref('')
-const uploading = ref(false)
+const {
+  url: coverUrl,
+  key: coverKey,
+  error: coverError,
+  uploading,
+  pick: pickCover,
+  remove: removeCover,
+  reset: resetCover,
+} = useSingleImage({ upload: uploadCover, onChange: () => delete errors.value.coverKey })
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
-let coverRequest = 0 // 送っている間に閉じた・選び直したときの返事は使わない
-
-async function pickCover(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = '' // 同じファイルをもう一度選べるように
-  if (!file) return
-  coverError.value = ''
-  delete errors.value.coverKey
-  if (file.size > COVER_MAX_BYTES) {
-    coverError.value = '画像は5MBまでです'
-    return
-  }
-
-  const current = ++coverRequest
-  uploading.value = true
-  try {
-    const uploaded = await uploadCover(file)
-    if (current !== coverRequest) return
-    coverKey.value = uploaded.key
-    coverUrl.value = uploaded.url
-  } catch (error) {
-    if (current !== coverRequest) return
-    const failure = toApiError(error)
-    // 返事がない（通信が切れた）・サーバーの失敗は、送る途中の失敗として出す（book.md 6章）
-    const sendFailed = failure.status === null || failure.status >= 500
-    coverError.value =
-      failure.fieldErrors.file ?? (sendFailed ? '画像の送信に失敗しました' : failure.message)
-  } finally {
-    if (current === coverRequest) uploading.value = false
-  }
-}
-
-function removeCover() {
-  coverUrl.value = null
-  // もう付いている表紙を外すときだけ null を送る
-  coverKey.value = props.target?.entry?.coverUrl ? null : undefined
-  coverError.value = ''
-  delete errors.value.coverKey
-}
 
 // 開いたときの内容。変えたまま閉じるかを確かめるのに使う
 const snapshot = () =>
@@ -102,12 +67,8 @@ let opened = ''
 watch(
   () => props.target,
   (target) => {
-    coverRequest += 1
-    uploading.value = false
+    resetCover(target?.entry?.coverUrl ?? null) // 閉じたときも、送っている画像の返事は捨てる
     if (!target) return
-    coverUrl.value = target.entry?.coverUrl ?? null
-    coverKey.value = undefined
-    coverError.value = ''
     status.value = target.entry?.status ?? null
     rating.value = target.entry?.rating ?? null
     review.value = target.entry?.review ?? ''

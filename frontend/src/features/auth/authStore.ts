@@ -55,10 +55,29 @@ export const useAuthStore = defineStore('auth', () => {
     sessionExpired.value = false
   }
 
+  // プロフィールを直したら、メニューの名前とアイコンもそろえる。
+  // 返事を待つ間に別の人になっていたら、何もしない（id は変わらないので、投稿の書きかけなどは残る）
+  function updateProfile(changed: Pick<authApi.Me, 'id' | 'displayName' | 'iconUrl'>) {
+    if (user.value?.id !== changed.id) return
+    const { displayName, iconUrl } = changed
+    user.value = { ...user.value, displayName, iconUrl }
+  }
+
   function expire() {
     user.value = null
     sessionExpired.value = true
   }
 
-  return { status, user, sessionExpired, ensureChecked, recheck, login, signup, logout, expire }
+  return {
+    status,
+    user,
+    sessionExpired,
+    ensureChecked,
+    recheck,
+    login,
+    signup,
+    logout,
+    updateProfile,
+    expire,
+  }
 })

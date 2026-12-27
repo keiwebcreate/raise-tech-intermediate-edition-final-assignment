@@ -36,3 +36,21 @@ export async function searchUsers(
   })
   return data
 }
+
+// アイコンの画像を一時置き場へ送る（post.md 7.1）。返る url は、400×400 に直した画像の見本
+export async function uploadIcon(file: File): Promise<{ key: string; url: string }> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await api.post<{ key: string; url: string }>('/media/icons', body)
+  return data
+}
+
+// 自分のプロフィールを直す（profile.md 7.1）。iconKey は、送らなければそのまま・null で外す
+export async function updateProfile(input: {
+  displayName: string
+  bio: string
+  iconKey?: string | null
+}): Promise<UserProfile> {
+  const { data } = await api.patch<UserProfile>('/users/me', input)
+  return data
+}
