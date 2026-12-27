@@ -99,6 +99,26 @@ describe('PostDialog（M-01）', () => {
     expect(composer.target).not.toBeNull()
   })
 
+  it('本の付いた形で開くと本を出し、触らずに閉じるときは確かめない', async () => {
+    vi.mocked(postsApi.createPost).mockResolvedValue(post())
+    const { composer, type, open } = await setup()
+    await open(() => composer.openNew({ book }))
+    expect(body().get('[data-test="attached-book"]').text()).toContain(book.title)
+
+    await click('[data-test="close"]')
+    expect(composer.target).toBeNull()
+
+    await open(() => composer.openNew({ book }))
+    await type('本文')
+    await body().get('form').trigger('submit')
+    await flushPromises()
+    expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文', bookId: 7 })
+
+    // 次にふつうに開いたときは、本は付いていない
+    await open(() => composer.openNew())
+    expect(body().find('[data-test="attached-book"]').exists()).toBe(false)
+  })
+
   it('送っているあいだは閉じない', async () => {
     vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
     const { composer, type, open } = await setup()

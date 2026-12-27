@@ -3,13 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as booksApi from '@/features/books/booksApi'
 import * as bookshelfApi from '@/features/bookshelf/bookshelfApi'
+import { useComposerStore } from '@/features/posts/composerStore'
+import { emitPostEvent } from '@/features/posts/postEvents'
+import * as postsApi from '@/features/posts/postsApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
-import { bookDetail, entry } from './fixtures'
+import { post } from '../../posts/__tests__/fixtures'
+import { book, bookDetail, entry } from './fixtures'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
+vi.mock('@/features/posts/postsApi')
 
 const review = {
   user: { id: 2, username: 'hanako', displayName: '佐藤 花子', iconUrl: null },
@@ -176,5 +181,124 @@ describe('本のページ（S-09）', () => {
 
     await vi.waitFor(() => expect(wrapper.text()).toContain('ページが見つかりません'))
     expect(booksApi.fetchBook).not.toHaveBeenCalled()
+  })
+
+  describe('「投稿」のタブ', () => {
+    const mine = post({ id: 1, content: 'この本の投稿', book })
+    const tab = (name: string) =>
+      body()
+        .findAll('[role="tab"]')
+        .find((item) => item.text() === name)!
+    const contents = () =>
+      body()
+        .findAll('[data-test="content"]')
+        .map((item) => item.text())
+    async function emit(event: Parameters<typeof emitPostEvent>[0]) {
+      emitPostEvent(event)
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      vi.mocked(postsApi.fetchBookPosts).mockResolvedValue({ items: [mine], nextCursor: null })
+    })
+
+    it('はじめは「感想」で、投稿は読まない。「投稿」を開くと読んで、URL に残す', async () => {
+      const { router } = await mountScreen('/books/7')
+      expect(tab('感想').attributes('aria-selected')).toBe('true')
+      expect(postsApi.fetchBookPosts).not.toHaveBeenCalled()
+
+      await tab('投稿').trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.query).toEqual({ tab: 'posts' })
+      expect(postsApi.fetchBookPosts).toHaveBeenCalledWith(7, null)
+      expect(contents()).toEqual(['この本の投稿'])
+      expect(body().text()).not.toContain(review.review)
+
+      // 行き来しても、読み直さない
+      await tab('感想').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({})
+      await tab('投稿').trigger('click')
+      await flushPromises()
+      expect(postsApi.fetchBookPosts).toHaveBeenCalledTimes(1)
+    })
+
+    it('?tab=posts で開くと、はじめから「投稿」。空なら「まだ投稿はありません」', async () => {
+      vi.mocked(postsApi.fetchBookPosts).mockResolvedValue({ items: [], nextCursor: null })
+
+      await mountScreen('/books/7?tab=posts')
+
+      expect(tab('投稿').attributes('aria-selected')).toBe('true')
+      expect(body().text()).toContain('まだ投稿はありません')
+    })
+
+    it('読み込みに失敗したら、もう一度読み込める', async () => {
+      vi.mocked(postsApi.fetchBookPosts).mockRejectedValueOnce(offline)
+      await mountScreen('/books/7?tab=posts')
+      expect(body().text()).toContain('読み込みに失敗しました')
+
+      await click('[data-test="reload-posts"]')
+
+      expect(contents()).toEqual(['この本の投稿'])
+    })
+
+    it('別の本へ移ったら、その本の投稿を読み直す', async () => {
+      const { router } = await mountScreen('/books/7?tab=posts')
+
+      await router.push('/books/8?tab=posts')
+      await flushPromises()
+
+      expect(postsApi.fetchBookPosts).toHaveBeenLastCalledWith(8, null)
+      expect(postsApi.fetchBookPosts).toHaveBeenCalledTimes(2)
+    })
+
+    it('「この本について投稿する」で、本の付いた投稿の入力を開く', async () => {
+      const { pinia } = await mountScreen('/books/7')
+
+      await click('[data-test="post-about"]')
+
+      expect(useComposerStore(pinia).target).toEqual({
+        mode: 'create',
+        book: { id: 7, title: book.title, authors: book.authors },
+      })
+    })
+
+    it('この本の投稿を作ると一番上へ。ほかの本の投稿は足さない', async () => {
+      await mountScreen('/books/7?tab=posts')
+
+      await emit({ type: 'created', post: post({ id: 2, content: '新しい', book }) })
+      await emit({ type: 'created', post: post({ id: 3, content: '本なし' }) })
+
+      expect(contents()).toEqual(['新しい', 'この本の投稿'])
+    })
+
+    it('直すと書き換え、本が替わった・外れた投稿は一覧から外す', async () => {
+      await mountScreen('/books/7?tab=posts')
+
+      await emit({ type: 'updated', post: { ...mine, content: '直した' } })
+      expect(contents()).toEqual(['直した'])
+
+      await emit({ type: 'updated', post: { ...mine, book: { ...book, id: 8 } } })
+      expect(contents()).toEqual([])
+      expect(body().text()).toContain('まだ投稿はありません')
+    })
+
+    it('消した投稿は一覧から外す', async () => {
+      await mountScreen('/books/7?tab=posts')
+
+      await emit({ type: 'deleted', id: 1 })
+
+      expect(contents()).toEqual([])
+    })
+
+    it('読み込みの途中で投稿を作ったら、読み直す（古い返事で消えないように）', async () => {
+      vi.mocked(postsApi.fetchBookPosts).mockReturnValueOnce(new Promise(() => {}))
+      await mountScreen('/books/7?tab=posts')
+
+      await emit({ type: 'created', post: post({ id: 2, book }) })
+
+      expect(postsApi.fetchBookPosts).toHaveBeenCalledTimes(2)
+    })
   })
 })

@@ -12,8 +12,9 @@ import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
 import { createPost, updatePost, type Post } from './postsApi'
 
-// 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集
-const props = defineProps<{ post?: Post }>()
+// 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
+// initialBook は、新しい投稿にはじめから付ける本
+const props = defineProps<{ post?: Post; initialBook?: AttachedBook }>()
 const emit = defineEmits<{ done: [] }>()
 
 const MAX_LENGTH = 280
@@ -33,7 +34,7 @@ const remaining = computed(() => MAX_LENGTH - countCharacters(trimmed.value))
 const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0)
 
 // 付ける本（1冊）。表紙の画像は出さず、いつも色カード（N-25）
-const book = shallowRef<AttachedBook | null>(props.post?.book ?? null)
+const book = shallowRef<AttachedBook | null>(props.post?.book ?? props.initialBook ?? null)
 const initialBookId = book.value?.id ?? null
 const bookChanged = computed(() => (book.value?.id ?? null) !== initialBookId)
 const picking = ref(false)

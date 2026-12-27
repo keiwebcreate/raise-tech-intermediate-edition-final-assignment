@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createPost, updatePost } from '@/features/posts/postsApi'
+import { createPost, fetchBookPosts, updatePost } from '@/features/posts/postsApi'
 import { api } from '@/shared/api/client'
 
 vi.mock('@/shared/api/client', () => ({
   api: {
+    get: vi.fn<(url: string, config: unknown) => Promise<unknown>>(),
     post: vi.fn<(url: string, body: unknown) => Promise<unknown>>(),
     patch: vi.fn<(url: string, body: unknown) => Promise<unknown>>(),
   },
@@ -27,6 +28,18 @@ describe('投稿の API で送る項目', () => {
     vi.mocked(api.post).mockClear()
     await createPost({ content: '本文', bookId: 7 })
     expect(sent(api.post)).toBe('{"type":"normal","content":"本文","bookId":7}')
+  })
+
+  it('本の投稿は、続きのときだけ目印を付けて読む', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { items: [], nextCursor: null } })
+
+    await fetchBookPosts(7, null)
+    await fetchBookPosts(7, 'next')
+
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/books/7/posts', { params: {} }],
+      ['/books/7/posts', { params: { cursor: 'next' } }],
+    ])
   })
 
   it.each([

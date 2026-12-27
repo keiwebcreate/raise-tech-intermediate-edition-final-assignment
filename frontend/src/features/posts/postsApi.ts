@@ -1,5 +1,6 @@
 import type { Book } from '@/features/books/booksApi'
 import { api } from '@/shared/api/client'
+import type { CursorPage } from '@/shared/useCursorList'
 
 // 投稿の API（docs/features/post.md 7.2、形は detailed-design.md 3.3）。
 // 返事の項目は、機能ができた分だけ（画像・いいねの数などは、それぞれの機能で足す）
@@ -23,6 +24,17 @@ export async function createPost(input: { content: string; bookId?: number }): P
 
 export async function fetchPost(id: number): Promise<Post> {
   const { data } = await api.get<Post>(`/posts/${id}`)
+  return data
+}
+
+// 本のページの「投稿」タブ（book.md 8.2）
+export async function fetchBookPosts(
+  bookId: number,
+  cursor: string | null,
+): Promise<CursorPage<Post>> {
+  const { data } = await api.get<CursorPage<Post>>(`/books/${bookId}/posts`, {
+    params: cursor === null ? {} : { cursor },
+  })
   return data
 }
 
