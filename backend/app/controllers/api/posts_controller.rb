@@ -8,7 +8,7 @@ module Api
 
     def create
       post = PostCreator.call(user: current_user,
-                              attributes: sent_attributes(:type, :content, :media, :book_id, :group_id))
+                              attributes: sent_attributes(:type, :content, :media, :book_id, :group_id, :event))
       render_post(post, status: :created)
     end
 
@@ -23,7 +23,7 @@ module Api
 
     def update
       post = PostEditor.call(user: current_user, post_id: params[:id],
-                             attributes: sent_attributes(:content, :media, :book_id))
+                             attributes: sent_attributes(:content, :media, :book_id, :event))
       render_post(post)
     end
 
