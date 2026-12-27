@@ -31,6 +31,19 @@ RSpec.describe "投稿の API：いいね", type: :request do
       expect(response.parsed_body).to eq("liked" => true, "likeCount" => 1)
     end
 
+    it "問い合わせで id を上書きしようとしても、ほかの投稿の数は混ざらない", openapi: false do
+      other = create(:post)
+      create_list(:post_like, 2, post: other)
+
+      repeat do
+        put "/api/posts/#{target.id}/like?id=#{target.id}&Id[]=#{target.id}&Id[]=#{other.id}"
+        expect(response.parsed_body).to eq("liked" => true, "likeCount" => 1)
+
+        delete "/api/posts/#{target.id}/like?id=#{target.id}&Id[]=#{target.id}&Id[]=#{other.id}"
+        expect(response.parsed_body).to eq("liked" => false, "likeCount" => 0)
+      end
+    end
+
     it "自分の投稿にもいいねできる", openapi: false do
       put "/api/posts/#{create(:post, user: user).id}/like"
 
