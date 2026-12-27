@@ -2,8 +2,8 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.15 |
-| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映 |
+| 版 | 1.16 |
+| 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
 
@@ -237,7 +237,7 @@
 
 **Post**（タイムライン・プロフィール・本のページ・ハッシュタグ・グループのページで1件を出す形）
 
-（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。ほかの項目は、その機能を作るときに足す）
+（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。版1.16：Post に `event`（EventSummary。イベントでなければ `null`）を足し、PostDetail では EventDetail にした。#66。ほかの項目は、その機能を作るときに足す）
 
 | 項目 | 型 | 内容 |
 |---|---|---|
@@ -290,7 +290,10 @@
 | `myRole` | string? | `host`（開催者）・`participating`（参加予定）・`waiting`（キャンセル待ち）。申し込んでいなければ `null` |
 | `myWaitingNumber` | number? | キャンセル待ちの何番目か |
 
-**EventDetail**（投稿の詳細）＝ EventSummary に、`onlineUrl`（開催者・参加者だけ）と `participantsPreview`（参加者のアイコン用。UserSummary を5人まで）を足す
+**EventDetail**（投稿の詳細と、申し込み・取り消しの返事）＝ EventSummary に、`onlineUrl`（オンラインのイベントの開催者・参加者だけ）と `participantsPreview`（参加者のアイコン用。UserSummary を5人まで）を足す
+
+- `onlineUrl` があるのは **EventDetail だけ**。一覧と Post の中の EventSummary には、開催者が見ても入れない（POST・PATCH の返事も EventSummary）。見せない人への返事は、値を `null` にするのではなく、キーごと出さない
+- `participantsPreview` は**参加者だけ**を申し込んだ順に5人まで（開催者とキャンセル待ちの人は入れない）
 
 ### 3.5 記事
 
@@ -525,7 +528,7 @@ end
 
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
-| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・定員と締め切りの変更・中止（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
+| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・定員と締め切りの変更・中止（5.2）。版1.16：申し込み・取り消し・繰り上げまで作った | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
 | `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
 | `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」） | グループの削除の API・退会 | 中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
@@ -548,6 +551,8 @@ end
 | `HashtagText` | `app/lib/` | 本文からハッシュタグを取り出す・言葉をそろえる（版1.15） | ハッシュタグの記録・一覧・検索 | 画面と同じ表（`hashtag_cases.json`）・長い記号の並びでも遅くならない |
 | `HashtagRecorder` | `app/services/` | 投稿のハッシュタグを本文に合わせて記録し直す。投稿を保存したのと同じトランザクションの最後に呼ぶ（版1.15） | 投稿の作成・編集 | 同時に同じ新しいハッシュタグを使っても全員が成功・記録に失敗したら投稿も残らない |
 | `HashtagPosts`・`HashtagSearch` | `app/services/` | ハッシュタグの投稿一覧・名前の検索（版1.15） | ハッシュタグの API | 見てよい投稿がないハッシュタグは出ない・`%` と `_` はただの文字・ページの境目 |
+| `EventInput` | `app/services/` | 送られたイベントの項目の型を確かめて `Event` を作る。日時は時差の付いた ISO 8601 だけ（版1.16） | 投稿の作成 | 時差なし・ない日は断る・決めた項目だけ読む |
+| `EventStats` | `app/queries/` | 並んだイベントの人数と「見ている人の立場」を、SQL 3回までで読む（版1.16） | Post を返すすべての API | イベントの数によらず SQL は3回まで |
 | `PostStats` | `app/queries/` | 並んだ投稿のいいねの数と「自分がしたか」・コメントの数を、SQL 3回で読む（版1.12） | Post を返すすべての API | 投稿の数によらず SQL は3回 |
 | `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
@@ -556,40 +561,76 @@ end
 
 ### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
 
-9章 #5 で、10人が同時に定員3人のイベントへ申し込む試験をした。**ロックなし**と、**ロックの前にふつうの読み取りをしてしまう形**は、どちらも10人とも参加になった（定員を超えた）。下の形だけが、参加3人・キャンセル待ち1〜7番を5回とも守った。
+9章 #5 で、10人が同時に定員3人のイベントへ申し込む試験をした。**ロックなし**と、**ロックの前にふつうの読み取りをしてしまう形**は、どちらも10人とも参加になった（定員を超えた）。イベントの行をロックしてから数える形だけが、参加3人・キャンセル待ち1〜7番を5回とも守った。
+
+版1.16：実装（#66）では、下のとおり**トランザクションを READ COMMITTED にする**。MySQL の初期の分離レベル（REPEATABLE READ）で、申し込みがまだないイベントの申し込みをロック付きで読むと、「行と行のすき間」までロックする。このすき間は別のイベントと共通なので、**別々のイベントへの同時の申し込み**が互いの追加を待ち合ってデッドロックになる（9章 #9。9章 #5 の試験はイベントが1つだけだったので見つからなかった）。READ COMMITTED はすき間をロックしない。
 
 ```ruby
+# 申し込み・取り消し・繰り上げ（event.md 4.3〜4.5、database-design.md 6章、detailed-design.md 5.2）。
+# 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
+# 行のロックの順番は 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
 class EventParticipationService
-  # 申し込み（event.md 4.3）
   def self.apply(event_id:, user:)
-    ApplicationRecord.transaction do
-      event = Event.lock.find(event_id)                 # ① イベントの行を SELECT … FOR UPDATE（同じイベントはここで1人ずつ）
-      parts = event.event_participations.lock           # ② 人数・先頭・自分の行は「いつも」ロック付きで読む
-      # ③ 見てよいか・中止・締め切り・開催者・申し込み済みを確かめる（だめなら例外 → 404 か 409）
-      status = parts.where(status: "participating").count < event.capacity ? "participating" : "waiting"
-      participation = parts.create!(user: user, status: status)
-      NotificationCreator.event_applied(event: event, actor: user, waiting: status == "waiting")
-      participation
+    with_locked_event(event_id) do |event, participations|
+      next if participations.find_by(user_id: user.id) # もう申し込んでいる
+
+      # 時刻はロックを取ったあとに読む（待っている間に締め切りを過ぎた人を入れない）
+      raise ApiError.event_canceled if event.canceled_at
+      raise ApiError.event_closed if event.closed?(Time.current)
+      raise ApiError.host_cannot_apply if event.post.user_id == user.id
+
+      seated = participations.where(status: "participating").count
+      participations.create!(user: user, status: seated < event.capacity ? "participating" : "waiting")
+      # 通知 #7（event_applied・event_waitlisted）は、通知の機能でここに足す
+    end
+  end
+
+  def self.cancel(event_id:, user:)
+    with_locked_event(event_id) do |event, participations|
+      mine = participations.find_by(user_id: user.id) or next # 申し込んでいない
+      raise ApiError.event_canceled if event.canceled_at
+      raise ApiError.event_started if event.started?(Time.current)
+
+      mine.destroy!
+      if mine.status == "participating"
+        # 通知 #8 は、ここに足す
+        promote!(event)
+      end
     end
   end
 
   # 繰り上げ（event.md 4.5）。必ず、イベントの行をロックしたトランザクションの中から呼ぶ
   def self.promote!(event)
-    return if event.canceled_at                         # 中止したイベントは繰り上げない（中止のあとは取り消しもできないが、念のため）
-    return if event.deadline_at <= Time.current         # 締め切りのあとは繰り上げない（要件 6.1 #3）
-    parts = event.event_participations.lock
-    free = event.capacity - parts.where(status: "participating").count
+    return if event.canceled_at
+    return if event.closed?(Time.current) # 締め切りのあとは繰り上げない（要件 6.1 #3）
+
+    participations = event.event_participations.lock
+    free = event.capacity - participations.where(status: "participating").count
     return if free <= 0
-    parts.where(status: "waiting").order(:created_at, :id).limit(free).each do |p|
-      p.update!(status: "participating")
-      NotificationCreator.event_promoted(participation: p)
+
+    participations.where(status: "waiting").applied_order.limit(free).each do |participation|
+      participation.update!(status: "participating")
+      # 通知 #9 は、ここに足す
     end
   end
+
+  # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
+  # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
+  # MySQL の初期の REPEATABLE READ だと、申し込みがまだない別々のイベントへ同時に申し込むと、
+  # 行と行のすき間のロックを待ち合ってデッドロックになる
+  def self.with_locked_event(event_id)
+    EventParticipation.transaction(isolation: :read_committed) do
+      event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
+      yield event, event.event_participations.lock
+    end
+  end
+  private_class_method :with_locked_event
 end
 ```
 
-- **決まり（9章 #5 の落とし穴）**：MySQL の初期の分離レベル（REPEATABLE READ）では、トランザクションの中の**最初のふつうの読み取り**で「見える世界（写し）」が決まる。ロックの前にふつうの読み取りがあると、ロックのあとにふつうに数えても古い人数になる。だから、**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**
-- いくつものイベントを触るとき（退会・グループの削除・グループの退会）：`Event.where(id: ids).order(:id).lock.to_a` で、**先に id の小さい順にまとめてロック**する（デッドロックを防ぐ。[database-design.md](database-design.md) 6.1 の5）
+- **決まり（9章 #5 の落とし穴）**：**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**（READ COMMITTED でも、ロックなしの読み取りは、ほかの人が確定する前の人数を数えてしまう）
+- **分離レベルは、いちばん外側のトランザクションでしか指定できない**（中から指定すると `ActiveRecord::TransactionIsolationError`）。いくつものイベントを触るとき（退会・グループの削除・グループの退会）は、外側を `isolation: :read_committed` にして、`Event.where(id: ids).order(:id).lock.to_a` で**先に id の小さい順にまとめてロック**する（[database-design.md](database-design.md) 6.1 の5）
+- 定員と締め切りの変更・中止は、イベントの変更を作るときに、同じロックの中に足す
 
 ### 5.3 見せる相手（[database-design.md](database-design.md) 5章の書き方）
 
@@ -814,6 +855,7 @@ production:
 | 6 | タイムラインの SQL（5.4） | 投稿10,000件・リポスト32,000件（同じ日時の行をわざと多くした）を、目印で20件ずつ全部読み、まとめて読んだものと**完全に一致**（「すべて」31,600件を1,580ページ・抜けも重なりもなし）。1ページは最大17ms（N-12 の1秒より十分速い）。「フォロー中」は `follows` から始める形で最大3ms。リポストが3,000件のときは、MySQL がリポストの索引を使わず全件を読む計画を選んだ（32,000件では索引を使った）。**試していないこと**：日時は秒ぴったりの値で、目印も DB の値をそのまま次のページへ渡した（文字列にして戻す形・マイクロ秒の違いは試していない → 2.6 の決まりと 5.1 のテストで守る） |
 | 7 | 入れ子のキーの変換（2.2。2026-12-21・#19） | `ruby:4.0.10` に actionpack 8.1.4.1 を入れ、`ActionController::Parameters.new("blocks" => [{ "type" => "image", "imageKey" => "k1" }], "groupId" => 1).deep_transform_keys { … underscore }` を試した。結果は `{"blocks" => [{"type" => "image", "image_key" => "k1"}], "group_id" => 1}` で、**配列の中のハッシュのキーも変わった**。記事の `blocks` は、受けたあとで戻す（2.2） |
 | 8 | キャッシュの初期の設定（2026-12-21・#19） | 前半の試験で作った Rails 8.1.4.1 のひな形で確かめた：`test.rb` は `config.cache_store = :null_store`（何も覚えない）、`development.rb` は `:memory_store`（`tmp/caching-dev.txt` があってもなくても）、`production.rb` は `:solid_cache_store`。キャッシュを使う spec の扱いは 8.1 |
+| 9 | 別々のイベントへの同時の申し込み（5.2。2026-12-27・#66。`mysql:8.4.13`） | 申し込みがまだないイベントへ4人が同時に1人ずつ申し込む spec。**REPEATABLE READ：デッドロックで失敗（赤）**。**READ COMMITTED：全員成功（緑）**。定員のロックを外すと、定員2に4人とも参加になる（赤）ことも確かめた（`event_participation_concurrency_spec.rb`） |
 
 ---
 
@@ -1051,3 +1093,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.13 | 2026-12-27 | プロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映：画像を受けるクラス（2.8）・作ったクラス（5.1）・`TimelineQuery.by_author`（5.4） |
 | 1.14 | 2026-12-27 | ユーザー検索のサーバーの実装（#60）の反映：今の返事（3.1）・作ったクラス（5.1） |
 | 1.15 | 2026-12-27 | ハッシュタグのサーバーの実装（#62）の反映：Hashtag の形（3.6）・作ったクラス（5.1） |
+| 1.16 | 2026-12-27 | イベントを開く・申し込むサーバーの実装（#66）の反映：定員のトランザクションを READ COMMITTED にする（5.2）・Post の `event`（3.3）・`onlineUrl` と `participantsPreview`（3.4）・作ったクラス（5.1）・試したこと（9章） |
