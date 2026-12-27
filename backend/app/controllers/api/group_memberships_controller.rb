@@ -1,5 +1,5 @@
 module Api
-  # 参加・退会・承認・お断り（group.md 7.2・7.3）。判断は GroupMembershipService に書く。
+  # 参加・退会・承認・お断り・外す（group.md 7.2・7.3）。判断は GroupMembershipService に書く。
   # ★参加方法や自分の行は、ここで先に読まない（サービスが、グループの行をロックしたあとに読む）
   class GroupMembershipsController < ApplicationController
     include GroupRendering
@@ -24,6 +24,11 @@ module Api
 
     def reject
       GroupMembershipService.reject(owner: current_user, group_id: params[:id], username: params[:username])
+      head :no_content
+    end
+
+    def remove
+      GroupMembershipService.remove(owner: current_user, group_id: params[:id], username: params[:username])
       head :no_content
     end
 

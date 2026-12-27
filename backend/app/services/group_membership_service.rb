@@ -1,4 +1,4 @@
-# 参加・申請・退会・取り下げ・承認・お断り（group.md 4.4〜4.6・7章、detailed-design.md 5.1）。
+# 参加・申請・退会・取り下げ・承認・お断り・外す（group.md 4.4〜4.6・4.8・7章、detailed-design.md 5.1）。
 # メンバーを変える処理は、いつも最初に GroupLock で groups の行をロックする（同じグループの処理が1つずつ順番になる。
 # ロックしないと、取り下げられた申請を「承認した」ことにしてしまう）。
 # 参加方法・自分の行・承認待ちの行は、すべてロックのあとに読む
@@ -24,10 +24,20 @@ class GroupMembershipService
         raise ApiError.owner_cannot_leave if group.owner_id == user.id
 
         membership = GroupMembership.find_by(group_id: group.id, user_id: user.id) or next
-        if group.withdraws_applications?(membership.status)
-          EventParticipationService.withdraw_all(user: user, events: Event.in_group(group))
-        end
-        membership.destroy!
+        delete_membership(group, membership, user)
+        nil
+      end
+    end
+
+    # メンバーを外す（group.md 4.8）。管理者だけ。外された人の投稿・イベント・コメントは残る。本人には知らせない。
+    # 承認待ちの人は、メンバーではないので外せない（断るのは reject）
+    def remove(owner:, group_id:, username:)
+      GroupLock.call(group_id: group_id, owner: owner) do |group|
+        membership = find_membership(group, username)
+        raise ApiError.cannot_remove_owner if membership&.user_id == group.owner_id
+        raise ApiError.user_not_found unless membership&.status == "member"
+
+        delete_membership(group, membership, membership.user)
         nil
       end
     end
@@ -57,6 +67,14 @@ class GroupMembershipService
     end
 
     private
+
+    # 退会と「外す」で共通。承認制のグループのメンバーなら、中のイベントの申し込みを取り消してから、行を消す
+    def delete_membership(group, membership, user)
+      if group.withdraws_applications?(membership.status)
+        EventParticipationService.withdraw_all(user: user, events: Event.in_group(group))
+      end
+      membership.destroy!
+    end
 
     # 返事で読み直さないように、読んである人とグループを行に入れる
     def find_membership(group, username)

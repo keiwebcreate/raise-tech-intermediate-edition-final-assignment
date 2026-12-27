@@ -84,11 +84,12 @@ Rails.application.routes.draw do
         get ":id/members", action: :members, constraints: { id: /\d+/ }
         get ":id/requests", action: :join_requests, constraints: { id: /\d+/ }
       end
-      # 参加・退会・取り下げ・承認・お断り。承認とお断りは、相手をユーザー名で指す
+      # 参加・退会・取り下げ・承認・お断り・外す。承認・お断り・外すは、相手をユーザー名で指す
       scope :groups, controller: :group_memberships, constraints: { id: /\d+/ } do
         put ":id/membership", action: :update
         delete ":id/membership", action: :destroy
         put ":id/members/:username", action: :approve
+        delete ":id/members/:username", action: :remove
         delete ":id/requests/:username", action: :reject
       end
       # タイムライン（timeline.md 7章）
