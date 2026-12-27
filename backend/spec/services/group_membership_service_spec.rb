@@ -236,7 +236,7 @@ RSpec.describe GroupMembershipService, "退会時のイベント取り消し" do
   [ -1, 0, 1 ].each do |seconds|
     it "締め切りまで#{seconds}秒：参加者の退会では締め切り前だけ先頭を繰り上げる" do
       freeze_time do
-        event = group_event(group: group, deadline_at: Time.current + seconds)
+        event = group_event(group: group, capacity: 2, deadline_at: Time.current + seconds)
         create(:event_participation, event: event, user: user)
         create(:event_participation, event: event)
         first = create(:event_participation, :waiting, event: event, created_at: 2.minutes.ago)

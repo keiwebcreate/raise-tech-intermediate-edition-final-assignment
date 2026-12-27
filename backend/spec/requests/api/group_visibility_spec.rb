@@ -239,7 +239,7 @@ RSpec.describe "承認制グループの中身が漏れない", type: :request, 
           expect(response).to have_http_status(:ok)
           expected = place == "book_events" ? (allowed ? [ event_post.id ] : []) :
             (allowed ? [ normal.id, event_post.id, outside.id ] : [ outside.id ])
-          expect(response.parsed_body.fetch("items").map { |item| item["id"] }).to match_array(expected)
+          expect(response.parsed_body.fetch("items").map { |item| (item["post"] || item)["id"] }).to match_array(expected)
           assert_no_secret unless allowed
         end
       end
