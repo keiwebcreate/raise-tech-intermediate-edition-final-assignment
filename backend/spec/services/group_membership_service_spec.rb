@@ -291,3 +291,192 @@ RSpec.describe GroupMembershipService, "退会時のイベント取り消し" do
     expect(EventParticipation.where(id: rows.map(&:id)).count).to eq(2)
   end
 end
+
+# メンバーを外す（GR-08。group.md 4.8・7.3）
+RSpec.describe GroupMembershipService, "メンバーを外す（.remove）" do
+  include GroupPostsHelpers
+  let(:owner) { create(:user, username: "owner") }
+  let(:user) { create(:user, username: "taro") }
+  let(:group) { create(:group, :approval, owner: owner) }
+
+  def remove(username = "taro", by: owner, group_id: group.id)
+    described_class.remove(owner: by, group_id: group_id, username: username)
+  end
+
+  def join_group(member = user, target = group)
+    create(:group_membership, group: target, user: member)
+  end
+
+  def rows_of(member = user)
+    GroupMembership.where(group_id: group.id, user_id: member.id)
+  end
+
+  describe "承認制" do
+    it "行と、まだ終わっていないイベントの申し込みを消して繰り上げる。投稿・コメント・開いたイベントは残る" do
+      freeze_time do
+        join_group
+        event = group_event(group: group, capacity: 2)
+        create(:event_participation, event: event, user: user)
+        create(:event_participation, event: event)
+        waiting = create(:event_participation, :waiting, event: event)
+        ongoing = group_event(group: group, starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+        waiting_event = group_event(group: group)
+        ended = group_event(group: group, starts_at: 2.hours.ago, ends_at: Time.current)
+        canceled = group_event(group: group, canceled_at: Time.current)
+        outside = create(:event)
+        another = group_event(group: create(:group, :approval))
+        [ ongoing, ended, canceled, outside, another ].each { |row| create(:event_participation, event: row, user: user) }
+        create(:event_participation, :waiting, event: waiting_event, user: user)
+        post = create(:post, group: group, user: user)
+        comment = create(:comment, post: post, user: user)
+        hosted = group_event(group: group, user: user)
+        guest = create(:event_participation, event: hosted)
+
+        remove
+
+        expect(rows_of).to be_empty
+        expect(EventParticipation.where(user: user).pluck(:event_id))
+          .to match_array([ ended, canceled, outside, another ].map(&:id))
+        expect(waiting.reload.status).to eq("participating")
+        expect([ Post.exists?(post.id), Comment.exists?(comment.id), Event.exists?(hosted.id) ]).to eq([ true, true, true ])
+        expect(EventParticipation.exists?(guest.id)).to be(true)
+      end
+    end
+
+    it "外された人は、もう一度申請できる" do
+      join_group
+
+      remove
+
+      expect(described_class.join(group_id: group.id, user: user)).to eq("pending")
+    end
+
+    it "途中の繰り上げが失敗したら、先の取り消しも、外すのも戻る" do
+      join_group
+      events = 2.times.map { group_event(group: group) }
+      participations = events.map { |event| create(:event_participation, event: event, user: user) }
+      calls = 0
+      allow(EventParticipationService).to receive(:promote!).and_wrap_original do |original, event|
+        calls += 1
+        raise "繰り上げ失敗" if calls == 2
+
+        original.call(event)
+      end
+
+      expect { remove }.to raise_error(RuntimeError, "繰り上げ失敗")
+
+      expect(rows_of.count).to eq(1)
+      expect(EventParticipation.where(id: participations.map(&:id)).count).to eq(2)
+    end
+  end
+
+  it "誰でも入れるグループは、行だけを消して、申し込みは残る" do
+    group.update!(join_policy: "open")
+    join_group
+    participation = create(:event_participation, event: group_event(group: group), user: user)
+
+    queries = recorded_sql { remove }
+
+    expect(queries.grep(/`events`|`event_participations`/)).to be_empty
+    expect(rows_of).to be_empty
+    expect(participation.reload.status).to eq("participating")
+  end
+
+  it "大文字のユーザー名でも同じ人" do
+    join_group
+
+    remove("TARO")
+
+    expect(rows_of).to be_empty
+  end
+
+  it "ほかの人の行と、ほかのグループの行は消えない" do
+    other_group = create(:group, owner: owner)
+    join_group
+    join_group(user, other_group)
+    bystander = join_group(create(:user))
+
+    expect { remove }.to change(GroupMembership, :count).by(-1)
+
+    expect(GroupMembership.exists?(bystander.id)).to be(true)
+    expect(GroupMembership.where(group_id: other_group.id, user_id: user.id)).to be_present
+  end
+
+  describe "確かめる順" do
+    before { join_group }
+
+    %w[member pending stranger other_owner].each do |role|
+      it "#{role} は、ないグループと同じ GROUP_NOT_FOUND（相手がいなくても）" do
+        actor = role == "other_owner" ? create(:group).owner : create(:user)
+        create(:group_membership, group: group, user: actor) if %w[member other_owner].include?(role)
+        create(:group_membership, :pending, group: group, user: actor) if role == "pending"
+
+        expect_api_error("GROUP_NOT_FOUND") { remove("taro", by: actor) }
+        expect_api_error("GROUP_NOT_FOUND") { remove("nobody", by: actor) }
+        expect(rows_of.count).to eq(1)
+      end
+    end
+
+    it "ないグループは GROUP_NOT_FOUND" do
+      expect_api_error("GROUP_NOT_FOUND") { remove(group_id: 0) }
+    end
+
+    it "その名前の人がいなければ USER_NOT_FOUND" do
+      expect_api_error("USER_NOT_FOUND") { remove("nobody") }
+    end
+
+    it "me という名前は、特別に扱わない" do
+      expect_api_error("USER_NOT_FOUND") { remove("me") }
+    end
+
+    %w[owner OWNER].each do |username|
+      it "管理者自身（#{username}）は 422 CANNOT_REMOVE_OWNER で、行は残る" do
+        expect { remove(username) }.to raise_error(ApiError) { |error|
+          expect([ error.status, error.code, error.message, error.errors ])
+            .to eq([ :unprocessable_content, "CANNOT_REMOVE_OWNER", "管理者は外せません", [] ])
+        }
+        expect(rows_of(owner).count).to eq(1)
+      end
+    end
+
+    it "メンバーでない人は USER_NOT_FOUND" do
+      create(:user, username: "outsider")
+
+      expect_api_error("USER_NOT_FOUND") { remove("outsider") }
+    end
+
+    it "承認待ちの人は USER_NOT_FOUND で、承認待ちの行は残る" do
+      applicant = create(:group_membership, :pending, group: group, user: create(:user, username: "applicant"))
+
+      expect_api_error("USER_NOT_FOUND") { remove("applicant") }
+
+      expect(applicant.reload.status).to eq("pending")
+    end
+  end
+
+  it "最初の読み取りで、グループの行を排他ロックする" do
+    join_group
+
+    queries = recorded_sql { remove }
+
+    expect(queries.grep(/\ASELECT/).first).to match(/FROM `groups`.*FOR UPDATE/)
+  end
+end
+
+# 返事を作るときにグループを読み直すと、その間に消えたグループで 500 になる
+RSpec.describe GroupMembershipService, "承認の返事に使うグループ" do
+  let(:owner) { create(:user) }
+  let(:group) { create(:group, :approval, owner: owner) }
+  let(:user) { create(:user, username: "taro") }
+
+  %w[pending member].each do |status|
+    it "#{status} の行に、ロックで読んだグループが入っている" do
+      create(:group_membership, *(status == "pending" ? [ :pending ] : []), group: group, user: user)
+
+      membership, _approved = described_class.approve(owner: owner, group_id: group.id, username: "taro")
+
+      expect(membership.association(:group)).to be_loaded
+      expect(membership.group.owner_id).to eq(owner.id)
+    end
+  end
+end

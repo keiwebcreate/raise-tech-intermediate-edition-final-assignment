@@ -72,22 +72,25 @@ Rails.application.routes.draw do
         get "/", action: :index
         get ":name/posts", action: :posts, constraints: { name: %r{[^/]+} }
       end
-      # グループ（group.md 7章）。作る・読む。postable は {id} より前に書く
+      # グループ（group.md 7章）。作る・読む・変える・消す。postable は {id} より前に書く
       scope :groups, controller: :groups do
         post "/", action: :create
         get "/", action: :index
         get "postable"
         get ":id", action: :show, constraints: { id: /\d+/ }
+        patch ":id", action: :update, constraints: { id: /\d+/ }
+        delete ":id", action: :destroy, constraints: { id: /\d+/ }
         get ":id/posts", action: :posts, constraints: { id: /\d+/ }
         get ":id/events", action: :events, constraints: { id: /\d+/ }
         get ":id/members", action: :members, constraints: { id: /\d+/ }
         get ":id/requests", action: :join_requests, constraints: { id: /\d+/ }
       end
-      # 参加・退会・取り下げ・承認・お断り。承認とお断りは、相手をユーザー名で指す
+      # 参加・退会・取り下げ・承認・お断り・外す。承認・お断り・外すは、相手をユーザー名で指す
       scope :groups, controller: :group_memberships, constraints: { id: /\d+/ } do
         put ":id/membership", action: :update
         delete ":id/membership", action: :destroy
         put ":id/members/:username", action: :approve
+        delete ":id/members/:username", action: :remove
         delete ":id/requests/:username", action: :reject
       end
       # タイムライン（timeline.md 7章）

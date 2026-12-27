@@ -9,7 +9,7 @@ class Post < ApplicationRecord
   belongs_to :book, optional: true
   # ないのは「グループの外（自分のタイムライン）」の投稿。作ったあとは変えられない
   belongs_to :group, optional: true
-  # 行は、投稿を消すと DB の連鎖削除で消える。S3 のファイルは PostDeletionService が消す
+  # 行は、投稿を消すと DB の連鎖削除で消える。S3 のファイルは PostDeletionService・GroupDeletionService が消す
   has_many :media, -> { order(:position) }, class_name: "PostMedium", inverse_of: :post
   # イベントの投稿だけが持つ。行は、投稿を消すと DB の連鎖削除で消える
   has_one :event, inverse_of: :post
@@ -36,6 +36,11 @@ class Post < ApplicationRecord
   # 見せる相手（N-25）。投稿を読む所は、必ずここを通す（detailed-design.md 5.3）
   def self.visible_to(user)
     where(VISIBLE, me: user.id)
+  end
+
+  # 消せる人：本人と、グループの中の投稿ならそのグループの管理者（post.md 4.5）。直せるのは本人だけ
+  def deletable_by?(user)
+    user_id == user.id || group&.owner_id == user.id
   end
 
   # 一覧の並びは新しい順（同じ日時は id の大きい順）。position は { t:, i: }（目印の中身）

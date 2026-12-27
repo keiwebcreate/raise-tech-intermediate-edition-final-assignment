@@ -105,7 +105,7 @@ RSpec.describe PostCreator do
     end
   end
 
-  describe "グループ（まだ作っていないので断る）" do
+  describe "グループ（参加していないグループ・形の違う groupId は断る）" do
     it "groupId があれば NOT_GROUP_MEMBER" do
       [ 1, "1", "", false, [] ].each do |value|
         expect(post_error { create_post(group_id: value) }).to eq("NOT_GROUP_MEMBER"), "group_id: #{value.inspect}"
@@ -448,5 +448,66 @@ RSpec.describe PostCreator, "グループへの投稿" do
 
   it "番号の 400 は本とグループより先" do
     expect_api_error("BAD_REQUEST") { submit(request_key: "x", book_id: 0, group_id: group.id) }
+  end
+
+  [ -1, 2**64 ].each do |value|
+    it "groupId の #{value} は 409 NOT_GROUP_MEMBER で、何も残らない" do
+      expect_api_error("NOT_GROUP_MEMBER") { submit(group_id: value) }
+      expect(Post.count).to eq(0)
+    end
+  end
+end
+
+# 画像を写す間に承認制へ変わった投稿が、古い参加方法でハッシュタグの日時を変えると、
+# 検索の並びから、中で使われたことが分かる。別の接続の確定を使うので、テストをトランザクションで包まない
+RSpec.describe PostCreator, "確かめ直したグループの参加方法" do
+  self.use_transactional_tests = false
+
+  let!(:owner) { create(:user) }
+  let!(:user) { create(:user) }
+  let!(:group) { create(:group, owner: owner) }
+  let!(:used_at) { 1.day.ago.change(usec: 0) }
+  let!(:hashtag) { Hashtag.create!(name: "読書", last_used_at: used_at, created_at: used_at) }
+
+  before { create(:group_membership, group: group, user: user) }
+
+  after do
+    Post.where(user_id: [ owner.id, user.id ]).delete_all
+    Group.where(owner_id: owner.id).delete_all
+    User.where(id: [ owner.id, user.id ]).delete_all
+    Hashtag.delete_all
+  end
+
+  def submit
+    described_class.call(user: user, attributes: { type: "normal", content: "#読書", group_id: group.id,
+                                                   media: [ tmp_image_key(user) ] })
+  end
+
+  it "参加方法が変わらなければ、もうあるハッシュタグの日時は変わる" do
+    allow(MediaStorage).to receive(:copy)
+
+    submit
+
+    expect(hashtag.reload.last_used_at).to be > used_at
+  end
+
+  it "画像を写す間に承認制へ変わったら、投稿はできて、もうあるハッシュタグの日時は変わらない" do
+    changed = false
+    allow(MediaStorage).to receive(:copy) do
+      # ほかの人（管理者）の変更を、別の接続で確定させる
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          Group.where(id: group.id).update_all(join_policy: "approval")
+        end
+      end.join
+      changed = true
+    end
+
+    post = submit
+
+    expect(changed).to be(true)
+    expect(post.reload.group_id).to eq(group.id)
+    expect(PostHashtag.where(post_id: post.id, hashtag_id: hashtag.id)).to be_present
+    expect(hashtag.reload.last_used_at).to eq(used_at)
   end
 end

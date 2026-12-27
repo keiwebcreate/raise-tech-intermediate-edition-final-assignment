@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.21 |
+| 版 | 1.22 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -259,7 +259,7 @@
 | `liked`・`reposted` | boolean | 自分がしたか |
 | `canRepost` | boolean | リポストできるか（承認制のグループの投稿は `false`。ボタンを薄く出す） |
 | `mine` | boolean | 自分の投稿か（「…」の編集・削除） |
-| `canDelete` | boolean | 消せるか（自分の投稿、または自分が管理するグループの投稿） |
+| `canDelete` | boolean | 消せるか（自分の投稿、または自分が管理するグループの投稿。版1.22：グループの管理者の分も `true` を返すようになった。`Post#deletable_by?`） |
 
 - 本文の `#言葉` は、画面がサーバーと同じ決まり（[hashtag.md](features/hashtag.md) 3章）でリンクにする。ハッシュタグの一覧は返さない
 
@@ -534,11 +534,13 @@ end
 
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
-| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
-| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・グループの削除・退会 | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
-| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」） | グループの削除の API・退会 | 中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
+| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象）。版1.22：承認制に変えるときの `withdraw_non_members(group:)` | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。通知と下書きは、その機能を作るときに足す） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。あとで：中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
-| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。版1.21：承認制の退会で、中のイベントの申し込みを取り消す（READ COMMITTED）。グループ③で、メンバーを外す・参加方法を承認制に変える（7.2 の下の2行）を足す | グループの API | 同時の参加・承認と取り下げ。あとで：申し込みの取り消しと繰り上げ・リポストが消える・#13 の通知 |
+| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。版1.21：承認制の退会で、中のイベントの申し込みを取り消す（READ COMMITTED）。版1.22：メンバーを外す `remove`（退会と同じ取り消し） | グループの API | 同時の参加・承認と取り下げ・外すのと申し込み |
+| `GroupLock` | `app/services/` | グループの行を排他ロックして、ブロックを呼ぶ（版1.22）。`owner` を渡すと管理者のグループだけ（違えば 404）。READ COMMITTED の、いちばん外側のトランザクション | `GroupMembershipService`・`GroupEditor`・`GroupDeletionService` | 使う側のテストで確かめる |
+| `GroupEditor` | `app/services/` | 名前・説明・参加方法の変更（版1.22）。承認制 → 誰でも入れるは承認待ちを全員メンバーに、逆は `withdraw_non_members`。リポストを消すのは、リポストを作るときに、#13 の通知は通知を作るときに足す | グループの変更の API | 誤りがあれば何も変えない・型の違う値・同時の申し込みと申請 |
 | `GroupCreator` | `app/services/` | グループと管理者の `member` の行を、1つのトランザクションで作る（版1.17） | グループの API | どちらかが作れなければ、何も残らない |
 | `GroupSearch`・`JoinedGroups`・`GroupMemberList`・`GroupJoinRequestList` | `app/services/` | グループの一覧（探す・参加中・メンバー・承認待ち。版1.17） | グループの API | ページと区切りの境目・承認制のメンバーがメンバーでない人に出ない・承認待ちは管理者だけ |
 | `GroupStats` | `app/queries/` | 並んだグループのメンバー数と自分の立場を、SQL 2回で読む（版1.17） | グループの API | グループの数によらず SQL は2回 |
@@ -549,7 +551,7 @@ end
 | `CommentStats` | `app/queries/` | 並んだコメントのいいね・返信の数と「自分がしたか」を、SQL 4回で読む（版1.12） | コメントの API | コメントの数によらず SQL は4回 |
 | `CommentLikeCreator`・`CommentLikeRemover`・`CommentLikeList` | `app/services/` | コメントのいいね・取り消し・いいねした人の一覧（版1.12） | いいねの API | 同時に呼んでも1件・見られない投稿のコメントは 404 |
 | `Post.visible_to(user)`（scope） | `app/models/post.rb` | 見せる相手の絞り込み（5.3） | **投稿を読むすべての所**（一覧・詳細・数・検索・通知の行き先・リポスト） | 承認制のグループの投稿が、メンバーでない人の一覧・詳細・ハッシュタグ・本のページ・数に出ない |
-| `PostInput.find_group`・`recheck_group!` | `app/services/post_input.rb` | グループへの投稿の確かめ（版1.21）。`recheck_group!` は保存のトランザクションのいちばん先で、グループの行を共有ロックして確かめ直す | 投稿の作成 | メンバーでなければ 409・確かめたあとの退会は 409 で何も残らない |
+| `PostInput.find_group`・`recheck_group!` | `app/services/post_input.rb` | グループへの投稿の確かめ（版1.21）。`recheck_group!` は保存のトランザクションのいちばん先で、グループの行を共有ロックして確かめ直す。版1.22：読んだグループを `post.group` に入れ直す（ハッシュタグの記録が、ロックの前の古い参加方法を見ないように） | 投稿の作成 | メンバーでなければ 409・確かめたあとの退会は 409 で何も残らない・確かめる前に承認制に変わったら、ハッシュタグの日時を変えない |
 | `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4）。版1.21：`tab=groups` と、グループのページの `by_group` | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
 | `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で） | いいね・コメント・イベントなどのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`） |
 | `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9） | フォローの API | 自分は 422・同時に呼んでも1件 |
@@ -572,7 +574,7 @@ end
 | `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
-| `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5） | 削除のサービス | 失敗したらやり直し、3回だめならログに残す |
+| `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
 
 ### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
 
@@ -674,6 +676,7 @@ end
 - 版1.21（#86）：**グループのメンバーを確かめ直すときは、グループの行を `FOR SHARE` でロックしたあと、クエリキャッシュを使わずに読む**（`Post.uncached`）。ロック付きの読み取りはキャッシュを使わないが、キャッシュを消すこともしない。同じリクエストの中で先に確かめた「参加中」が残り、そのあとの退会を見落とす（`PostInput.recheck_group!` で実測）
 - 版1.21：申し込みの共有ロックがないと、退会と申し込みを同時に行ったとき、抜けた人の申し込みが20回中19回残った。ロックありは0回（MySQL 8.4.13）
 - 版1.21：`withdraw_all` は、**いちばん外側が READ COMMITTED のトランザクション**の中から呼ぶ。対象のイベント（`Event.applied_by`。中止しておらず、終了の前で、自分の申し込みがある）の id を集め、id の小さい順にまとめてロックし、自分の申し込みもまとめてロックして読む。消した人が参加者なら `promote!`。繰り上げは、イベントごとに `promote!` を呼ぶ（1件ごとに数え直すため。SQL はイベントの数だけ増える。本数はテストで見張る）
+- 版1.22（#90）：`withdraw_non_members(group:)` は、**グループの行を排他ロックした READ COMMITTED の中**から呼ぶ。中止しておらず終了の前で、`member` の行がない人の申し込みがあるイベントの id を集め、id の小さい順にまとめてロックし、その申し込みをロックして読んで**1回で消してから**、「参加」を消したイベントだけ `promote!` する（先に繰り上げると、メンバーでないキャンセル待ちの人が参加者になる）。`withdraw_all`（1件ずつ消す。今のまま）と共通なのは、id の順にまとめたロック（`lock_events`）と、中止・終了の判定（`Event#active?`。scope の `Event.active` と同じ決まり）。申し込みは `FOR SHARE` でグループを読むので、この間にメンバーでない人の行は増えない
 
 - **決まり（9章 #5 の落とし穴）**：**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**（READ COMMITTED でも、ロックなしの読み取りは、ほかの人が確定する前の人数を数えてしまう）
 - **分離レベルは、いちばん外側のトランザクションでしか指定できない**（中から指定すると `ActiveRecord::TransactionIsolationError`）。いくつものイベントを触るとき（退会・グループの削除・グループの退会）は、外側を `isolation: :read_committed` にして、`Event.where(id: ids).order(:id).lock.to_a` で**先に id の小さい順にまとめてロック**する（[database-design.md](database-design.md) 6.1 の5）
@@ -739,6 +742,7 @@ LIMIT 20
 ### 5.5 消すときと S3 のファイル（[database-design.md](database-design.md) 7章の持ち越し）
 
 - 7.2 の順番は、5.1 の削除のサービスにそのまま書く。消す前に S3 のキーを集めておき、**DB の確定のあと**に `S3ObjectsDeleteJob` を予約する（Rails の `ActiveRecord.after_all_transactions_commit { … }` の中で `perform_later`）
+- 版1.22：予約は `S3ObjectsDeleteJob.schedule(keys)` が、**キーを500個ずつ**の仕事に分ける（仕事の表の `arguments` は 64KB まで）。1つの予約が失敗しても残りは予約し、失敗した分のキーをログに残す
 - `S3ObjectsDeleteJob`：S3 の `DeleteObjects`（1回に1,000個まで）で消す。失敗したら Solid Queue が**間をあけて3回まで**やり直す（`retry_on … attempts: 3`）。それでもだめなら、消せなかったキーをログ（CloudWatch Logs）に残して終わる。DB は戻さない（[database-design.md](database-design.md) 7.4）
 - 残ったファイルの片付けは、ログを見て手で消す（このアプリの大きさでは、自動の片付けの仕組みは作らない）。一時置き場 `tmp/` は S3 のライフサイクルの決まりで1日で消える（[infrastructure.md](infrastructure.md) 3章）
 
@@ -1018,7 +1022,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | C-05 | POST `/api/posts/{id}/comments`（`parentCommentId`） | RP-01 | PUT・DELETE `/api/posts/{id}/repost` |
 | L-01 | PUT・DELETE `/api/posts/{id}/like` | RP-02 | GET `/api/timeline`・GET `/api/users/{username}/posts`（`kind: repost`） |
 | L-02 | 形の中（Post の `likeCount`） | RP-03 | GET `/api/posts/{id}/reposts`（数は Post の `repostCount`） |
-| L-03 | GET `/api/posts/{id}/likes` | RP-04 | サーバーの中（409 `REPOST_NOT_ALLOWED`・削除のサービス・`GroupMembershipService`） |
+| L-03 | GET `/api/posts/{id}/likes` | RP-04 | サーバーの中（409 `REPOST_NOT_ALLOWED`・削除のサービス・`GroupEditor`） |
 | L-04 | PUT・DELETE `/api/comments/{id}/like`・GET `/api/comments/{id}/likes` | AR-01 | POST `/api/media/images`・POST `/api/articles/drafts`・POST `/api/articles` |
 | PF-01 | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | AR-02 | POST・PATCH `/api/articles/drafts…` |
 | PF-02 | PATCH `/api/users/me`・POST `/api/media/icons` | AR-03 | GET `/api/articles/drafts`・DELETE `/api/articles/drafts/{id}` |
@@ -1149,3 +1153,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.19 | 2026-12-27 | アカウントの切り替え（#77）で、確認の順番と `USER_CHANGED`（2.5・11.4）、書き込みに付ける ID と返事の扱い（4.3）を更新 |
 | 1.20 | 2026-12-28 | 小さな弱点の直し（#78）：`requestKey` の確かめる順と、検索の言葉をログに残さないこと（2.5）、実在しない日時の目印は 400（2.6） |
 | 1.21 | 2026-12-28 | グループの中に投稿するサーバーの実装（#86）の反映：ログで隠す項目（2.5）・目印（2.6）・Post の `group`（3.3）・`applicationsToCancel`（3.6）・作ったクラス（5.1）・申し込みの確かめ直しと退会の取り消し（5.2）・見せる相手（5.3）・グループのタイムライン（5.4）・`withdraw_all` の繰り上げと SQL の本数（5.2） |
+| 1.22 | 2026-12-28 | グループの管理者の操作のサーバーの実装（#90）の反映：`canDelete`（3.3）・`GroupLock`・`GroupEditor`・`GroupDeletionService`・`PostDeletionService`・`recheck_group!`（5.1）・`withdraw_non_members`（5.2）・消す仕事の分け方（5.5） |

@@ -29,11 +29,15 @@ class Event < ApplicationRecord
   validate :check_capacity
   validate :check_deadline_at
 
-  # その人の申し込み（参加・キャンセル待ち）があり、中止しておらず、まだ終わっていないイベント。
+  # 中止しておらず、まだ終わっていないイベント（始まっているものも）
+  def self.active(now)
+    where(canceled_at: nil).where(arel_table[:ends_at].gt(now))
+  end
+
+  # その人の申し込み（参加・キャンセル待ち）がある、上のイベント。
   # 承認制のグループを退会すると取り消しになるのは、これ
   def self.applied_by(user, now:)
-    where(canceled_at: nil).where(arel_table[:ends_at].gt(now))
-                           .where(id: EventParticipation.where(user_id: user.id).select(:event_id))
+    active(now).where(id: EventParticipation.where(user_id: user.id).select(:event_id))
   end
 
   # 見るときの状態（event.md 3.1 の順）。participant_count は参加者の数
@@ -57,6 +61,11 @@ class Event < ApplicationRecord
 
   def ended?(now)
     ends_at <= now
+  end
+
+  # 中止しておらず、まだ終わっていない（上の scope の active と同じ決まり）
+  def active?(now)
+    canceled_at.nil? && !ended?(now)
   end
 
   private

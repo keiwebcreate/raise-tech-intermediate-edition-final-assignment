@@ -18,8 +18,7 @@ class PostResource
   attribute(:group) { |post| post.group && GroupOptionResource.new(post.group).to_h }
   attributes :created_at, :edited_at
   attribute(:mine) { |post| post.user_id == params[:current_user].id }
-  # グループの管理者の削除は、グループを作るときに足す
-  attribute(:can_delete) { |post| post.user_id == params[:current_user].id }
+  attribute(:can_delete) { |post| post.deletable_by?(params[:current_user]) }
   # 渡し忘れたら、黙って 0 を返さずに失敗させる（fetch）
   attribute(:like_count) { |post| params.fetch(:stats).like_count(post.id) }
   attribute(:liked) { |post| params.fetch(:stats).liked?(post.id) }

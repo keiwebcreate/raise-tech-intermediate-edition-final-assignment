@@ -72,4 +72,49 @@ RSpec.describe "グループの API：CSRF", type: :request, openapi: false do
     reject.call(token_headers)
     expect(response).to have_http_status(:no_content)
   end
+
+  # 管理者の操作（変更・メンバーを外す・削除）
+  describe "管理者の変更と削除" do
+    let!(:member) do
+      create(:user, username: "member").tap { |member| create(:group_membership, group: group, user: member) }
+    end
+
+    before { sign_in(owner) }
+
+    def admin_requests
+      [ ->(headers) do
+          patch "/api/groups/#{group.id}", params: { name: "変更後", joinPolicy: "open" }, as: :json, headers: headers
+        end,
+        ->(headers) { delete "/api/groups/#{group.id}/members/member", headers: headers },
+        ->(headers) { delete "/api/groups/#{group.id}", headers: headers } ]
+    end
+
+    def state
+      [ Group.where(id: group.id).pluck(:name, :join_policy), statuses ]
+    end
+
+    it "トークンがなければ、3つとも 403 で何も変わらない" do
+      before = state
+
+      admin_requests.each do |request|
+        request.call({})
+
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["code"]).to eq("CSRF_TOKEN_INVALID")
+        expect(state).to eq(before)
+      end
+    end
+
+    it "トークンがあれば通る" do
+      rename, remove, destroy = admin_requests
+
+      rename.call(token_headers)
+      expect(response).to have_http_status(:ok)
+      remove.call(token_headers)
+      expect(response).to have_http_status(:no_content)
+      destroy.call(token_headers)
+      expect(response).to have_http_status(:no_content)
+      expect(Group.exists?(group.id)).to be(false)
+    end
+  end
 end

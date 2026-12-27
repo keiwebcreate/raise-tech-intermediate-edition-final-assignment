@@ -291,3 +291,214 @@ RSpec.describe EventParticipationService, ".withdraw_all" do
     expect(EventParticipation.exists?(other.id)).to be(true)
   end
 end
+
+# 承認制に変えたとき、メンバーでない人の申し込みを取り消す（group.md 4.8・event.md 4.5）
+RSpec.describe EventParticipationService, ".withdraw_non_members" do
+  include GroupPostsHelpers
+  let(:owner) { create(:user) }
+  let(:group) { create(:group, :approval, owner: owner) }
+
+  # 呼ぶ側と同じく、グループの行を排他ロックした READ COMMITTED の中で呼ぶ
+  def withdraw(target = group)
+    Group.transaction(isolation: :read_committed) do
+      described_class.withdraw_non_members(group: Group.lock.find(target.id))
+    end
+  end
+
+  def member(target = group)
+    create(:group_membership, group: target).user
+  end
+
+  def join(event, user, waiting: false, **attributes)
+    create(:event_participation, *(waiting ? [ :waiting ] : []), event: event, user: user, **attributes)
+  end
+
+  def rows(event)
+    EventParticipation.where(event: event).pluck(:user_id, :status)
+  end
+
+  it "member の行がない人（承認待ち・抜けた人も）の申し込みだけを、参加もキャンセル待ちも消す" do
+    joined = member
+    stranger, applicant, left = create_list(:user, 3)
+    create(:group_membership, :pending, group: group, user: applicant)
+    create(:group_membership, group: group, user: left).destroy!
+    event = group_event(group: group, user: member, capacity: 10)
+    join(event, joined)
+    join(event, owner)
+    join(event, stranger)
+    join(event, left)
+    join(event, applicant, waiting: true)
+
+    withdraw
+
+    expect(rows(event)).to match_array([ [ joined.id, "participating" ], [ owner.id, "participating" ] ])
+  end
+
+  it "始まったイベントは消し、終了のちょうど・中止・ほかのグループ・外のイベントは残す" do
+    freeze_time do
+      stranger = create(:user)
+      active = group_event(group: group)
+      ongoing = group_event(group: group, starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+      ended = group_event(group: group, starts_at: 2.hours.ago, ends_at: Time.current)
+      canceled = group_event(group: group, canceled_at: Time.current)
+      another = group_event(group: create(:group, :approval, owner: owner))
+      outside = create(:event)
+      [ active, ongoing, ended, canceled, another, outside ].each { |event| join(event, stranger) }
+
+      withdraw
+
+      expect(EventParticipation.where(user: stranger).pluck(:event_id))
+        .to match_array([ ended, canceled, another, outside ].map(&:id))
+    end
+  end
+
+  it "開催者がもう抜けた人のイベントも対象にする" do
+    stranger = create(:user)
+    event = group_event(group: group, user: create(:user))
+    join(event, stranger)
+
+    withdraw
+
+    expect(rows(event)).to be_empty
+  end
+
+  it "メンバーでない人が参加にもキャンセル待ちの先頭にもいるとき、繰り上がるのはメンバー。繰り上げは1回" do
+    seated, waiting = member, member
+    strangers = create_list(:user, 3)
+    event = group_event(group: group, capacity: 3)
+    join(event, strangers[0])
+    join(event, strangers[1])
+    join(event, seated)
+    join(event, strangers[2], waiting: true, created_at: 3.minutes.ago)
+    join(event, waiting, waiting: true, created_at: 2.minutes.ago)
+    last = member
+    join(event, last, waiting: true, created_at: 1.minute.ago)
+    allow(described_class).to receive(:promote!).and_call_original
+
+    withdraw
+
+    expect(rows(event)).to match_array([ seated, waiting, last ].map { |user| [ user.id, "participating" ] })
+    expect(described_class).to have_received(:promote!).once
+  end
+
+  [ -1, 0, 1 ].each do |seconds|
+    it "締め切りまで#{seconds}秒：申し込みはいつも消し、締め切りの前だけ繰り上げる" do
+      freeze_time do
+        seated, waiting = member, member
+        stranger = create(:user)
+        event = group_event(group: group, capacity: 2, deadline_at: Time.current + seconds)
+        join(event, stranger)
+        join(event, seated)
+        join(event, waiting, waiting: true)
+
+        withdraw
+
+        expect(rows(event)).to match_array(
+          [ [ seated.id, "participating" ], [ waiting.id, seconds.positive? ? "participating" : "waiting" ] ]
+        )
+      end
+    end
+  end
+
+  it "キャンセル待ちの行だけを消したイベントは繰り上げない" do
+    seated, waiting = member, member
+    stranger = create(:user)
+    event = group_event(group: group, capacity: 2)
+    join(event, seated)
+    join(event, stranger, waiting: true, created_at: 2.minutes.ago)
+    join(event, waiting, waiting: true, created_at: 1.minute.ago)
+    allow(described_class).to receive(:promote!).and_call_original
+
+    withdraw
+
+    expect(rows(event)).to match_array([ [ seated.id, "participating" ], [ waiting.id, "waiting" ] ])
+    expect(described_class).not_to have_received(:promote!)
+  end
+
+  it "対象の申し込みがなければ、何も変えない" do
+    event = group_event(group: group)
+    join(event, member)
+    before = EventParticipation.order(:id).map(&:attributes)
+
+    withdraw
+
+    expect(EventParticipation.order(:id).map(&:attributes)).to eq(before)
+  end
+
+  { "中止" => { canceled_at: -> { Time.current } },
+    "終了" => { starts_at: -> { 3.hours.ago }, ends_at: -> { 1.hour.ago }, deadline_at: -> { 4.hours.ago } } }
+    .each do |label, changes|
+    it "id を集めたあと、ロックを取る前に#{label}になったイベントは、何もしない" do
+      stranger = create(:user)
+      event = group_event(group: group)
+      join(event, stranger)
+      changed = false
+      # id を集める読み取り（ロックなしの events の SELECT）の直後に、状態を変える
+      listener = ->(_name, _start, _finish, _id, payload) do
+        sql = payload[:sql]
+        next if changed || !sql.match?(/\ASELECT .*FROM `events`/) || sql.include?("FOR UPDATE")
+
+        changed = true
+        Event.where(id: event.id).update_all(changes.transform_values(&:call))
+      end
+
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { withdraw }
+
+      expect(changed).to be(true)
+      expect(rows(event)).to eq([ [ stranger.id, "participating" ] ])
+    end
+  end
+
+  it "途中の繰り上げが失敗したら、先の取り消しも戻る" do
+    stranger = create(:user)
+    events = 2.times.map { group_event(group: group) }
+    events.each { |event| join(event, stranger) }
+    calls = 0
+    allow(described_class).to receive(:promote!).and_wrap_original do |original, event|
+      calls += 1
+      raise "繰り上げ失敗" if calls == 2
+
+      original.call(event)
+    end
+
+    expect { withdraw }.to raise_error(RuntimeError, "繰り上げ失敗")
+
+    expect(EventParticipation.where(user: stranger).count).to eq(2)
+  end
+
+  it "消す SQL とイベントの行のロックは、イベントの数によらず1回。繰り上げの分だけがイベントの数だけ増える" do
+    measurements = [ 1, 3 ].map do |size|
+      target = create(:group, :approval, owner: owner)
+      seated, waiting = member(target), member(target)
+      strangers = create_list(:user, 2)
+      size.times do
+        event = group_event(group: target, capacity: 2)
+        join(event, strangers[0])
+        join(event, seated)
+        join(event, strangers[1], waiting: true, created_at: 2.minutes.ago)
+        join(event, waiting, waiting: true, created_at: 1.minute.ago)
+      end
+
+      queries = recorded_sql { ActiveRecord::Base.uncached { withdraw(target) } }
+
+      delete_at = queries.index { |sql| sql.start_with?("DELETE FROM `event_participations`") }
+      expect(delete_at).not_to be_nil
+      expect(queries.first(delete_at).grep(/FROM `event_participations` .*FOR UPDATE/)).not_to be_empty
+      expect(queries.grep(/\ASELECT .*FROM `events` .*FOR UPDATE/).size).to eq(1)
+      expect(queries.grep(/JOIN `posts`.*FOR UPDATE/)).to be_empty
+      expect(EventParticipation.where(user: strangers)).to be_empty
+      per_event = {
+        count: queries.grep(/\ASELECT COUNT\(\*\) FROM `event_participations` /).size,
+        waiting: queries.grep(/\ASELECT `event_participations`\.\* FROM `event_participations` .*'waiting'/).size,
+        promote: queries.grep(/\AUPDATE `event_participations` /).size
+      }
+      deletes = queries.grep(/\ADELETE FROM `event_participations` /).size
+      { deletes: deletes, per_event: per_event, other: queries.size - deletes - per_event.values.sum }
+    end
+
+    expect(measurements.map { |item| item[:deletes] }).to eq([ 1, 1 ])
+    expect(measurements.map { |item| item[:per_event] })
+      .to eq([ { count: 1, waiting: 1, promote: 1 }, { count: 3, waiting: 3, promote: 3 } ])
+    expect(measurements.last[:other]).to eq(measurements.first[:other])
+  end
+end
