@@ -1,5 +1,6 @@
 // イベントの API と型（docs/features/event.md 7章、形は detailed-design.md 3.4）
 import type { Post } from '@/features/posts/postsApi'
+import { api } from '@/shared/api/client'
 
 export type EventStatus = 'open' | 'full' | 'closed' | 'ongoing' | 'ended' | 'canceled'
 export type EventRole = 'host' | 'participating' | 'waiting'
@@ -32,3 +33,13 @@ export type EventInput = {
   capacity: number
   deadlineAt: string
 } & ({ locationType: 'venue'; venue: string } | { locationType: 'online'; onlineUrl: string })
+
+export async function applyToEvent(postId: number): Promise<EventDetail> {
+  const { data } = await api.put<EventDetail>(`/posts/${postId}/participation`)
+  return data
+}
+
+export async function cancelParticipation(postId: number): Promise<EventDetail> {
+  const { data } = await api.delete<EventDetail>(`/posts/${postId}/participation`)
+  return data
+}

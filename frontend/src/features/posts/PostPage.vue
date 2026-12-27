@@ -65,8 +65,8 @@ function addComments(delta: number) {
 
 onPostEvent((event) => {
   if (event.type === 'updated' && event.post.id === post.value?.id) {
-    // 知らせの投稿の author には、フォローの項目がないので、今のを残す
-    post.value = { ...event.post, author: post.value.author }
+    // 知らせの投稿の author にはフォローの項目が、event には URL と参加者がないので、今のを残す
+    post.value = { ...event.post, author: post.value.author, event: post.value.event }
   }
   if (event.type === 'deleted' && event.id === post.value?.id) void goBack()
 })
