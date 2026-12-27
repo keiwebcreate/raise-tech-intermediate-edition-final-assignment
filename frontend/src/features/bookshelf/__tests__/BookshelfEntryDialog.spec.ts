@@ -298,7 +298,8 @@ describe('本棚の記録のモーダル（M-04）', () => {
         'JPEG・PNG・WebP の画像を選んでください',
       ],
       [new ApiError(500, 'INTERNAL_ERROR', 'x'), '画像の送信に失敗しました'],
-      [new ApiError(null, 'NETWORK', NETWORK_ERROR_MESSAGE), NETWORK_ERROR_MESSAGE],
+      // 送る途中で通信が切れたとき（返事がない）も、表紙の文言にする（book.md 6章）
+      [new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE), '画像の送信に失敗しました'],
     ])('送るのに失敗したら、文言を出して今の表紙のままにする（%#）', async (error, message) => {
       vi.mocked(bookshelfApi.uploadCover).mockRejectedValue(error)
       await open(entry({ coverUrl: saved }))

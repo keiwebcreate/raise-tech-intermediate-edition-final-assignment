@@ -69,9 +69,10 @@ async function pickCover(event: Event) {
   } catch (error) {
     if (current !== coverRequest) return
     const failure = toApiError(error)
-    const serverFailed = (failure.status ?? 0) >= 500
+    // 返事がない（通信が切れた）・サーバーの失敗は、送る途中の失敗として出す（book.md 6章）
+    const sendFailed = failure.status === null || failure.status >= 500
     coverError.value =
-      failure.fieldErrors.file ?? (serverFailed ? '画像の送信に失敗しました' : failure.message)
+      failure.fieldErrors.file ?? (sendFailed ? '画像の送信に失敗しました' : failure.message)
   } finally {
     if (current === coverRequest) uploading.value = false
   }
