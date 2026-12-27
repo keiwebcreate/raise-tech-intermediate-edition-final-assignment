@@ -10,6 +10,7 @@ import {
   saveRecord,
   shelfDialog,
 } from '../../fixtures/books.ts'
+import { commentBox, writeComment } from '../../fixtures/comments.ts'
 import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
 import { like, likeCount, likedUsers } from '../../fixtures/likes.ts'
 import {
@@ -156,11 +157,24 @@ export const TARGET_PAGES: TargetPage[] = [
   {
     name: '投稿の詳細',
     open: async (page) => {
-      await signUp(page)
+      // 長い英字のコメントと、長い表示名の人のコメント（フォローのボタンが並ぶ）も出す
+      const { other } = await withLongNameFollower(page)
       const text = longText()
+      await page.goto('/')
       await writePost(page, text)
-      await openPost(page, text)
+      const path = await openPost(page, text)
       await like(page, text)
+      await writeComment(page, longText())
+      await other.page.goto(path)
+      const content = longText()
+      await writeComment(other.page, content)
+      await other.page.context().close()
+      await page.reload()
+      await commentBox(page, content).getByRole('button', { name: 'いいね', exact: true }).click()
+      await commentBox(page, content)
+        .getByRole('button', { name: '1人がいいね。いいねしたユーザーを見る' })
+        .waitFor()
+      await followButton(page, 'フォローバック', other.user.username).waitFor()
     },
   },
   {
