@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest'
 import { hashtagNames, normalizeHashtagQuery, splitHashtags } from '../hashtagText'
 
 // サーバーの HashtagText と同じ表で確かめる（npm test は frontend/ で動く）
-const cases = JSON.parse(
-  readFileSync('../backend/spec/fixtures/hashtag_cases.json', 'utf8'),
-) as { names: [string, string[]][]; queries: [string, string][] }
+const cases = JSON.parse(readFileSync('../backend/spec/fixtures/hashtag_cases.json', 'utf8')) as {
+  names: [string, string[]][]
+  queries: [string, string][]
+}
 
 const joined = (text: string) =>
   splitHashtags(text)

@@ -41,6 +41,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/posts/PostPage.vue'),
     meta: { title: '投稿', back: true },
   },
+  // ハッシュタグの投稿一覧（S-10）。見出し（#言葉）は画面が入れる
+  {
+    path: '/hashtags/:name',
+    name: 'hashtag',
+    component: () => import('@/features/hashtags/HashtagPage.vue'),
+    meta: { back: true },
+  },
   {
     // 見出しは、読んだ名前を画面が入れる（shared/layout/pageTitleStore.ts）
     path: '/users/:username',

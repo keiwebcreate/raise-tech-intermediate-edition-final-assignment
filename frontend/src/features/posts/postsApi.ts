@@ -61,6 +61,17 @@ export async function fetchBookPosts(
   return data
 }
 
+// ハッシュタグの投稿一覧（hashtag.md 7章）。name は # を付けない言葉
+export async function fetchHashtagPosts(
+  name: string,
+  cursor: string | null,
+): Promise<CursorPage<Post>> {
+  const { data } = await api.get<CursorPage<Post>>(`/hashtags/${encodeURIComponent(name)}/posts`, {
+    params: cursor === null ? {} : { cursor },
+  })
+  return data
+}
+
 // bookId は、本を変えたときだけ入れる（null は本を外す。送らなければ今の本のまま）。
 // media は、画像を変えたときだけ、残すものと足すものを付ける順に全部入れる（[] は全部外す）
 export async function updatePost(

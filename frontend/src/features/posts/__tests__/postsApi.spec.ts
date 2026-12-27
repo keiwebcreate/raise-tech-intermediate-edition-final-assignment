@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createPost, fetchBookPosts, updatePost, uploadImage } from '@/features/posts/postsApi'
+import {
+  createPost,
+  fetchBookPosts,
+  fetchHashtagPosts,
+  updatePost,
+  uploadImage,
+} from '@/features/posts/postsApi'
 import { api } from '@/shared/api/client'
 
 vi.mock('@/shared/api/client', () => ({
@@ -68,6 +74,18 @@ describe('投稿の API で送る項目', () => {
     expect(vi.mocked(api.get).mock.calls).toEqual([
       ['/books/7/posts', { params: {} }],
       ['/books/7/posts', { params: { cursor: 'next' } }],
+    ])
+  })
+
+  it('ハッシュタグの投稿は、言葉を URL の形にして送る', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: {} })
+
+    await fetchHashtagPosts('読書', null)
+    await fetchHashtagPosts('sf', 'next')
+
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/hashtags/%E8%AA%AD%E6%9B%B8/posts', { params: {} }],
+      ['/hashtags/sf/posts', { params: { cursor: 'next' } }],
     ])
   })
 
