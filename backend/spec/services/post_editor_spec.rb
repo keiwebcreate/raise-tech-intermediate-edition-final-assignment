@@ -62,10 +62,10 @@ RSpec.describe PostEditor do
     end
   end
 
-  it "event があれば、まだ変えられないので 422 で、何も変えない" do
+  it "ふつうの投稿に event があれば 422 で、何も変えない" do
     [ { "title" => "新しい題名" }, {}, "a", false ].each do |value|
       expect(post_error { edit({ content: "直した本文", event: value }) })
-        .to eq(event: [ "イベントの内容は、まだ変えられません" ]), "event: #{value.inspect}"
+        .to eq(event: [ "イベントの内容が正しくありません" ]), "event: #{value.inspect}"
     end
     expect(post.reload).to have_attributes(content: "はじめの本文", edited_at: nil)
   end
@@ -76,6 +76,21 @@ RSpec.describe PostEditor do
     edited = edit({ content: "直した説明", event: nil }, post_id: event.post_id)
 
     expect(edited.reload).to have_attributes(content: "直した説明", post_type: "event")
+  end
+
+  # 定員を守るため（database-design.md 6.1 の6）。ふつうの投稿は変えない
+  it "イベントの投稿を直すときだけ、READ COMMITTED にする" do
+    event = create(:event, post: create(:post, user: user, post_type: "event"))
+    levels = []
+    allow(Post).to receive(:transaction).and_wrap_original do |original, **options, &block|
+      levels << options[:isolation]
+      original.call(**options, &block)
+    end
+
+    edit({ content: "直した本文" })
+    edit({ content: "直した説明" }, post_id: event.post_id)
+
+    expect(levels).to eq([ nil, :read_committed ])
   end
 
   it "type と groupId は送っても無視する" do

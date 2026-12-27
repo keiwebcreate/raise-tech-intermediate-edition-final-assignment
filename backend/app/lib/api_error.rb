@@ -89,6 +89,17 @@ class ApiError < StandardError
     new(status: :conflict, code: "EVENT_STARTED", message: "開始したイベントは取り消し・変更できません")
   end
 
+  def self.event_ended
+    new(status: :conflict, code: "EVENT_ENDED", message: "終了したイベントは中止できません")
+  end
+
+  # 409 で errors を使うのはここだけ（画面が定員の欄の下に出せるように。detailed-design.md 2.5）
+  def self.capacity_below_participants(count)
+    message = "定員は今の参加者の数（#{count}人）より少なくできません"
+    new(status: :conflict, code: "CAPACITY_BELOW_PARTICIPANTS", message: message,
+        errors: [ { field: "event.capacity", message: message } ])
+  end
+
   def self.host_cannot_apply
     new(status: :unprocessable_content, code: "HOST_CANNOT_APPLY", message: "開催者は申し込みできません")
   end

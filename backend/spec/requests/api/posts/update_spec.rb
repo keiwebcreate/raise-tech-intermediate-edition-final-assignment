@@ -44,12 +44,12 @@ RSpec.describe "投稿の API：直す", type: :request do
       expect(response.parsed_body["editedAt"]).to be_present
     end
 
-    it "event があれば、まだ変えられないので 422" do
+    it "ふつうの投稿に event があれば 422" do
       edit(content: "直した本文", event: { title: "新しい題名" })
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["errors"])
-        .to eq([ { "field" => "event", "message" => "イベントの内容は、まだ変えられません" } ])
+        .to eq([ { "field" => "event", "message" => "イベントの内容が正しくありません" } ])
       expect(target.reload.content).to eq("はじめの本文")
     end
 

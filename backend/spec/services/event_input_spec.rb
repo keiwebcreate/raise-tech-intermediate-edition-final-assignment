@@ -72,4 +72,40 @@ RSpec.describe EventInput do
       expect([ event.title, event.starts_at, event.capacity ]).to all(be_nil), value.inspect
     end
   end
+
+  describe ".assign（イベントの変更）" do
+    let(:event) { described_class.build(sent) }
+
+    def assign(value)
+      described_class.assign(event, value)
+      event
+    end
+
+    it "送ったキーの項目だけを変える" do
+      expect(assign({ "title" => "勉強会" })).to have_attributes(
+        title: "勉強会", venue: "渋谷の会議室", capacity: 6, starts_at: Time.utc(2027, 1, 10, 5)
+      )
+    end
+
+    it "送ったキーの型が違えば nil にする" do
+      expect(assign({ "title" => 1, "capacity" => "8" })).to have_attributes(title: nil, capacity: nil)
+    end
+
+    it "場所の種類を変えると、使わなくなったほうの場所は消える" do
+      expect(assign({ "location_type" => "online", "online_url" => "https://example.com/a" }))
+        .to have_attributes(location_type: "online", venue: nil, online_url: "https://example.com/a")
+      expect(assign({ "location_type" => "venue", "venue" => "図書館" }))
+        .to have_attributes(location_type: "venue", venue: "図書館", online_url: nil)
+    end
+
+    it "使わないほうの場所は、種類を送らなくても入れない" do
+      expect(assign({ "online_url" => "https://example.com" }).online_url).to be_nil
+    end
+
+    it "ハッシュでなければ何も変えない" do
+      [ nil, "a", 1, [ sent ] ].each do |value|
+        expect(assign(value).title).to eq("読書会"), value.inspect
+      end
+    end
+  end
 end

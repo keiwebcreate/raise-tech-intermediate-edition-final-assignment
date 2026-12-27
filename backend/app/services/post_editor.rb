@@ -10,6 +10,7 @@ class PostEditor
     @post_id = post_id
     @attributes = attributes
     @media = PostMediaChange.new(user: user, value: attributes[:media])
+    @event = EventChange.new(attributes[:event])
   end
 
   # ★ファイルを写すのは、ほかの項目をすべて確かめたあと。S3 を待つ間は、行をロックしない
@@ -18,12 +19,13 @@ class PostEditor
     assign(post)
     existing = post.media.map(&:s3_key)
     post.validate
-    # イベントの変更は、まだ作っていない。黙って捨てずに断る（validate は errors を消すので、あとに呼ぶ）
-    post.errors.add(:event, "イベントの内容は、まだ変えられません") unless @attributes[:event].nil?
+    @event.check(post) # validate は errors を消すので、あとに呼ぶ
     @media.check(post, existing)
     raise ActiveRecord::RecordInvalid, post if post.errors.any?
 
-    @media.copying(post, existing) { |keys| save(keys) }
+    # イベントの投稿は、定員を守るために READ COMMITTED にする（database-design.md 6.1 の6）
+    isolation = (:read_committed if post.post_type == "event")
+    @media.copying(post, existing) { |keys| save(keys, isolation) }
   end
 
   private
@@ -38,18 +40,19 @@ class PostEditor
   end
 
   # keys は付けたい順のキー。nil は画像を変えない
-  def save(keys)
-    Post.transaction do
+  def save(keys, isolation)
+    Post.transaction(isolation: isolation) do
       # 行をロックして読み直す（同時に消されたのに「保存できた」と返さないように・画像の行を同時に変えないように）
       post = find(Post.lock)
       assign(post)
       post.validate!
       current = post.media.reload.map(&:s3_key)
       @media.recheck(post, keys, current) if keys
+      event_changed = @event.save!(post)
 
       # 中身が変わったときだけ「編集済み」にする（画像の並びが変わったときも）
       media_changed = !keys.nil? && keys != current
-      post.edited_at = Time.current if post.has_changes_to_save? || media_changed
+      post.edited_at = Time.current if post.has_changes_to_save? || media_changed || event_changed
       post.save!
       replace_media(post, keys, current) if media_changed
       HashtagRecorder.call(post: post, text: post.content) if post.saved_change_to_content? # 最後
