@@ -173,6 +173,17 @@ describe('AppLayout', () => {
     expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(false)
   })
 
+  it('スマホの幅：引き出しで今いる画面を押しても、引き出しは閉じる', async () => {
+    await mountAt(375, '/users/taro')
+    await click('button[aria-label="メニューを開く"]')
+    const drawer = () => body().get('.v-navigation-drawer')
+    expect(drawer().classes()).toContain('v-navigation-drawer--active')
+
+    await click('.v-navigation-drawer a[href="/users/taro"]')
+
+    expect(drawer().classes()).not.toContain('v-navigation-drawer--active')
+  })
+
   it('画面が決めた見出しは、その URL でだけ出す', async () => {
     const { wrapper, router, pinia } = await mountAt(1280)
 

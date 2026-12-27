@@ -150,7 +150,14 @@ async function logout() {
         <p class="text-medium-emphasis">@{{ auth.user?.username }}</p>
       </div>
       <nav aria-label="アカウントのメニュー" class="drawer-items">
-        <RouterLink v-for="item in drawerItems" :key="item.path" :to="item.to" class="item">
+        <!-- 今いる画面を押したときは URL が変わらないので、ここでも閉じる -->
+        <RouterLink
+          v-for="item in drawerItems"
+          :key="item.path"
+          :to="item.to"
+          class="item"
+          @click="drawer = false"
+        >
           <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
           <span>{{ item.label }}</span>
         </RouterLink>
