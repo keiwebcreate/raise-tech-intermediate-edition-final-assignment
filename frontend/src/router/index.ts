@@ -7,7 +7,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'home',
-    component: () => import('@/pages/HomePage.vue'),
+    component: () => import('@/features/timeline/TimelinePage.vue'),
     meta: { title: 'ホーム' },
   },
   {

@@ -113,7 +113,11 @@ describe('PostForm（投稿の入力欄）', () => {
 
   it.each([
     ['サーバーの失敗', new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE), POST_FAILED],
-    ['通信の失敗', new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE), NETWORK_ERROR_MESSAGE],
+    [
+      '通信の失敗',
+      new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      NETWORK_ERROR_MESSAGE,
+    ],
   ])('%sでは、文言を出して本文を消さない', async (_name, error, text) => {
     vi.mocked(postsApi.createPost).mockRejectedValue(error)
     const { wrapper, textarea, submit } = await setup()

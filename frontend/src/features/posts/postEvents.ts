@@ -13,7 +13,7 @@ type Listener = (event: PostEvent) => void
 const listeners = new Set<Listener>()
 
 export function emitPostEvent(event: PostEvent) {
-  for (const listener of [...listeners]) listener(event)
+  for (const listener of listeners) listener(event)
 }
 
 // 画面（コンポーネント）の中で呼ぶと、画面を離れたら自動で聞くのをやめる

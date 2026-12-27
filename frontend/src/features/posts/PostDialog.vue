@@ -13,7 +13,9 @@ const { isMobile } = useScreenWidth()
 const form = useTemplateRef<InstanceType<typeof PostForm>>('postForm')
 const confirming = ref(false)
 
-const editing = computed(() => (composer.target?.mode === 'edit' ? composer.target.post : undefined))
+const editing = computed(() =>
+  composer.target?.mode === 'edit' ? composer.target.post : undefined,
+)
 
 watch(
   () => composer.target,

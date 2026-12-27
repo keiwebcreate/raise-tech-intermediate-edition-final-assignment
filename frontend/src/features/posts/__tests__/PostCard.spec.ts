@@ -113,8 +113,10 @@ describe('PostCard（投稿1件）', () => {
 
       await click('[data-test="menu"]')
 
-      const found = ['編集', '削除'].filter(
-        (label) => body().findAll('.v-list-item').some((item) => item.text() === label),
+      const found = ['編集', '削除'].filter((label) =>
+        body()
+          .findAll('.v-list-item')
+          .some((item) => item.text() === label),
       )
       expect(found).toEqual(labels)
     })

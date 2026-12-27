@@ -200,14 +200,15 @@ describe('AppLayout', () => {
 
   describe('「投稿する」（M-01 を開く）', () => {
     it.each([
-      ['パソコン', 1280, '投稿する'],
-      ['タブレット', 900, ''],
-    ])('%sの幅：左のメニューのボタンで開く', async (_name, width, text) => {
+      // タブレットはアイコンだけなので、読み上げる名前を付ける
+      ['パソコン', 1280, '投稿する', undefined],
+      ['タブレット', 900, '', '投稿する'],
+    ])('%sの幅：左のメニューのボタンで開く', async (_name, width, text, label) => {
       const { wrapper, pinia } = await mountAt(width)
       const button = wrapper.get('[data-test="side-menu"] [data-test="compose"]')
       expect(button.text()).toBe(text)
       expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
-      if (!text) expect(button.attributes('aria-label')).toBe('投稿する')
+      expect(button.attributes('aria-label')).toBe(label)
 
       await button.trigger('click')
       await flushPromises()

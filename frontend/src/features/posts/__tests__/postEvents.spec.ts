@@ -8,8 +8,8 @@ const created: PostEvent = { type: 'created', post: post() }
 
 describe('postEvents', () => {
   it('聞いている画面すべてに知らせる', () => {
-    const first = vi.fn()
-    const second = vi.fn()
+    const first = vi.fn<(event: PostEvent) => void>()
+    const second = vi.fn<(event: PostEvent) => void>()
     const scope = effectScope()
     scope.run(() => {
       onPostEvent(first)
@@ -24,7 +24,7 @@ describe('postEvents', () => {
   })
 
   it('画面を離れたら（スコープが終わったら）知らせない', () => {
-    const listener = vi.fn()
+    const listener = vi.fn<(event: PostEvent) => void>()
     const scope = effectScope()
     scope.run(() => onPostEvent(listener))
 
