@@ -15,6 +15,10 @@ RSpec.describe PostStats do
     create(:post_like, post: both)
     # 読まない投稿のいいね
     create(:post_like)
+    top = create(:comment, post: mine)
+    create(:comment, parent_comment: top)
+    create_list(:comment, 2, post: others)
+    create(:comment)
   end
 
   def stats(posts = [ none, mine, others, both ])
@@ -35,10 +39,16 @@ RSpec.describe PostStats do
     expect([ none, mine, others, both ].map { |post| result.liked?(post.id) }).to eq([ false, true, false, true ])
   end
 
-  it "SQL は投稿の数によらず2回" do
+  it "投稿に直接付いたコメントの数を返す（返信は数えない）" do
+    result = stats
+
+    expect([ none, mine, others, both ].map { |post| result.comment_count(post.id) }).to eq([ 0, 1, 2, 0 ])
+  end
+
+  it "SQL は投稿の数によらず3回" do
     ids = [ none, mine, others, both ].map(&:id)
 
-    expect(queries { described_class.for(viewer: viewer, post_ids: ids) }).to eq(2)
+    expect(queries { described_class.for(viewer: viewer, post_ids: ids) }).to eq(3)
   end
 
   it "投稿がなければ SQL を送らない" do

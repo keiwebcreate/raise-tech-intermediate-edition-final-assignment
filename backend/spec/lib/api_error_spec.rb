@@ -18,6 +18,8 @@ RSpec.describe ApiError do
     bad_request: [ :bad_request, "BAD_REQUEST", "リクエストが正しくありません" ],
     book_not_found: [ :not_found, "BOOK_NOT_FOUND", "この本は見つかりません" ],
     bookshelf_entry_not_found: [ :not_found, "BOOKSHELF_ENTRY_NOT_FOUND", "この記録は見つかりません" ],
+    comment_not_found: [ :not_found, "COMMENT_NOT_FOUND", "このコメントは見つかりません" ],
+    parent_comment_not_found: [ :not_found, "PARENT_COMMENT_NOT_FOUND", "返信先のコメントは削除されました" ],
     user_not_found: [ :not_found, "USER_NOT_FOUND", "このアカウントは存在しません" ],
     book_candidate_expired: [ :conflict, "BOOK_CANDIDATE_EXPIRED", "本の情報の期限が切れました。もう一度検索してください" ],
     book_search_unavailable: [ :service_unavailable, "BOOK_SEARCH_UNAVAILABLE", "今は本を探せません。時間をおいて再度お試しください" ]

@@ -23,4 +23,12 @@ RSpec.describe "ログに出さない項目" do
       expect(filtered).to eq("type" => "normal", "content" => "[FILTERED]", "contentType" => "application/json")
     end
   end
+
+  context "コメントで送られた値のとき" do
+    let(:params) { { "content" => "人に見せないコメント", "parentCommentId" => 1 } }
+
+    it "本文だけを隠す" do
+      expect(filtered).to eq("content" => "[FILTERED]", "parentCommentId" => 1)
+    end
+  end
 end
