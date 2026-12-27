@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import CommentSection from '@/features/comments/CommentSection.vue'
+import type { EventDetail } from '@/features/events/eventsApi'
 import { toApiError } from '@/shared/api/errors'
 import { useGoBack } from '@/shared/layout/useGoBack'
 import { useFollowStore } from '@/features/follows/followStore'
@@ -25,23 +26,47 @@ const state = ref<'loading' | 'ready' | 'notFound' | 'failed'>('loading')
 let shownId = 0
 let generation = 0
 
-async function load() {
+// 投稿を読んで出す。待つ間に、次の読み込み・別の投稿・新しい知らせがあれば、返事も失敗も使わない
+async function read(id: number) {
   generation += 1
   const current = generation
-  state.value = 'loading'
-  post.value = null
   const followMark = follows.mark()
   const likeMark = likes.mark()
   try {
-    const found = await fetchPost(shownId)
+    const found = await fetchPost(id)
     if (current !== generation) return
     follows.learn([found.author], followMark)
     likes.learn([found], likeMark)
     post.value = found
     state.value = 'ready'
   } catch (failure) {
-    if (current !== generation) return
+    if (current === generation) throw failure
+  }
+}
+
+async function load() {
+  state.value = 'loading'
+  post.value = null
+  try {
+    await read(shownId)
+  } catch (failure) {
     state.value = toApiError(failure).code === 'POST_NOT_FOUND' ? 'notFound' : 'failed'
+  }
+}
+
+// 申し込み・取り消しの知らせを受ける関数。知らせは遅れて届くことがあるので、描いたときの投稿の番号を
+// 覚えておく（届いたときの post.id は、もう次の投稿の番号かもしれない）
+function eventListeners(id: number) {
+  return {
+    'event-change': (event: EventDetail) => {
+      if (post.value?.id !== id) return
+      generation += 1 // この前に始めた読み直しの返事は、もう古い
+      post.value = { ...post.value, event }
+    },
+    // 画面を消さずに読み直す。失敗したら、何も出さず今の表示のまま
+    'event-stale': () => {
+      if (post.value?.id === id) void read(id).catch(() => {})
+    },
   }
 }
 
@@ -65,8 +90,8 @@ function addComments(delta: number) {
 
 onPostEvent((event) => {
   if (event.type === 'updated' && event.post.id === post.value?.id) {
-    // 知らせの投稿の author には、フォローの項目がないので、今のを残す
-    post.value = { ...event.post, author: post.value.author }
+    // 知らせの投稿の author にはフォローの項目が、event には URL と参加者がないので、今のを残す
+    post.value = { ...event.post, author: post.value.author, event: post.value.event }
   }
   if (event.type === 'deleted' && event.id === post.value?.id) void goBack()
 })
@@ -81,7 +106,12 @@ onPostEvent((event) => {
       <v-btn color="primary" data-test="reload" @click="load">もう一度読み込む</v-btn>
     </div>
     <template v-else-if="post">
-      <PostCard :post="post" detail @comment="comments?.focusInput()" />
+      <PostCard
+        :post="post"
+        detail
+        v-on="eventListeners(post.id)"
+        @comment="comments?.focusInput()"
+      />
       <CommentSection ref="comments" :key="post.id" :post-id="post.id" @count="addComments" />
     </template>
   </div>

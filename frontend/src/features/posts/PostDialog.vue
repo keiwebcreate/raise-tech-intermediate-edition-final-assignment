@@ -13,6 +13,13 @@ const { isMobile } = useScreenWidth()
 const form = useTemplateRef<InstanceType<typeof PostForm>>('postForm')
 const confirming = ref(false)
 
+// 投稿の種類。新しい投稿だけで選べて、開くたびに「ふつう」から
+const KINDS = [
+  { value: 'normal', label: 'ふつう' },
+  { value: 'event', label: 'イベント' },
+] as const
+const kind = ref<'normal' | 'event'>('normal')
+
 const editing = computed(() =>
   composer.target?.mode === 'edit' ? composer.target.post : undefined,
 )
@@ -20,7 +27,10 @@ const draft = computed(() => (composer.target?.mode === 'create' ? composer.targ
 
 watch(
   () => composer.target,
-  () => (confirming.value = false),
+  () => {
+    confirming.value = false
+    kind.value = 'normal'
+  },
 )
 
 // 送っているあいだは閉じない。書きかけがあれば確かめる
@@ -54,6 +64,22 @@ function discard() {
           data-test="close"
           @click="requestClose"
         />
+        <div v-if="draft" class="kinds" role="group" aria-label="投稿の種類">
+          <v-btn
+            v-for="item in KINDS"
+            :key="item.value"
+            rounded="pill"
+            size="small"
+            color="primary"
+            :variant="kind === item.value ? 'flat' : 'outlined'"
+            :aria-pressed="kind === item.value"
+            :data-test="`kind-${item.value}`"
+            :disabled="form?.submitting"
+            @click="kind = item.value"
+          >
+            {{ item.label }}
+          </v-btn>
+        </div>
       </div>
       <v-card-text>
         <PostForm
@@ -62,6 +88,7 @@ function discard() {
           :initial-book="draft?.book"
           :initial-content="draft?.content"
           :notice="draft?.notice"
+          :kind="kind"
           @done="composer.close()"
         />
       </v-card-text>
@@ -79,6 +106,13 @@ function discard() {
 
 <style scoped>
 .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 8px 0;
+}
+.kinds {
+  display: flex;
+  gap: 8px;
 }
 </style>

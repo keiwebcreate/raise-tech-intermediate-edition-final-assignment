@@ -5,7 +5,9 @@ import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import type { AttachedBook } from '@/features/books/booksApi'
-import { useForm } from '@/shared/form/useForm'
+import { emptyEventFields, toEventInput, validateEvent } from '@/features/events/eventForm'
+import EventFields from '@/features/events/EventFields.vue'
+import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import RemainingCount from '@/shared/RemainingCount.vue'
 import { createRequestKey } from '@/shared/requestKey'
@@ -18,12 +20,14 @@ import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
-// initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意
+// initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意。
+// kind が event なら、本文は「説明」になり、イベントの欄を出す
 const props = defineProps<{
   post?: Post
   initialBook?: AttachedBook
   initialContent?: string
   notice?: string
+  kind?: 'normal' | 'event'
 }>()
 const emit = defineEmits<{ done: [] }>()
 
@@ -70,10 +74,16 @@ const initialBookId = book.value?.id ?? null
 const bookChanged = computed(() => (book.value?.id ?? null) !== initialBookId)
 const picking = ref(false)
 
+// 「ふつう」に戻しても、入れた項目は残す（送らないだけ）
+const isEvent = computed(() => props.kind === 'event')
+const eventFields = ref(emptyEventFields())
+const blankEventFields = JSON.stringify(eventFields.value)
+
 function onSubmit() {
   if (!canSubmit.value) return
   attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
-  return submit({}, async () => {
+  const invalid = isEvent.value ? validateEvent(eventFields.value, new Date()) : {}
+  return submit(invalid, async () => {
     if (props.post) {
       const saved = await updatePost(props.post.id, {
         content: content.value,
@@ -88,6 +98,7 @@ function onSubmit() {
         content: content.value,
         bookId: book.value?.id,
         media: keys.length > 0 ? keys : undefined,
+        ...(isEvent.value && { event: toEventInput(eventFields.value) }),
       }
       // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
       const created = await createPost({ ...input, requestKey: requestKey.keyFor(input) })
@@ -109,21 +120,22 @@ defineExpose({
       content.value !== initial ||
       bookChanged.value ||
       attachments.changed.value ||
-      uploading.value,
+      uploading.value ||
+      JSON.stringify(eventFields.value) !== blankEventFields,
   ),
   submitting,
 })
 </script>
 
 <template>
-  <form ref="form" novalidate @submit.prevent="onSubmit">
+  <form ref="form" novalidate @submit.prevent="onSubmit" @keydown.enter="ignoreComposingEnter">
     <v-alert v-if="message" type="error" variant="tonal" class="mb-3">{{ message }}</v-alert>
     <p v-if="notice" class="notice" data-test="notice">{{ notice }}</p>
     <v-textarea
       v-model="content"
       name="content"
-      aria-label="本文"
-      placeholder="いまどうしてる？"
+      :aria-label="isEvent ? '説明' : '本文'"
+      :placeholder="isEvent ? '説明' : 'いまどうしてる？'"
       variant="plain"
       rows="3"
       auto-grow
@@ -170,6 +182,10 @@ defineExpose({
         @click="book = null"
       />
     </div>
+    <!-- 部品を残して、「自分で触った日時」を覚えておく -->
+    <KeepAlive>
+      <EventFields v-if="isEvent" v-model="eventFields" :errors="errors" :disabled="submitting" />
+    </KeepAlive>
     <div class="tools">
       <div class="attach">
         <v-btn

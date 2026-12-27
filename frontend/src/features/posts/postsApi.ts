@@ -1,4 +1,5 @@
 import type { Book } from '@/features/books/booksApi'
+import type { EventDetail, EventInput, EventSummary } from '@/features/events/eventsApi'
 import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
@@ -14,6 +15,7 @@ export type Post = {
   content: string
   author: { id: number; username: string; displayName: string; iconUrl: string | null }
   book: Book | null
+  event: EventSummary | null // イベントの投稿だけ。オンラインの URL は入らない
   media: Media[]
   createdAt: string
   editedAt: string | null
@@ -24,8 +26,12 @@ export type Post = {
   commentCount: number // 投稿に直接付いたコメントだけ
 }
 
-// 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い
-export type PostDetail = Omit<Post, 'author'> & { author: UserListItem }
+// 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い。
+// event には、参加者のアイコンと（見てよい人には）URL がある
+export type PostDetail = Omit<Post, 'author' | 'event'> & {
+  author: UserListItem
+  event: EventDetail | null
+}
 
 // 画像を送る（post.md 7.1）。返るのは一時置き場のキーと、見本に使う URL
 export async function uploadImage(file: File): Promise<{ key: string; url: string }> {
@@ -35,14 +41,17 @@ export async function uploadImage(file: File): Promise<{ key: string; url: strin
   return data
 }
 
-// 値が undefined の項目は送られない。media は付ける順のキー。requestKey は送り直しの番号
+// 値が undefined の項目は送られない。media は付ける順のキー。requestKey は送り直しの番号。
+// 種類は event の有無で決める（食い違った形を作れないようにする）
 export async function createPost(input: {
   content: string
   bookId?: number
   media?: string[]
   requestKey?: string
+  event?: EventInput
 }): Promise<Post> {
-  const { data } = await api.post<Post>('/posts', { type: 'normal', ...input })
+  const type = input.event ? 'event' : 'normal'
+  const { data } = await api.post<Post>('/posts', { type, ...input })
   return data
 }
 

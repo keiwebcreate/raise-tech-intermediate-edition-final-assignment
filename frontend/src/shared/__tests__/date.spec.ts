@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatExact, formatMonth, formatRelative } from '@/shared/date'
+import {
+  formatDeadline,
+  formatEventPeriod,
+  formatExact,
+  formatMonth,
+  formatRelative,
+} from '@/shared/date'
 
 describe('formatMonth', () => {
   it.each([
@@ -9,6 +15,31 @@ describe('formatMonth', () => {
     ['2026-12-31T15:00:00.000Z', '2027年1月'],
   ])('%s は、日本時間の「%s」', (iso, expected) => {
     expect(formatMonth(iso)).toBe(expected)
+  })
+})
+
+describe('イベントの日時（日本時間）', () => {
+  it.each([
+    ['2027-01-10T05:00:00Z', '2027-01-10T07:00:00Z', '2027年1月10日（日）14:00〜16:00'],
+    [
+      '2027-01-10T05:00:00Z',
+      '2027-01-11T01:00:00Z',
+      '2027年1月10日（日）14:00〜1月11日（月）10:00',
+    ],
+    [
+      '2026-12-31T13:00:00Z',
+      '2026-12-31T16:00:00Z',
+      '2026年12月31日（木）22:00〜2027年1月1日（金）1:00',
+    ],
+    ['2027-01-09T23:05:00Z', '2027-01-10T00:00:00Z', '2027年1月10日（日）8:05〜9:00'],
+  ])('%s から %s は %s', (starts, ends, expected) => {
+    expect(formatEventPeriod(starts, ends)).toBe(expected)
+  })
+  it.each([
+    ['2027-01-09T14:55:00Z', '1月9日（土）23:55'],
+    ['2026-12-31T14:55:00Z', '2026年12月31日（木）23:55'],
+  ])('締め切り %s は %s', (deadline, expected) => {
+    expect(formatDeadline(deadline, '2027-01-10T05:00:00Z')).toBe(expected)
   })
 })
 

@@ -34,14 +34,14 @@ export function useForm({ serverErrorMessage }: Options = {}) {
     if (Object.keys(invalid).length > 0) return focusFirstError()
 
     submitting.value = true
+    let rejectedFields = false
     try {
       await send()
     } catch (error) {
       const failure = toApiError(error)
       errors.value = failure.fieldErrors
-      if (Object.keys(failure.fieldErrors).length > 0) {
-        await focusFirstError()
-      } else {
+      rejectedFields = Object.keys(failure.fieldErrors).length > 0
+      if (!rejectedFields) {
         const serverFailed = failure.status !== null && failure.status >= 500
         message.value = (serverFailed && serverErrorMessage) || failure.message
       }
@@ -49,6 +49,8 @@ export function useForm({ serverErrorMessage }: Options = {}) {
     } finally {
       submitting.value = false
     }
+    // 送っているあいだ押せなくした欄には移れないので、戻してから移る
+    if (rejectedFields) await focusFirstError()
   }
 
   return { errors, message, submitting, submit }

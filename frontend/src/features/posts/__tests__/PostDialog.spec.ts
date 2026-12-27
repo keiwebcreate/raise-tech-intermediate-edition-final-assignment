@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
+import PostForm from '@/features/posts/PostForm.vue'
+import { fillEvent } from '../../events/__tests__/fillEvent'
 import * as postsApi from '@/features/posts/postsApi'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
@@ -25,6 +27,70 @@ describe('PostDialog（M-01）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('投稿の種類（#83）', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'))
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('新規の初期値はふつう。切り替えを選んだだけなら確認なしで閉じ、開き直しもふつう', async () => {
+      const { composer, open } = await setup()
+      await open(() => composer.openNew())
+      expect(body().get('[aria-label="投稿の種類"]').attributes('role')).toBe('group')
+      expect(body().get('[data-test="kind-normal"]').text()).toBe('ふつう')
+      expect(body().get('[data-test="kind-event"]').text()).toBe('イベント')
+      expect(body().get('[data-test="kind-normal"]').attributes('aria-pressed')).toBe('true')
+      await click('[data-test="kind-event"]')
+      expect(body().get('[data-test="kind-event"]').attributes('aria-pressed')).toBe('true')
+      expect(body().get('[data-test="kind-normal"]').attributes('aria-pressed')).toBe('false')
+      await click('[data-test="close"]')
+      expect(composer.target).toBeNull()
+      await open(() => composer.openNew())
+      expect(body().get('[data-test="kind-normal"]').attributes('aria-pressed')).toBe('true')
+    })
+
+    it('編集では種類を出さない', async () => {
+      const { composer, open } = await setup()
+      await open(() => composer.openEdit(post()))
+      expect(body().find('[aria-label="投稿の種類"]').exists()).toBe(false)
+      expect(body().find('[data-test="kind-event"]').exists()).toBe(false)
+    })
+
+    it('題名だけ入れてふつうに戻しても、閉じる前に確認し、戻ると入力が残る', async () => {
+      const { composer, open } = await setup()
+      await open(() => composer.openNew())
+      await click('[data-test="kind-event"]')
+      await body().get('input[name="event.title"]').setValue('書きかけ')
+      await click('[data-test="kind-normal"]')
+      await click('[data-test="close"]')
+      expect(body().text()).toContain(DISCARD)
+      await click('[data-test="cancel"]')
+      await click('[data-test="kind-event"]')
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '書きかけ',
+      )
+      await click('[data-test="close"]')
+      await click('[data-test="confirm"]')
+      await open(() => composer.openNew())
+      await click('[data-test="kind-event"]')
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe('')
+    })
+
+    it('送信中は種類を切り替えられない', async () => {
+      vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+      const { wrapper, composer, open, type } = await setup()
+      await open(() => composer.openNew())
+      await click('[data-test="kind-event"]')
+      await type('説明')
+      await fillEvent(wrapper.getComponent(PostForm))
+      await body().get('form').trigger('submit')
+      await flushPromises()
+      for (const kind of ['normal', 'event'])
+        expect(body().get(`[data-test="kind-${kind}"]`).attributes('disabled')).toBeDefined()
+    })
+  })
 
   async function setup() {
     const { wrapper, pinia } = await mountPart(PostDialog)

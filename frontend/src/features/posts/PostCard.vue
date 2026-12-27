@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { mdiCommentOutline, mdiDeleteOutline, mdiDotsHorizontal, mdiPencilOutline } from '@mdi/js'
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 
-import BookCover from '@/features/books/BookCover.vue'
+import BookLink from '@/features/books/BookLink.vue'
+import EventCard from '@/features/events/EventCard.vue'
+import type { EventDetail } from '@/features/events/eventsApi'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
@@ -19,8 +21,13 @@ import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
 const props = defineProps<{ post: Post | PostDetail; detail?: boolean }>()
-// 詳細で吹き出しを押した（コメントの入力欄へ移る）
-const emit = defineEmits<{ comment: [] }>()
+// comment：詳細で吹き出しを押した（コメントの入力欄へ移る）。
+// event-change・event-stale：申し込み・取り消しの返事が来た・読み直してほしい
+const emit = defineEmits<{
+  comment: []
+  'event-change': [event: EventDetail]
+  'event-stale': []
+}>()
 
 // 投稿した人のフォローのボタンは、詳細だけに出す
 const followTarget = computed(() => {
@@ -29,13 +36,6 @@ const followTarget = computed(() => {
 })
 
 const router = useRouter()
-const route = useRoute()
-
-// 付いた本のページ。その本のページの中では今の URL のまま（「投稿」タブから「感想」へ戻さない）
-const bookTo = computed(() => {
-  const id = props.post.book?.id
-  return route.name === 'book' && Number(route.params.id) === id ? route.fullPath : `/books/${id}`
-})
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
 
@@ -119,8 +119,9 @@ async function remove() {
             />
           </template>
           <v-list density="compact">
+            <!-- イベントの「編集」は、イベントを直す画面ができるまで出さない -->
             <v-list-item
-              v-if="post.mine"
+              v-if="post.mine && post.type !== 'event'"
               :prepend-icon="mdiPencilOutline"
               data-test="edit"
               @click="composer.openEdit(post)"
@@ -144,13 +145,17 @@ async function remove() {
 
       <PostMediaGrid v-if="post.media.length > 0" :media="post.media" />
 
-      <RouterLink v-if="post.book" :to="bookTo" class="book">
-        <BookCover :title="post.book.title" />
-        <span class="book-text">
-          <span class="book-title">{{ post.book.title }}</span>
-          <small v-if="post.book.authors" class="muted">{{ post.book.authors }}</small>
-        </span>
-      </RouterLink>
+      <!-- イベントでは、本は課題本としてカードの中に出す -->
+      <EventCard
+        v-if="post.event"
+        :post-id="post.id"
+        :event="post.event"
+        :book="post.book"
+        :detail="detail"
+        @event-change="(changed) => emit('event-change', changed)"
+        @event-stale="emit('event-stale')"
+      />
+      <BookLink v-else-if="post.book" :book="post.book" />
 
       <p v-if="detail" class="muted exact">
         <time :datetime="post.createdAt">{{ formatExact(post.createdAt) }}</time>
@@ -247,26 +252,6 @@ async function remove() {
   margin: 2px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.book {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 8px;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-.book-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.book-title {
-  font-weight: 700;
 }
 .actions {
   display: flex;

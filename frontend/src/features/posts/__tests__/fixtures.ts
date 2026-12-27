@@ -7,6 +7,7 @@ export function post(values: Partial<Post> = {}): Post {
     content: '『星を継ぐもの』読了。後半の展開に驚いた。',
     author: { id: 1, username: 'taro', displayName: 'たろう', iconUrl: null },
     book: null,
+    event: null,
     media: [],
     createdAt: '2026-12-27T02:00:00.000000Z',
     editedAt: null,
@@ -23,6 +24,7 @@ export function post(values: Partial<Post> = {}): Post {
 export function postDetail(values: Partial<PostDetail> = {}): PostDetail {
   return {
     ...post(),
+    event: null,
     author: {
       id: 1,
       username: 'taro',
