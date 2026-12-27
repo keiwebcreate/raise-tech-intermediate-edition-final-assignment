@@ -1,4 +1,4 @@
-import { countCharacters, trimContent } from '@/shared/text'
+import { countCharacters, hasVisibleCharacter, trimContent } from '@/shared/text'
 import type { LoginInput, SignupInput } from './authApi'
 
 // 入力の決まり（docs/features/authentication.md 3章・5章）。サーバー（app/models/user.rb）と同じにする
@@ -25,7 +25,7 @@ function isEmail(value: string) {
 // プロフィールの編集でも使う
 export function displayNameError(value: string) {
   const name = trimContent(value)
-  if (name === '') return '表示名を入力してください'
+  if (!hasVisibleCharacter(name)) return '表示名を入力してください'
   if (countCharacters(name) > DISPLAY_NAME_MAX_LENGTH) return '表示名は50文字以内で入力してください'
   if (DISPLAY_NAME_FORBIDDEN.test(name)) return '表示名に使えない文字が含まれています'
 }

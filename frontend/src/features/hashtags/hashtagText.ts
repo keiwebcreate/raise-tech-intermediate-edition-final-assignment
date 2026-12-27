@@ -21,8 +21,11 @@ const NAME = new RegExp(
 // 1文字ずつ小文字にする（言葉ごとだと、最後の Σ がサーバーと違う形になる）
 const normalizeOnce = (text: string) =>
   [...text.normalize('NFKC')].map((character) => character.toLowerCase()).join('')
-// 2回通す：1回だと、そろえた形をもう一度そろえると変わる文字がある（J̌ など）
-const normalize = (text: string) => normalizeOnce(normalizeOnce(text))
+// そろえる → 見えない文字（U+FE0F・ハングルの詰め物など）を消す → もう一度そろえる。
+// 2回通すのは、そろえた形をもう一度そろえると変わる文字があるため（J̌ など）。
+// 消すのを最後にすると、消したことで合わさる文字（か＋U+034F＋濁点）が残り、リンク先と記録した名前がずれる
+const normalize = (text: string) =>
+  normalizeOnce(normalizeOnce(text).replace(/\p{Default_Ignorable_Code_Point}/gu, ''))
 
 export type HashtagPart = { text: string; hashtag: string | null } // hashtag はそろえた名前
 

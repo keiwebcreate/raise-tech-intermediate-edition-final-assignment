@@ -18,7 +18,8 @@ class Group < ApplicationRecord
 
   before_save :set_name_normalized
 
-  validates :name, presence: { message: "グループ名を入力してください" }
+  # 空だけでなく、見えない文字だけの名前も「入力していない」（表示名と同じ）
+  validate :name_must_be_visible
   validates :name, length: { maximum: NAME_MAX_LENGTH, message: "グループ名は50文字以内で入力してください" }
   # 目に見えない文字は、表示名と同じ決まり
   validates :name, format: { without: User::DISPLAY_NAME_FORBIDDEN, message: "グループ名に使えない文字が含まれています" }
@@ -31,6 +32,10 @@ class Group < ApplicationRecord
   end
 
   private
+
+  def name_must_be_visible
+    errors.add(:name, "グループ名を入力してください") unless VisibleText.any?(name)
+  end
 
   # NFKC で文字が増える（「ﷺ」は18文字になる）ので、列の長さに切る
   def set_name_normalized

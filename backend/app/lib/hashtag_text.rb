@@ -24,9 +24,11 @@ module HashtagText
     User.trim(normalize(text).sub(/\A[#[:space:]]+/, ""))
   end
 
-  # 2回通す：1回だと、そろえた形をもう一度そろえると変わる文字がある（J̌ など）
+  # そろえる → 見えない文字（U+FE0F・ハングルの詰め物など）を消す → もう一度そろえる。
+  # 2回通すのは、そろえた形をもう一度そろえると変わる文字があるため（J̌ など）。
+  # 消すのを最後にすると、消したことで合わさる文字（か＋U+034F＋濁点）が残り、リンク先と記録した名前がずれる
   def self.normalize(text)
-    TextNormalizer.call(TextNormalizer.call(text))
+    TextNormalizer.call(TextNormalizer.call(text).gsub(/\p{Default_Ignorable_Code_Point}/, ""))
   end
 
   def self.name(word)
