@@ -94,6 +94,48 @@ describe('PostForm（投稿の入力欄）', () => {
     expect(button.attributes('disabled')).toBeDefined()
   })
 
+  it('失敗して同じ内容なら同じ番号、本文・本・画像を直したら新しい番号', async () => {
+    vi.mocked(postsApi.createPost).mockRejectedValue(
+      new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+    )
+    vi.mocked(postsApi.uploadImage).mockResolvedValue({
+      key: 'tmp/1/a.webp',
+      url: 'https://example.com/a.webp',
+    })
+    const { textarea, submit, pick, pickFiles } = await setup()
+    await textarea.setValue('本文')
+    await submit()
+    await submit()
+    await textarea.setValue('直した本文')
+    await submit()
+    await pick()
+    await submit()
+    await pickFiles(new File(['image'], 'a.jpg', { type: 'image/jpeg' }))
+    await submit()
+    const inputs = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+    const keys = inputs.map((input) => input.requestKey)
+    expect(keys).toHaveLength(5)
+    for (const key of keys) expect(key).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(new Set([keys[0], ...keys.slice(2)]).size).toBe(4)
+    expect(inputs[3]?.bookId).toBe(7)
+    expect(inputs[4]?.media).toEqual(['tmp/1/a.webp'])
+  })
+
+  it('送れたあと同じ文をもう一度書いたら新しい番号', async () => {
+    vi.mocked(postsApi.createPost).mockResolvedValue(post())
+    const { textarea, submit } = await setup()
+    await textarea.setValue('本文')
+    await submit()
+    await textarea.setValue('本文')
+    await submit()
+    const keys = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input.requestKey)
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
   it.each([
     // 前後の空白と改行を取ってから数える（サーバーと同じ）
     ['280文字＋末尾の改行は送れる', 'あ'.repeat(280) + '\n', '残り 0', false],
@@ -130,7 +172,10 @@ describe('PostForm（投稿の入力欄）', () => {
     await textarea.setValue('本文')
     await submit()
 
-    expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文' })
+    expect(postsApi.createPost).toHaveBeenCalledWith({
+      content: '本文',
+      requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+    })
     expect(collected.events).toEqual([{ type: 'created', post: created }])
     expect(useSnackbarStore(pinia).message).toBe('投稿しました')
     expect((textarea.element as HTMLTextAreaElement).value).toBe('')
@@ -267,7 +312,11 @@ describe('PostForm（投稿の入力欄）', () => {
       await pick()
       await submit()
 
-      expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文', bookId: 7 })
+      expect(postsApi.createPost).toHaveBeenCalledWith({
+        content: '本文',
+        bookId: 7,
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
       expect(attached().exists()).toBe(false)
     })
 
@@ -376,6 +425,7 @@ describe('PostForm（投稿の入力欄）', () => {
       expect(postsApi.createPost).toHaveBeenCalledWith({
         content: '本文',
         media: [uploaded('a').key, uploaded('b').key],
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
       })
       expect(thumbnails()).toHaveLength(0)
     })

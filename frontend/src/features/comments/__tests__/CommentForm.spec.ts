@@ -8,7 +8,7 @@ import { body } from '../../../shared/__tests__/mountScreen'
 import CommentForm from '../CommentForm.vue'
 
 describe('CommentForm（コメントの入力欄）', () => {
-  const send = vi.fn<(content: string) => Promise<void>>()
+  const send = vi.fn<(content: string, requestKey: string) => Promise<void>>()
 
   beforeEach(() => {
     send.mockReset().mockResolvedValue()
@@ -43,6 +43,35 @@ describe('CommentForm（コメントの入力欄）', () => {
     expect(button().text()).toBe('コメントする')
   })
 
+  it('失敗して同じ内容なら同じ番号、本文を直したら新しい番号', async () => {
+    send.mockRejectedValue(new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE))
+    await open()
+    await input().setValue('本文')
+    await submit()
+    await submit()
+    await input().setValue('直した本文')
+    await submit()
+    const keys = send.mock.calls.map(([, key]) => key)
+    expect(keys).toHaveLength(3)
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
+  it('送れたあと同じ文をもう一度書いたら新しい番号', async () => {
+    await open()
+    await input().setValue('本文')
+    await submit()
+    await input().setValue('本文')
+    await submit()
+    const keys = send.mock.calls.map(([, key]) => key)
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).not.toBe(keys[0])
+  })
+
   it.each(['', ' 　\n '])('空（%o）は送れない', async (text) => {
     await open()
 
@@ -61,7 +90,7 @@ describe('CommentForm（コメントの入力欄）', () => {
     expect(body().get('[data-test="remaining"]').text()).toBe('残り 0')
     await submit()
 
-    expect(send).toHaveBeenCalledWith(text)
+    expect(send).toHaveBeenCalledWith(text, expect.stringMatching(/^[0-9a-f]{32}$/))
     expect(value()).toBe('')
   })
 

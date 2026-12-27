@@ -386,6 +386,28 @@ describe('CommentSection（返信）', () => {
   })
 
   describe('返信を書く', () => {
+    it('返信も、失敗した同じ内容は同じ番号で送り直し、変更や成功のあとは新しい番号', async () => {
+      createComment.mockRejectedValue(serverError())
+      await open()
+      await press(replyButton('親'))
+      await send('本文')
+      await send('本文')
+      await send('直した本文')
+      createComment.mockResolvedValue(myReply({ id: 20, content: '直した本文' }))
+      await send('直した本文')
+      await press(replyButton('親'))
+      await send('直した本文')
+      const inputs = createComment.mock.calls.map(([, input]) => input)
+      const keys = inputs.map((input) => input.requestKey)
+      expect(keys).toHaveLength(5)
+      for (const key of keys) expect(key).toMatch(/^[0-9a-f]{32}$/)
+      expect(keys[1]).toBe(keys[0])
+      expect(keys[2]).not.toBe(keys[1])
+      expect(keys[3]).toBe(keys[2])
+      expect(keys[4]).not.toBe(keys[3])
+      for (const input of inputs) expect(input.parentCommentId).toBe(1)
+    })
+
     it('送ると欄が閉じ、返信が開いて出て、数が増える。投稿の数は変えない', async () => {
       createComment.mockResolvedValue(myReply({ id: 20, content: '自分の返信' }))
       await open()
@@ -397,6 +419,7 @@ describe('CommentSection（返信）', () => {
       expect(createComment).toHaveBeenCalledWith(5, {
         content: '自分の返信',
         parentCommentId: 1,
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
       })
       expect(replyForm().exists()).toBe(false)
       expect(fetchReplies).toHaveBeenCalledExactlyOnceWith(1, null)
@@ -421,7 +444,11 @@ describe('CommentSection（返信）', () => {
 
       await send('返信2')
 
-      expect(createComment).toHaveBeenCalledWith(5, { content: '返信2', parentCommentId: 11 })
+      expect(createComment).toHaveBeenCalledWith(5, {
+        content: '返信2',
+        parentCommentId: 11,
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
       expect(replyButton('返信1').text()).toBe('返信 1')
       expect(replyButton('親').text()).toBe('返信 1')
       await press(toggle())

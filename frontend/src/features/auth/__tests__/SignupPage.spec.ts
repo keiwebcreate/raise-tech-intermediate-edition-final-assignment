@@ -25,6 +25,18 @@ describe('新規登録画面（S-02）', () => {
     vi.mocked(authApi.signup).mockResolvedValue(me)
   })
 
+  it.each(['\u3164', '\u200B', '\u2800', '　\u3164 \u200B\u2800'])(
+    '見えない文字だけの表示名 %o は登録せず、欄へ戻す',
+    async (displayName) => {
+      const { wrapper, input, fill, submit } = await mountPage(SignupPage, '/signup')
+      await fill({ ...form, displayName })
+      await submit()
+      expect(authApi.signup).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('表示名を入力してください')
+      expect(document.activeElement).toBe(input('displayName').element)
+    },
+  )
+
   it('項目が画面設計の順に並び、ログインへのリンクがある', async () => {
     const { wrapper, input } = await mountPage(SignupPage, '/signup')
 

@@ -112,7 +112,11 @@ describe('PostDialog（M-01）', () => {
     await type('本文')
     await body().get('form').trigger('submit')
     await flushPromises()
-    expect(postsApi.createPost).toHaveBeenCalledWith({ content: '本文', bookId: 7 })
+    expect(postsApi.createPost).toHaveBeenCalledWith({
+      content: '本文',
+      bookId: 7,
+      requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+    })
 
     // 次にふつうに開いたときは、本は付いていない
     await open(() => composer.openNew())

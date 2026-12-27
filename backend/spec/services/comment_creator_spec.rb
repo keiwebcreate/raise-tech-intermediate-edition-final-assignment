@@ -5,6 +5,32 @@ RSpec.describe CommentCreator do
   let(:user) { create(:user) }
   let(:target) { create(:post) }
 
+  describe "送り直し" do
+    let(:request_key) { "a" * 32 }
+
+    it "同じ番号は返信先や本文を確かめず前のものを返す" do
+      first = write(request_key: request_key)
+      expect(write(request_key: request_key, parent_comment_id: 0, content: "").id).to eq(first.id)
+      expect(Comment.count).to eq(1)
+    end
+
+    it "ほかの人・ほかの投稿の同じ番号は別のコメント" do
+      first = write(request_key: request_key)
+      other = described_class.call(user: create(:user), post_id: target.id,
+                                   attributes: { content: "本文", request_key: request_key })
+      another = write(post_id: create(:post).id, request_key: request_key)
+      expect([ first.id, other.id, another.id ].uniq.size).to eq(3)
+      expect(Comment.count).to eq(3)
+    end
+
+    it "消したあとの同じ番号は新しく作る" do
+      first = write(request_key: request_key)
+      CommentRemover.call(user: user, comment_id: first.id)
+      expect(write(request_key: request_key).id).not_to eq(first.id)
+      expect(Comment.count).to eq(1)
+    end
+  end
+
   def write(post_id: target.id, content: "本文", **rest)
     described_class.call(user: user, post_id: post_id, attributes: { content: content, **rest })
   end

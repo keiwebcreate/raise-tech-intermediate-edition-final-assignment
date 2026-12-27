@@ -94,6 +94,18 @@ describe('プロフィールの編集（S-06）', () => {
     expect(wrapper.text()).toContain('画像を外す')
   })
 
+  it.each(['\u3164', '\u200B', '\u2800', '　\u3164 \u200B\u2800'])(
+    '見えない文字だけの表示名 %o は保存しない',
+    async (name) => {
+      const { wrapper } = await open()
+      await type(name)
+      await save()
+      expect(usersApi.updateProfile).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('表示名を入力してください')
+      expect(nameInput().element.value).toBe(name)
+    },
+  )
+
   it('文字数は、前後の空白を除いて数える', async () => {
     const { wrapper } = await open()
 

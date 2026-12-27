@@ -2,6 +2,14 @@ require "rails_helper"
 
 # ログに残したくない値（filter_parameters）
 RSpec.describe "ログに出さない項目" do
+  context "検索の言葉のとき" do
+    let(:params) { { "q" => "秘密の検索語", "tab" => "users", "cursor" => "next", "sequence" => 3 } }
+
+    it "ちょうど q という名前だけを隠す" do
+      expect(filtered).to eq("q" => "[FILTERED]", "tab" => "users", "cursor" => "next", "sequence" => 3)
+    end
+  end
+
   subject(:filtered) do
     ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters).filter(params)
   end

@@ -2,6 +2,13 @@ require "rails_helper"
 
 # 一覧の続きの目印（detailed-design.md 2.6）
 RSpec.describe PageCursor do
+  [ "2026-12-26T23:59:60.000000Z", "2026-12-26T24:00:00.000000Z",
+    "2026-02-30T00:00:00.000000Z", "9999-12-31T23:59:60.000000Z" ].each do |value|
+    it "実在しない日時（#{value}）は 400" do
+      expect_bad_request { described_class.decode(encoded({ t: value }.to_json), t: :time) }
+    end
+  end
+
   def encoded(json)
     Base64.urlsafe_encode64(json, padding: false)
   end

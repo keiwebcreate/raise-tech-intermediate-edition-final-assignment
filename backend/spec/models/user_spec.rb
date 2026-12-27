@@ -116,6 +116,18 @@ RSpec.describe User do
   end
 
   describe "表示名" do
+    [ "", "\u3164", "\u200B", "\u2800", "　\u3164 \u200B\u2800" ].each do |name|
+      it "見えない文字だけの #{name.inspect} は誤りを1つ返す" do
+        expect(errors_on(:display_name, display_name: name)).to eq([ "表示名を入力してください" ])
+      end
+    end
+
+    [ "👨‍👩‍👧", "❤️", "あ\u200B" ].each do |name|
+      it "見える文字のある #{name.inspect} は消さずに保存する" do
+        expect(create(:user, display_name: name).reload.display_name).to eq(name)
+      end
+    end
+
     it "前後の空白（全角も）を取る" do
       expect(create(:user, display_name: "　 山田　太郎 　").display_name).to eq("山田　太郎")
     end

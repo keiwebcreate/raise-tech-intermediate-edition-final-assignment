@@ -45,6 +45,40 @@ describe('検索の画面（S-08 のタブ）', () => {
     ])
   })
 
+  it('本の返事を待つ間に2往復しても検索は1回で、届いた結果を出す', async () => {
+    let answer!: (value: Awaited<ReturnType<typeof booksApi.searchBooks>>) => void
+    vi.mocked(booksApi.searchBooks).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { wrapper, router } = await mountScreen('/search?tab=books&q=薔薇')
+    for (const tab of ['users', 'books', 'hashtags', 'books']) {
+      await click(`#search-tab-${tab}`)
+      await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe(tab))
+      await flushPromises()
+    }
+    expect(booksApi.searchBooks).toHaveBeenCalledTimes(1)
+    answer({ items: [candidate({ title: '待っていた本' })], nextCursor: null })
+    await flushPromises()
+    expect(wrapper.text()).toContain('待っていた本')
+    expect(usersApi.searchUsers).not.toHaveBeenCalled()
+    expect(hashtagsApi.searchHashtags).not.toHaveBeenCalled()
+  })
+
+  it('戻ったあと URL の言葉が変われば探し直して新しい結果を出す', async () => {
+    const { wrapper, router } = await mountScreen('/search?tab=books&q=薔薇')
+    await flushPromises()
+    await click('#search-tab-users')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('users'))
+    await click('#search-tab-books')
+    await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe('books'))
+    await flushPromises()
+    vi.mocked(booksApi.searchBooks)
+      .mockClear()
+      .mockResolvedValue({ items: [candidate({ title: '別の本' })], nextCursor: null })
+    await router.replace('/search?tab=books&q=別の言葉')
+    await flushPromises()
+    expect(booksApi.searchBooks).toHaveBeenCalledExactlyOnceWith('別の言葉', null)
+    expect(wrapper.text()).toContain('別の本')
+  })
+
   it.each([
     ['/search', '本'],
     ['/search?tab=nothing', '本'],

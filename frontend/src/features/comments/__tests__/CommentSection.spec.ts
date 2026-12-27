@@ -141,6 +141,24 @@ describe('CommentSection（投稿の詳細のコメント欄）', () => {
   })
 
   describe('書く', () => {
+    it('コメントの番号を API まで渡し、送り直しでは保ち、成功したら新しくする', async () => {
+      createComment.mockRejectedValue(serverError())
+      await open()
+      await write('本文')
+      await write('本文')
+      await write('直した本文')
+      createComment.mockResolvedValue(myComment({ id: 30, content: '直した本文' }))
+      await write('直した本文')
+      await write('直した本文')
+      const keys = createComment.mock.calls.map(([, input]) => input.requestKey)
+      expect(keys).toHaveLength(5)
+      for (const key of keys) expect(key).toMatch(/^[0-9a-f]{32}$/)
+      expect(keys[1]).toBe(keys[0])
+      expect(keys[2]).not.toBe(keys[1])
+      expect(keys[3]).toBe(keys[2])
+      expect(keys[4]).not.toBe(keys[3])
+    })
+
     it('送ると一番下に出て、投稿の数が1つ増え、入力欄は空になる', async () => {
       fetchComments.mockResolvedValue(pageOf([comment({ id: 1, content: '先の人' })]))
       createComment.mockResolvedValue(myComment({ id: 2, content: '自分の' }))
@@ -148,7 +166,10 @@ describe('CommentSection（投稿の詳細のコメント欄）', () => {
 
       await write('自分の')
 
-      expect(createComment).toHaveBeenCalledWith(5, { content: '自分の' })
+      expect(createComment).toHaveBeenCalledWith(5, {
+        content: '自分の',
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
       expect(texts()).toEqual(['先の人', '自分の'])
       expect(onCount).toHaveBeenCalledExactlyOnceWith(1)
       expect((body().get('textarea[name="content"]').element as HTMLTextAreaElement).value).toBe('')
