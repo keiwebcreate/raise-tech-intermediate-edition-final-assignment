@@ -13,8 +13,9 @@ class EventParticipationService
       raise ApiError.host_cannot_apply if event.post.user_id == user.id
 
       seated = participations.where(status: "participating").count
-      participations.create!(user: user, status: seated < event.capacity ? "participating" : "waiting")
-      # 通知 #7（event_applied・event_waitlisted）は、通知の機能でここに足す
+      status = seated < event.capacity ? "participating" : "waiting"
+      participations.create!(user: user, status: status)
+      NotificationCreator.event_applied(event: event, user: user, status: status)
     end
   end
 
@@ -26,7 +27,7 @@ class EventParticipationService
 
       mine.destroy!
       if mine.status == "participating"
-        # 通知 #8 は、ここに足す
+        NotificationCreator.participation_canceled(events: [ event ], user: user)
         promote!(event)
       end
     end
@@ -43,15 +44,16 @@ class EventParticipationService
     # 自分の申し込みも、ロックを取ったあとに、まとめてロックして読む
     mine = EventParticipation.where(event_id: ids, user_id: user.id).lock.index_by(&:event_id)
 
-    locked.each do |event|
+    freed = locked.filter_map do |event|
       # ロックを待っている間に、中止・終了・取り消しになっていたら、何もしない
       next unless event.active?(Time.current)
 
       participation = mine[event.id] or next
       participation.destroy!
-      # 通知 #8 は、ここに足す
-      promote!(event) if participation.status == "participating"
+      event if participation.status == "participating" # 席が空いたイベント
     end
+    NotificationCreator.participation_canceled(events: freed, user: user)
+    freed.each { |event| promote!(event) }
   end
 
   # 承認制に変えるときに、member の行がない人（承認待ち・抜けた人も）の申し込みを取り消す（group.md 4.8）。
@@ -73,7 +75,7 @@ class EventParticipationService
     # （先に繰り上げると、取り消すはずのキャンセル待ちの人が参加者になってしまう）。消すのは全部まとめて1回
     EventParticipation.where(id: rows.map(&:id)).delete_all
     seated_ids = rows.select { |row| row.status == "participating" }.to_set(&:event_id)
-    # 通知 #13 は、ここに足す
+    NotificationCreator.applications_revoked(events: targets, participations: rows)
     targets.each { |event| promote!(event) if seated_ids.include?(event.id) }
   end
 
@@ -88,7 +90,7 @@ class EventParticipationService
       raise ApiError.event_ended if event.ended?(now)
 
       event.update!(canceled_at: now)
-      # 通知 #12 は、通知の機能でここに足す
+      NotificationCreator.event_called_off(event: event)
     end
   end
 
@@ -101,10 +103,9 @@ class EventParticipationService
     free = event.capacity - participations.where(status: "participating").count
     return if free <= 0
 
-    participations.where(status: "waiting").applied_order.limit(free).each do |participation|
-      participation.update!(status: "participating")
-      # 通知 #9 は、ここに足す
-    end
+    promoted = participations.where(status: "waiting").applied_order.limit(free).to_a
+    promoted.each { |participation| participation.update!(status: "participating") }
+    NotificationCreator.event_promoted(event: event, user_ids: promoted.map(&:user_id))
   end
 
   # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）。
