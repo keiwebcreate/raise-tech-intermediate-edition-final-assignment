@@ -18,7 +18,10 @@ const snackbar = useSnackbarStore()
 const action = computed(() => actionFor(props.event))
 const canceling = computed(() => canCancel(props.event))
 
-const sending = ref(false)
+const sending = ref(false) // 申し込みの送信中
+// 取り消しの送信中は、読み直しで立場が替わっても取り消しのボタンを残す。
+// 外すと返事の知らせが捨てられ、申し込みも同時に送れてしまう
+const cancelSending = ref(false)
 
 const root = useTemplateRef<HTMLElement>('root')
 let focusPending = false // 次に event が替わって画面に出たら、フォーカスを戻す
@@ -91,11 +94,13 @@ async function apply() {
 <template>
   <div ref="root" class="actions" data-test="event-actions" tabindex="-1">
     <CancelParticipationButton
-      v-if="canceling"
+      v-if="canceling || cancelSending"
       :post-id="postId"
       :event="event"
+      :busy="sending"
       @canceled="changed"
       @failed="failed"
+      @sending="(value: boolean) => (cancelSending = value)"
     />
     <v-btn
       v-else-if="action"

@@ -14,9 +14,14 @@ import { cancelMessage } from './eventStatus'
 import { resultUnknown } from './participationFailure'
 
 // 「参加を取り消す」のボタンと確認（event.md 4.4）。出すかどうかは、使う側が決める。
-// 確認と結果の文はここで出し、読み直し・一覧から外すなどは使う側がする
-const props = defineProps<{ postId: number; event: EventSummary }>()
-const emit = defineEmits<{ canceled: [event: EventDetail]; failed: [error: ApiError] }>()
+// 確認と結果の文はここで出し、読み直し・一覧から外すなどは使う側がする。
+// busy は、使う側がほかの送信をしている間。sending は、こちらの送信の始まりと終わり
+const props = defineProps<{ postId: number; event: EventSummary; busy?: boolean }>()
+const emit = defineEmits<{
+  canceled: [event: EventDetail]
+  failed: [error: ApiError]
+  sending: [value: boolean]
+}>()
 
 const snackbar = useSnackbarStore()
 const label = computed(() =>
@@ -51,6 +56,7 @@ async function onClose() {
 async function cancel() {
   if (sending.value) return
   sending.value = true
+  emit('sending', true)
   const { done } = confirmation.value
   try {
     const result = await cancelParticipation(props.postId)
@@ -67,6 +73,7 @@ async function cancel() {
   } finally {
     sending.value = false
     confirming.value = false
+    emit('sending', false)
   }
 }
 </script>
@@ -77,8 +84,8 @@ async function cancel() {
       rounded="pill"
       color="error"
       variant="outlined"
-      :loading="sending"
-      :disabled="sending"
+      :loading="sending || busy"
+      :disabled="sending || busy"
       data-test="event-action"
       @click="open"
     >
