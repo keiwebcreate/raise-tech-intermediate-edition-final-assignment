@@ -562,7 +562,7 @@ end
 | `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4）。版1.21：`tab=groups` と、グループのページの `by_group` | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
 | `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で）。版1.25（#100）：`post_liked`・`comment_liked`・`commented`・`followed`。きっかけと同じトランザクションの中で呼ぶ。投稿を見られない人には作らない。`dedupe_key` の一意の違反は中で受ける。版1.26（#104）：`event_applied`・`participation_canceled`・`event_promoted`・`event_changed`・`event_called_off`・`events_removed`・`applications_revoked`・`join_requested`・`join_approved`・`group_deleted`。何人にもなるので `insert_all!`（1,000件ずつ）で作る | いいね・コメント・イベント・グループのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`）・消した人本人に中止を知らせない・オンラインの URL を入れない |
 | `NotificationList`・`NotificationReader` | `app/services/` | 通知の一覧（id の新しい順・90日以内）と、`untilId` までの未読を既読にする（版1.25。READ COMMITTED・`FOR UPDATE SKIP LOCKED`） | 通知の API | 自分あてだけ・90日の境目・ほかの処理が触っている行を待たずに飛ばす |
-| `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9） | フォローの API | 自分は 422・同時に呼んでも1件 |
+| `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9）。版1.27（#107）：`FollowRemover` は、相手の退会と重なって `Deadlocked` になったら1回だけやり直す | フォローの API | 自分は 422・同時に呼んでも1件 |
 | `FollowList`・`UserProfile` | `app/services/` | フォローの一覧／プロフィールの数と状態（版1.9） | ユーザーの API | 新しくフォローした順・ページの境目 |
 | `ProfileUpdater` | `app/services/` | プロフィールを直す・アイコンを付ける・外す（版1.13） | ユーザーの API | 自分の一時置き場のキーだけ受ける・前のアイコンを消す・保存できなければ写した分を消す |
 | `FollowStatus` | `app/queries/` | 見ている人と並んだ人の間のフォローを、SQL 2回で読む（版1.9） | フォローの一覧・プロフィール・投稿の詳細・ユーザー検索 | 見ている自分から見た値 |
