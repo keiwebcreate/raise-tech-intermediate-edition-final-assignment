@@ -1,5 +1,11 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+
+vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/groups/groupsApi')>()),
+  fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
+}))
 
 import * as authApi from '@/features/auth/authApi'
 import SignupPage from '@/features/auth/SignupPage.vue'
@@ -22,6 +28,7 @@ describe('新規登録画面（S-02）', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchPostableGroups).mockResolvedValue([])
     vi.mocked(authApi.signup).mockResolvedValue(me)
   })
 
