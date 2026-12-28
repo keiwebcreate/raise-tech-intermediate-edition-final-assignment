@@ -23,7 +23,8 @@ RSpec.describe "通知の API：POST /api/notifications/read", type: :request do
       expect(response.parsed_body.keys).to eq([ "readAt" ])
       read_at = response.parsed_body.fetch("readAt")
       expect(Time.iso8601(read_at)).to eq(Time.current)
-      expect(first.reload.read_at).to eq(last.reload.read_at)
+      last.reload
+      expect(first.reload.read_at).to eq(last.read_at)
       expect(first.read_at).to eq(Time.iso8601(read_at))
       expect(previous.reload.read_at).to eq(1.day.ago)
       expect(newer.reload.read_at).to be_nil
