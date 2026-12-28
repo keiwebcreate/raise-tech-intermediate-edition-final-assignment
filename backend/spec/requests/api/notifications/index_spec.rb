@@ -39,6 +39,17 @@ RSpec.describe "通知の API：GET /api/notifications", type: :request do
     expect(response.parsed_body).to eq("items" => [], "nextCursor" => nil)
   end
 
+  it "他人の recipientId と通知の目印を送っても、自分あてだけを返す", openapi: false do
+    own = notice
+    hidden = notice(recipient: @other, subject_text: "他人だけに見せる題名")
+
+    get "/api/notifications", params: { recipientId: @other.id, cursor: PageCursor.encode(i: hidden.id + 1) }
+
+    expect(notification_items.pluck("id")).to eq([ own.id ])
+    expect(response.body).not_to include("他人だけに見せる題名")
+    expect(hidden.reload.read_at).to be_nil
+  end
+
   it "名前・アイコンは、通知を作ったあとに変えた現在のもの", openapi: false do
     notice
     @actor.update!(display_name: "現在の名前", icon_image_key: "icons/current.webp")

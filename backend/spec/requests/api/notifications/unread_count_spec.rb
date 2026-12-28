@@ -23,6 +23,16 @@ RSpec.describe "通知の API：GET /api/notifications/unread_count", type: :req
     expect(response.parsed_body).to eq("count" => 0)
   end
 
+  it "他人の recipientId を送っても、自分の未読だけを数える", openapi: false do
+    notice
+    create_list(:notification, 3, recipient: @other, actor: @actor)
+
+    get "/api/notifications/unread_count", params: { recipientId: @other.id }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to eq("count" => 1)
+  end
+
   it "90日前を含み、1秒古いもの・既読・ほかの人のものは数えない", openapi: false do
     freeze_time do
       notice(created_at: 90.days.ago)

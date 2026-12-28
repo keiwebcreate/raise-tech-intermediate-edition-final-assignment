@@ -17,6 +17,7 @@ RSpec.describe "通知ときっかけの処理の同時実行（①）" do
       rows.where(recipient_id: ids).or(rows.where(actor_id: ids)).delete_all
     end
     Post.where(user_id: ids).delete_all
+    Group.where(owner_id: ids).delete_all
     User.where(id: ids).delete_all
   end
 
@@ -107,6 +108,40 @@ RSpec.describe "通知ときっかけの処理の同時実行（①）" do
       expect(Post.exists?(post.id)).to be(false)
       expect(Comment.where(post_id: post.id)).to be_empty
       expect(Notification.where(recipient_id: recipient.id)).to be_empty
+    end
+  end
+
+  it "グループの削除・中の投稿へのいいね・コメントで、投稿と通知が残らない" do
+    5.times do |round|
+      group = create(:group, :approval, owner: recipient)
+      [ actor, other ].each { |user| create(:group_membership, group: group, user: user) }
+      post = create(:post, id: 502_000 + round * 10, user: other, group: group)
+      existing = create(:notification, recipient: other, actor: recipient,
+                        notification_type: "post_liked", post_id: post.id)
+      deletion = -> { GroupDeletionService.call(owner: recipient, group_id: group.id) }
+      comment = -> { CommentCreator.call(user: actor, post_id: post.id, attributes: { content: "同時のコメント" }) }
+
+      results = at_once(deletion, like_post(post), comment)
+
+      expect(results.first).to eq("OK")
+      expect(results.drop(1)).to all(be_in([ "OK", "POST_NOT_FOUND" ]))
+      expect(Group.exists?(group.id)).to be(false)
+      expect(Post.exists?(post.id)).to be(false)
+      expect(Comment.where(post_id: post.id)).to be_empty
+      expect(PostLike.where(post_id: post.id)).to be_empty
+      expect(Notification.exists?(existing.id)).to be(false)
+      expect(Notification.where(recipient_id: [ recipient.id, actor.id, other.id ])).to be_empty
+    end
+  end
+
+  it "同じ人からのフォロー3つは、すべて成功し、フォローも通知も1件" do
+    5.times do
+      follow = -> { FollowCreator.call(user: actor, target: recipient) }
+      expect(at_once(follow, follow, follow)).to eq([ "OK" ] * 3)
+      expect(Follow.where(follower: actor, following: recipient).count).to eq(1)
+      expect(Notification.where(recipient: recipient).pluck(:actor_id, :notification_type, :dedupe_key))
+        .to eq([ [ actor.id, "followed", "followed:#{actor.id}:#{recipient.id}" ] ])
+      FollowRemover.call(user: actor, target: recipient)
     end
   end
 

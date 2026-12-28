@@ -79,6 +79,20 @@ RSpec.describe "通知の API：POST /api/notifications/read", type: :request do
     expect(newer.reload.read_at).to be_nil
   end
 
+  it "他人の recipientId と既読日時を送っても、自分の通知だけを現在の日時で既読にする", openapi: false do
+    freeze_time do
+      own = notice
+      other = notice(recipient: @other)
+
+      read_notifications(untilId: other.id, recipientId: @other.id, readAt: 1.year.ago.iso8601(3))
+
+      expect(response).to have_http_status(:ok)
+      expect(own.reload.read_at).to eq(Time.current)
+      expect(other.reload.read_at).to be_nil
+      expect(response.parsed_body).to eq("readAt" => Time.current.utc.iso8601(3))
+    end
+  end
+
   it "存在しない id でも、その手前までの自分の未読だけが変わる", openapi: false do
     row = notice
     missing = row.id + 1
