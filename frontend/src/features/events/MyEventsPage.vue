@@ -44,18 +44,26 @@ watch(tab, () => void load(), { immediate: true })
 
 const panel = useTemplateRef<HTMLElement>('panel')
 
-// 一覧から外す。押したボタンごと消えてフォーカスが行き先を失ったら、タブの中身へ移す。
+// 押したボタンが画面から消えてフォーカスが行き先を失ったら、タブの中身へ移す。
 // ほかの所へ移っていたら、動かさない
-async function remove(id: number) {
-  items.value = items.value.filter((item) => item.id !== id)
+async function keepFocus() {
   await nextTick()
   if (document.activeElement === document.body) panel.value?.focus({ preventScroll: true })
 }
 
+function remove(id: number) {
+  items.value = items.value.filter((item) => item.id !== id)
+  void keepFocus()
+}
+
 function cancelFailed(id: number, error: ApiError) {
   const next = afterFailure(error)
-  if (next === 'remove') void remove(id)
-  if (next === 'reload') void load()
+  if (next === 'remove') remove(id)
+  if (next === 'reload') {
+    // 読み直しが終わるのは待たない（一覧は、読み直しを始めたところで消える）
+    void load()
+    void keepFocus()
+  }
 }
 
 onPostEvent((event) => {
