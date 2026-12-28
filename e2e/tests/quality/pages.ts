@@ -27,6 +27,7 @@ import {
 } from '../../fixtures/posts.ts'
 import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
+import { writeBookEvent } from '../../fixtures/my-events.ts'
 import {
   apply,
   eventDialog,
@@ -71,6 +72,10 @@ async function withRecord(page: Page) {
 // はみ出しを確かめるための、長い題名
 const longTitle = () =>
   newTitle('とても長い題名の本ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ')
+
+// 全体のテストで増えた長い表示名・本文と区別できる、毎回違う50文字の題名。
+const longEventTitle = () =>
+  newText('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(2)).replaceAll(' ', '').slice(-50)
 
 // 長い題名の本を作り、本のページを開く
 async function openBookPage(page: Page) {
@@ -192,6 +197,51 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '自分のイベント（長い題名と会場・参加予定）',
+    open: async (page) => {
+      await signUp(page)
+      const host = await signUpAnother(page)
+      try {
+        const values = await writeEvent(
+          host.page,
+          eventValues({
+            title: longEventTitle(),
+            locationType: 'venue',
+            venue: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(3),
+          }),
+        )
+        const path = await openPost(host.page, values.title)
+        await page.goto(path)
+        await apply(page)
+        await page.goto('/events?tab=upcoming')
+        await page.getByRole('link', { name: values.title, exact: true }).waitFor()
+        await page.getByRole('button', { name: '参加を取り消す', exact: true }).waitFor()
+      } finally {
+        await host.page.context().close()
+      }
+    },
+  },
+  {
+    name: '自分のイベント（0件）',
+    open: async (page) => {
+      await signUp(page)
+      await page.goto('/events?tab=upcoming')
+      await page.getByText('参加予定のイベントはありません', { exact: true }).waitFor()
+    },
+  },
+  {
+    name: '本のページの「イベント」タブ（長い題名）',
+    open: async (page) => {
+      await signUp(page)
+      await writeBookEvent(
+        page,
+        eventValues({
+          title: longEventTitle(),
+        }),
+      )
+    },
+  },
   {
     name: 'イベントの編集のモーダル（長い題名とURL）',
     open: async (page) => {
