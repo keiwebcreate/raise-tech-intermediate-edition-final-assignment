@@ -72,4 +72,79 @@ RSpec.describe CommentTreeDeleter do
     expect(sql.size).to eq(1)
     expect(sql.first).to match(/\ADELETE FROM `comments` WHERE `comments`\.`id` IN \(.+\) ORDER BY `comments`\.`id` DESC\z/)
   end
+
+  describe "その人のコメントを、下の返信ごと消す（delete_all_by。退会）" do
+    let(:leaver) { create(:user, id: 880_001) }
+
+    # parent の下に、ほかの人の返信を depth 段つなげる
+    def replies_under(parent, depth)
+      (1..depth).inject([ parent ]) { |list, _| list << create(:comment, parent_comment: list.last) }.drop(1)
+    end
+
+    def queries_of
+      queries = []
+      listener = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached] }
+      ActiveRecord::Base.uncached do
+        ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { yield }
+      end
+      queries
+    end
+
+    it "自分のコメントの下の20段の返信を消し、返信先ととなりの返信は残る" do
+      top = create(:comment, post: target)
+      mine = create(:comment, parent_comment: top, user: leaver)
+      deep = replies_under(mine, 20)
+      create(:comment_like, comment: deep.last)
+      sibling = create(:comment, parent_comment: top)
+      under_sibling = create(:comment, parent_comment: sibling)
+
+      described_class.delete_all_by(leaver)
+
+      expect(ids).to eq([ top.id, sibling.id, under_sibling.id ])
+      expect(CommentLike.count).to eq(0)
+    end
+
+    it "同じ並びに自分のコメントが2つ（上下の関係・別の枝）あっても消せる。ほかの並びとほかの投稿は残る" do
+      top = create(:comment, post: target)
+      upper = create(:comment, parent_comment: top, user: leaver)
+      middle = create(:comment, parent_comment: upper)
+      lower = create(:comment, parent_comment: middle, user: leaver)
+      replies_under(lower, 20)
+      branch = create(:comment, parent_comment: top)
+      separate = create(:comment, parent_comment: branch, user: leaver)
+      replies_under(separate, 2)
+      other_thread = chain(2)
+      elsewhere = create(:post)
+      own_top = create(:comment, post: elsewhere, user: leaver)
+      replies_under(own_top, 20)
+      remaining_elsewhere = chain(1, post: elsewhere)
+
+      described_class.delete_all_by(leaver)
+
+      expect(ids).to eq([ top.id, branch.id ] + other_thread.map(&:id) + remaining_elsewhere.map(&:id))
+    end
+
+    it "自分のコメントがなければ、何も消さない" do
+      list = chain(2)
+
+      described_class.delete_all_by(leaver)
+
+      expect(ids).to eq(list.map(&:id))
+    end
+
+    it "コメント（並び）が1件でも3件でも、SQL の本数は同じ" do
+      counts = [ 1, 3 ].map do |size|
+        author = create(:user)
+        size.times do
+          mine = create(:comment, post: create(:post), user: author)
+          replies_under(mine, 2)
+        end
+
+        queries_of { described_class.delete_all_by(author) }.size
+      end
+
+      expect(counts.last).to eq(counts.first)
+      expect(ids).to be_empty
+    end
+  end
 end
