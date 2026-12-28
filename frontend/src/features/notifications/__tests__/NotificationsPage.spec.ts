@@ -168,6 +168,28 @@ describe('NotificationsPage（S-14）', () => {
     expect(mark).toHaveBeenCalledExactlyOnceWith(30)
   })
 
+  it('画面を離れたあとに既読の返事が届いても、数を消して1回聞き直す', async () => {
+    const reading = deferred<string>()
+    const counting = deferred<number>()
+    mark.mockReturnValueOnce(reading.promise)
+    vi.mocked(fetchUnreadCount).mockReturnValueOnce(counting.promise)
+    const mounted = await mountPage()
+    mounted.store.count = 8
+    mounted.wrapper.unmount()
+    expect(mark).toHaveBeenCalledExactlyOnceWith(30)
+    expect(fetchUnreadCount).not.toHaveBeenCalled()
+
+    reading.resolve(READ)
+    await flushPromises()
+
+    expect(mounted.store.count).toBe(0)
+    expect(fetchUnreadCount).toHaveBeenCalledTimes(1)
+    counting.resolve(2)
+    await flushPromises()
+    expect(mounted.store.count).toBe(2)
+    expect(fetchUnreadCount).toHaveBeenCalledTimes(1)
+  })
+
   it('続きは cursor で読み、同じ readAt のものにも色を付け、既読をもう送らない', async () => {
     fetch
       .mockResolvedValueOnce(page([notification()], 'next'))

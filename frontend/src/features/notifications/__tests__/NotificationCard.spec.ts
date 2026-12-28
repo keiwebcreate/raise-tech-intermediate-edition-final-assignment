@@ -45,6 +45,60 @@ describe('NotificationCard', () => {
     expect(router.currentRoute.value.path).toBe('/posts/7')
   })
 
+  it('日時を押しても投稿へ1回だけ移る', async () => {
+    const { wrapper, router } = await mountCard()
+    const push = vi.spyOn(router, 'push')
+    await wrapper.get('time').trigger('click', { button: 0 })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/posts/7')
+    expect(push).toHaveBeenCalledExactlyOnceWith('/posts/7')
+  })
+
+  it('文のリンクを押してもカードの処理で二重に移らない', async () => {
+    const { wrapper, router } = await mountCard()
+    const push = vi.spyOn(router, 'push')
+    await wrapper.get('[data-test="notification-link"]').trigger('click', { button: 0 })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/posts/7')
+    expect(push).toHaveBeenCalledExactlyOnceWith('/posts/7')
+  })
+
+  it.each(
+    [
+      notification({ type: 'event_canceled', postId: null }),
+      notification({ type: 'event_application_revoked' }),
+      notification({ type: 'group_deleted' }),
+    ].flatMap((item) => ['article', 'time', '.text'].map((target) => ({ item, target }))),
+  )('$item.type の $target を押しても移らない', async ({ item, target }) => {
+    const { wrapper, router } = await mountCard(item)
+    const push = vi.spyOn(router, 'push')
+    await wrapper.get(target).trigger('click', { button: 0 })
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('通知の文字を選んでいる間は、カードを押しても移らない', async () => {
+    const { wrapper, router } = await mountCard(notification({ excerpt: 'コピーする書き出し' }))
+    document.body.append(wrapper.element)
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(wrapper.get('.excerpt').element)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const push = vi.spyOn(router, 'push')
+    try {
+      expect(selection.toString()).toBe('コピーする書き出し')
+      await wrapper.get('article').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/')
+      expect(push).not.toHaveBeenCalled()
+    } finally {
+      selection.removeAllRanges()
+      wrapper.element.remove()
+    }
+  })
+
   it.each([
     notification({ type: 'event_canceled', postId: null }),
     notification({ type: 'event_application_revoked' }),
