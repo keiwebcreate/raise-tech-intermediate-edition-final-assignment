@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiBookPlusOutline, mdiClose, mdiImageOutline } from '@mdi/js'
-import { computed, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
 
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
@@ -15,6 +15,7 @@ import {
 import EventFields from '@/features/events/EventFields.vue'
 import type { GroupOption } from '@/features/groups/groupsApi'
 import { toApiError } from '@/shared/api/errors'
+import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import RemainingCount from '@/shared/RemainingCount.vue'
@@ -101,10 +102,29 @@ const eventFields = ref(initialEventFields)
 // 直すときだけ、はじめの欄と比べる
 const eventBefore = editingEvent ? initialEventFields : undefined
 
+// 出す場所が「自分のタイムライン」に戻ったあとは、送る前に確かめる
+// （グループの人だけに見せるつもりの文を、気づかずに全員へ出さない）
+const confirming = ref(false)
+const confirmFrom = ref('') // 外れたグループの名前
+const sendButton = useTemplateRef<{ $el: HTMLElement }>('sendButton')
+
 function onSubmit() {
-  if (!canSubmit.value) return
-  attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
+  return send(false)
+}
+
+// confirmed は、確認の「投稿する」を選んだあと
+function send(confirmed: boolean) {
+  // 送っている間の送り直しでは、確認も出さない
+  if (!canSubmit.value || submitting.value) return
   const invalid = isEvent.value ? validateEvent(eventFields.value, new Date(), eventBefore) : {}
+  const from = confirmed ? undefined : placeField.value?.droppedFrom
+  // 誤りがあるときは確認を出さず、下の submit で欄の下に出す
+  if (from !== undefined && Object.keys(invalid).length === 0) {
+    confirmFrom.value = from
+    confirming.value = true
+    return
+  }
+  attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
   return submit(invalid, async () => {
     if (props.post) {
       // イベントは、変えた項目だけを送る。何も変えていなければ、event ごと送らない
@@ -139,6 +159,27 @@ function onSubmit() {
     }
     emit('done')
   })
+}
+
+// 確認を閉じたあとの戻り先は、いつも「投稿する」（開くボタンがないダイアログなので、自分で戻す）
+function focusSendButton() {
+  sendButton.value?.$el.focus({ preventScroll: true })
+}
+
+async function confirmOutside() {
+  if (!confirming.value) return // 続けて押しても1回
+  confirming.value = false
+  await send(true)
+  // 送っている間はボタンを押せないので、送れなかったあとで戻す。欄の誤りへ移ったときは動かさない
+  await nextTick()
+  if (Object.keys(errors.value).length === 0) focusSendButton()
+}
+
+// 「戻る」・Esc・外を押す：何も送らない
+async function cancelConfirm() {
+  confirming.value = false
+  await nextTick()
+  focusSendButton()
 }
 
 // グループを抜けていて断られたら、選べる場所を読み直してから、失敗を出す。
@@ -269,6 +310,7 @@ defineExpose({
       </div>
       <RemainingCount :remaining="remaining" />
       <v-btn
+        ref="sendButton"
         type="submit"
         color="primary"
         rounded="pill"
@@ -280,6 +322,14 @@ defineExpose({
     </div>
     <!-- モーダルは body の下に出るので、中のフォームは入れ子にならない -->
     <BookPickerDialog v-model="picking" @pick="book = $event" />
+    <ConfirmDialog
+      :model-value="confirming"
+      :message="`「${confirmFrom}」のメンバーではなくなったため、グループには投稿できません。自分のタイムラインに投稿すると、ログインしている人全員に公開されます。投稿しますか？`"
+      confirm-label="投稿する"
+      cancel-label="戻る"
+      @update:model-value="cancelConfirm"
+      @confirm="confirmOutside"
+    />
   </form>
 </template>
 

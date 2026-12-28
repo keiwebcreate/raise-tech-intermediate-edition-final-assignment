@@ -13,9 +13,10 @@ const OUTSIDE = 0 // グループの id は 1 から
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const groups = shallowRef<GroupOption[]>([]) // 読めているときだけ入る
 
-// 選んでいたグループが使えなくなって、自分のタイムラインに戻したときの文。
-// 黙って全員に公開しないように出し続け、グループを選び直すか、投稿できたら消す
-const dropped = ref('')
+// 選んでいたグループが使えなくなって、自分のタイムラインに戻したときの、そのグループの名前と
+// 出す文。黙って全員に公開しないように出し続け、グループを選び直すか、投稿できたら消す。
+// ある間は、投稿の前に確かめる（PostForm）
+const dropped = shallowRef<{ from: string; message: string } | null>(null)
 const DROPPED = '「自分のタイムライン」に戻しました。ログインしている人全員が見られます'
 
 let asked = 0 // 何回目の読み込みか
@@ -44,7 +45,8 @@ async function load(reloading: boolean) {
     // 名前や参加方法が変わっていることがあるので、新しく届いたものに入れ替える
     const fresh = found.find((group) => group.id === selected.id)
     if (!fresh) {
-      dropped.value = reloading || loaded ? DROPPED : `このグループには投稿できません。${DROPPED}`
+      const message = reloading || loaded ? DROPPED : `このグループには投稿できません。${DROPPED}`
+      dropped.value = { from: selected.name, message }
     }
     emit('update:modelValue', fresh ?? null)
   }
@@ -56,14 +58,16 @@ void load(false)
 watch(
   () => props.modelValue,
   (place) => {
-    if (place) dropped.value = ''
+    if (place) dropped.value = null
   },
 )
 
 defineExpose({
   reload: () => load(true), // 失敗しても投げない
+  // 戻した1行を出している間の、外れたグループの名前
+  droppedFrom: computed(() => dropped.value?.from),
   clearDropped: () => {
-    dropped.value = ''
+    dropped.value = null
   },
 })
 
@@ -96,7 +100,7 @@ const hint = computed(() => {
 
 // 参加中のグループがない人には出さない。ただし、戻したことが分かるように、そのときは残す
 const visible = computed(
-  () => props.modelValue !== null || dropped.value !== '' || groups.value.length > 0,
+  () => props.modelValue !== null || dropped.value !== null || groups.value.length > 0,
 )
 </script>
 
@@ -135,7 +139,7 @@ const visible = computed(
       :class="['dropped', { shown: dropped }]"
       :data-test="dropped ? 'place-dropped' : undefined"
     >
-      {{ dropped }}
+      {{ dropped?.message }}
     </p>
     <div v-if="status === 'failed'" class="failed">
       <span role="alert">グループを読み込めませんでした</span>
