@@ -381,4 +381,129 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
       expect_user_gone(leaver.id)
     end
   end
+
+  # ---- 13〜15：ほかの人が「取り消す」側
+  # 自然に競わせると、重なる瞬間が短すぎて当たらないので、順番を固定する。
+  # 本体の接続が行の一部を先につかんで、取り消しと退会の両方を途中で待たせてから放す。
+  # 取り消しが先の順は、取り消しの DELETE があとで変える索引の1件を、退会が先の順（14・15）は行の本体をつかむ
+
+  def crowd(size)
+    now = Time.current
+    token = SecureRandom.hex(3)
+    User.insert_all!(Array.new(size) do |index|
+      { email: "crowd-#{token}-#{index}@example.com", username: "c#{token}#{index}", display_name: "まとめて",
+        display_name_normalized: "まとめて", password_digest: "x", created_at: now, updated_at: now }
+    end)
+    User.where("username LIKE ?", "c#{token}%").order(:id).to_a.tap { |users| @user_ids.concat(users.map(&:id)) }
+  end
+
+  # このテストの DB で、ロックを待っている所の一覧（待っている表と索引と、相手がつかんでいる索引）
+  def lock_waits
+    sql = <<~SQL
+      SELECT r.OBJECT_NAME AS waiting_table, r.INDEX_NAME AS waiting_index, b.INDEX_NAME AS blocking_index
+      FROM performance_schema.data_lock_waits w
+      JOIN performance_schema.data_locks r ON r.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+      JOIN performance_schema.data_locks b ON b.ENGINE_LOCK_ID = w.BLOCKING_ENGINE_LOCK_ID
+      WHERE r.OBJECT_SCHEMA = DATABASE()
+    SQL
+    ActiveRecord::Base.uncached { ActiveRecord::Base.connection.select_all(sql).to_a }
+  end
+
+  def wait_for_lock_waits(size, thread)
+    deadline = 10.seconds.from_now
+    loop do
+      waits = lock_waits
+      return waits if waits.size >= size
+
+      raise "ロック待ちが #{size} 件になりません: #{waits.inspect}" if thread.join(0.01) || Time.current > deadline
+    end
+  end
+
+  # table の id の行のうち、index の1件だけを共有ロックしておき、first（:cancel か :withdraw）の側から順に始めて、
+  # 両方が待ったら放す。[退会の結果, 取り消しの結果] を返す
+  def crossed(leaver, table:, index:, column:, value:, id:, first: :cancel, &cancel)
+    jobs = { cancel: -> { measured_operation(:cancel) { cancel.call } }, withdraw: withdraw(leaver) }
+    second = first == :cancel ? :withdraw : :cancel
+    threads = {}
+    ActiveRecord::Base.transaction(isolation: :read_committed) do
+      held = ActiveRecord::Base.connection.select_values(
+        "SELECT id FROM #{table} FORCE INDEX (#{index}) WHERE #{column} = #{value.to_i} AND id = #{id.to_i} FOR SHARE"
+      )
+      expect(held).to eq([ id ])
+      threads[first] = Thread.new { at_once(jobs[first]).first }
+      wait_for_lock_waits(1, threads[first])
+      threads[second] = Thread.new { at_once(jobs[second]).first }
+      wait_for_lock_waits(2, threads[second])
+    end
+    [ threads[:withdraw].value, threads[:cancel].value ]
+  ensure
+    threads&.each_value(&:join)
+  end
+
+  # 取り消しが先（索引の1件で止める）と、退会が先（行の本体で止める）の両方の順
+  def both_orders(index)
+    { cancel: index, withdraw: "PRIMARY" }
+  end
+
+  it "13. 自分へのフォローを、ほかの人がやめる" do
+    5.times do
+      leaver = person
+      followers = crowd(300)
+      Follow.insert_all!(followers.map { |user| { follower_id: user.id, following_id: leaver.id, created_at: Time.current } })
+      canceling = followers[150]
+      row = Follow.find_by!(follower_id: canceling.id, following_id: leaver.id)
+
+      withdrawn, canceled = crossed(leaver, table: "follows", index: "index_follows_on_follower_id_and_id",
+                                            column: "follower_id", value: canceling.id, id: row.id) do
+        FollowRemover.call(user: canceling, target: leaver)
+      end
+
+      expect(withdrawn).to eq("OK")
+      expect_only([ canceled ], "USER_NOT_FOUND")
+      expect(Follow.where(following_id: leaver.id)).to be_empty
+      expect_user_gone(leaver.id)
+    end
+  end
+
+  it "14. 自分の投稿のいいねを、ほかの人が取り消す" do
+    both_orders("index_post_likes_on_post_id_and_id").to_a.product((1..5).to_a).each do |(first, index), _round|
+      leaver = person
+      target = create(:post, user: leaver)
+      likers = crowd(300)
+      PostLike.insert_all!(likers.map { |user| { post_id: target.id, user_id: user.id, created_at: Time.current } })
+      canceling = likers[150]
+      row = PostLike.find_by!(post_id: target.id, user_id: canceling.id)
+
+      withdrawn, canceled = crossed(leaver, table: "post_likes", index: index, first: first,
+                                            column: "post_id", value: target.id, id: row.id) do
+        PostLikeRemover.call(user: canceling, post_id: target.id)
+      end
+
+      expect(withdrawn).to eq("OK")
+      expect_only([ canceled ], "POST_NOT_FOUND")
+      expect(PostLike.where(post_id: target.id)).to be_empty
+      expect_user_gone(leaver.id)
+    end
+  end
+
+  it "15. ほかの人の投稿にある自分のコメントのいいねを、ほかの人が取り消す" do
+    both_orders("index_comment_likes_on_comment_id_and_id").to_a.product((1..5).to_a).each do |(first, index), _round|
+      leaver, owner = people(2)
+      comment = create(:comment, post: create(:post, user: owner), user: leaver)
+      likers = crowd(300)
+      CommentLike.insert_all!(likers.map { |user| { comment_id: comment.id, user_id: user.id, created_at: Time.current } })
+      canceling = likers[150]
+      row = CommentLike.find_by!(comment_id: comment.id, user_id: canceling.id)
+
+      withdrawn, canceled = crossed(leaver, table: "comment_likes", index: index, first: first,
+                                            column: "comment_id", value: comment.id, id: row.id) do
+        CommentLikeRemover.call(user: canceling, comment_id: comment.id)
+      end
+
+      expect(withdrawn).to eq("OK")
+      expect_only([ canceled ], "COMMENT_NOT_FOUND")
+      expect(CommentLike.where(comment_id: comment.id)).to be_empty
+      expect_user_gone(leaver.id)
+    end
+  end
 end
