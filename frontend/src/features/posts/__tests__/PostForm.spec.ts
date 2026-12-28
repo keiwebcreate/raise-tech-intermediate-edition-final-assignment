@@ -1,6 +1,6 @@
-import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
+import { config, enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import type { EffectScope } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
 
 vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
@@ -21,7 +21,16 @@ import { post, postDetail } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 import { fillEvent } from '../../events/__tests__/fillEvent'
 import { eventInput, eventDetail, eventSummary } from '../../events/__tests__/fixtures'
-import { approvalGroup, choosePlace, deferred, openGroup, placeCombobox } from './postPlaceHelpers'
+import {
+  approvalGroup,
+  choosePlace,
+  deferred,
+  dismiss,
+  openConfirms,
+  openGroup,
+  placeCombobox,
+  theConfirm,
+} from './postPlaceHelpers'
 
 vi.mock('@/features/posts/postsApi')
 
@@ -246,9 +255,13 @@ describe('PostForm（投稿の入力欄）', () => {
         )
         expect(button.attributes('disabled')).toBeUndefined()
         expect(wrapper.emitted('done')).toBeUndefined()
-        // 本人が押し直して初めて外へ送る。入力と番号も確認する。
+        // 本人が押し直し、確認で「投稿する」を選んで初めて外へ送る。入力と番号も確認する。
         vi.mocked(postsApi.createPost).mockResolvedValueOnce(post())
         await submit()
+        const confirm = theConfirm()
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        await confirm.get('[data-test="confirm"]').trigger('click')
+        await flushPromises()
         expect(postsApi.createPost).toHaveBeenCalledTimes(2)
         const [first, second] = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
         expect(first).toMatchObject({ groupId: openGroup.id })
@@ -312,6 +325,349 @@ describe('PostForm（投稿の入力欄）', () => {
         expect(fetchPostableGroups).toHaveBeenCalledTimes(3)
       },
     )
+
+    describe('出す場所が戻ったあとの、投稿の前の確認（5.7）', () => {
+      const TEXT = 'グループだけに見せる文'
+      const notMember = () =>
+        new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません')
+      const offline = () => new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+      const question = (name: string) =>
+        `「${name}」のメンバーではなくなったため、グループには投稿できません。自分のタイムラインに投稿すると、ログインしている人全員に公開されます。投稿しますか？`
+      const outside = (kind: Kind) => ({
+        content: TEXT,
+        ...(kind === 'event' && { event: eventInput() }),
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
+
+      type Kind = 'normal' | 'event'
+      // 戻る道は3つ：409 のあとの読み直し・はじめの読み込み・「もう一度読み込む」
+      type Way = '409' | 'first' | 'button'
+      const WAY_NAMES = {
+        '409': '409 のあとの読み直し',
+        first: 'はじめの読み込み',
+        button: '「もう一度読み込む」',
+      }
+      const KINDS = ['normal', 'event'] as const
+
+      // 本文（とイベントの項目）を入れて、出す場所が「自分のタイムライン」に戻った状態にする。
+      // sends() は、そのあとで送ったもの
+      async function drop(
+        way: Way,
+        {
+          kind = 'normal',
+          group = openGroup,
+          props = {},
+        }: { kind?: Kind; group?: GroupOption; props?: Record<string, unknown> } = {},
+      ) {
+        const load = vi.mocked(fetchPostableGroups)
+        load.mockResolvedValue([openGroup, approvalGroup].filter((item) => item.id !== group.id))
+        vi.mocked(postsApi.createPost).mockResolvedValue(post())
+        if (way === '409') {
+          load.mockResolvedValueOnce([openGroup, approvalGroup])
+          vi.mocked(postsApi.createPost).mockRejectedValueOnce(notMember())
+        }
+        if (way === 'button') load.mockRejectedValueOnce(new Error('offline'))
+        const mounted = await setup({
+          kind,
+          ...(way !== '409' && { initialGroup: group }),
+          ...props,
+        })
+        const { wrapper, textarea, submit } = mounted
+        if (way === '409') await choosePlace(wrapper, group.name)
+        await textarea.setValue(TEXT)
+        if (kind === 'event') await fillEvent(wrapper.getComponent({ name: 'EventFields' }))
+        if (way === '409') await submit()
+        if (way === 'button') {
+          await wrapper.get('[data-test="reload-places"]').trigger('click')
+          await flushPromises()
+        }
+        const line = () => wrapper.find('[data-test="place-dropped"]')
+        expect(line().exists()).toBe(true)
+        const before = vi.mocked(postsApi.createPost).mock.calls.length
+        const sends = () =>
+          vi
+            .mocked(postsApi.createPost)
+            .mock.calls.slice(before)
+            .map(([input]) => JSON.parse(JSON.stringify(input)))
+        return { ...mounted, line, sends }
+      }
+
+      async function answerYes() {
+        await theConfirm().get('[data-test="confirm"]').trigger('click')
+        await flushPromises()
+      }
+
+      it.each(
+        KINDS.flatMap((kind) =>
+          (['409', 'first', 'button'] as const).map((way) => ({
+            kind,
+            way,
+            name: WAY_NAMES[way],
+            group: way === 'button' ? approvalGroup : openGroup,
+          })),
+        ),
+      )(
+        '$kind（戻り方=$name）：戻ったあとに「投稿する」を押すと、確認を出すだけで送らない',
+        async ({ kind, way, group }) => {
+          const { submit, line, sends } = await drop(way, { kind, group })
+          const shown = line().text()
+          await submit()
+          const confirm = theConfirm()
+          expect(confirm.get('.v-card-text').text()).toBe(question(group.name))
+          const yes = confirm.get('[data-test="confirm"]')
+          expect(yes.text()).toBe('投稿する')
+          expect(yes.classes()).not.toContain('bg-error')
+          expect(confirm.get('[data-test="cancel"]').text()).toBe('戻る')
+          expect(sends()).toEqual([])
+          expect(line().text()).toBe(shown)
+        },
+      )
+
+      it('戻るたびに、そのとき外れたグループの名前で確かめる', async () => {
+        const { wrapper, submit, line, sends } = await drop('409')
+        vi.mocked(fetchPostableGroups).mockResolvedValue([])
+        await choosePlace(wrapper, approvalGroup.name)
+        vi.mocked(postsApi.createPost).mockRejectedValueOnce(notMember())
+        await submit()
+        expect(line().exists()).toBe(true)
+        expect(sends()).toHaveLength(1)
+        await submit()
+        expect(theConfirm().get('.v-card-text').text()).toBe(question(approvalGroup.name))
+        expect(sends()).toHaveLength(1)
+      })
+
+      it.each(KINDS)(
+        '%s：確認の「投稿する」で閉じて、groupId なしで1回だけ送り、1行を消す',
+        async (kind) => {
+          const { wrapper, submit, line, sends } = await drop('first', { kind })
+          await submit()
+          await answerYes()
+          expect(openConfirms()).toHaveLength(0)
+          expect(sends()).toEqual([outside(kind)])
+          expect(line().exists()).toBe(false)
+          expect(wrapper.emitted('done')).toHaveLength(1)
+        },
+      )
+
+      it('確認を経て投稿できたあとの、次の投稿では確認を出さない', async () => {
+        const { textarea, submit, line, sends } = await drop('409')
+        await submit()
+        await answerYes()
+        expect(line().exists()).toBe(false)
+        await textarea.setValue('次の投稿')
+        await submit()
+        expect(openConfirms()).toHaveLength(0)
+        expect(sends()).toHaveLength(2)
+        expect(sends()[1]).toMatchObject({ content: '次の投稿' })
+      })
+
+      it.each(KINDS)('%s：確認の「投稿する」を続けて押しても、送るのは1回', async (kind) => {
+        const { submit, sends } = await drop('first', { kind })
+        const pending = deferred<postsApi.Post>()
+        vi.mocked(postsApi.createPost).mockReturnValue(pending.promise)
+        await submit()
+        const yes = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]').element
+        // 画面が描き直される前の2回目
+        yes.click()
+        yes.click()
+        await flushPromises()
+        // 送っている間にフォームを送り直しても、確認も送信も増えない
+        await submit()
+        expect(openConfirms()).toHaveLength(0)
+        expect(sends()).toHaveLength(1)
+        pending.resolve(post())
+        await flushPromises()
+      })
+
+      it.each(KINDS)(
+        '%s：確認のあとに送れなければ文と1行が残り、次に押すとまた確認する',
+        async (kind) => {
+          const { wrapper, textarea, submit, line, sends } = await drop('first', { kind })
+          const shown = line().text()
+          vi.mocked(postsApi.createPost).mockRejectedValue(offline())
+          await submit()
+          await answerYes()
+          expect(wrapper.get('.v-alert').text()).toBe(NETWORK_ERROR_MESSAGE)
+          expect((textarea.element as HTMLTextAreaElement).value).toBe(TEXT)
+          expect(line().text()).toBe(shown)
+          await submit()
+          theConfirm()
+          expect(sends()).toHaveLength(1)
+          await answerYes()
+          expect(sends()).toEqual([outside(kind), outside(kind)])
+          expect(sends()[1]).toEqual(sends()[0])
+        },
+      )
+
+      it.each(
+        KINDS.flatMap((kind) =>
+          (['「戻る」', 'Esc', '外を押す'] as const).map((how) => ({ kind, how })),
+        ),
+      )(
+        '$kind（やめ方=$how）：確認をやめると何も送らず、入力が残り、フォーカスが「投稿する」に戻る',
+        async ({ kind, how }) => {
+          // transition を差し替えたままだと、Vuetify が暗い所（外）を押されたと分からないので、本物にする
+          const stubs = config.global.stubs
+          onTestFinished(() => {
+            config.global.stubs = stubs
+          })
+          if (how === '外を押す') config.global.stubs = { ...stubs, transition: false }
+          vi.mocked(postsApi.uploadImage).mockResolvedValue({
+            key: 'tmp/1/photo.webp',
+            url: 'https://example.com/photo.webp',
+          })
+          const mounted = await drop('409', { kind, props: { initialBook: book } })
+          const { wrapper, textarea, button, submit, line, sends } = mounted
+          const { pickFiles, sources, attached } = mounted
+          await pickFiles(new File(['image'], 'photo.jpg', { type: 'image/jpeg' }))
+          const state = () => ({
+            text: (textarea.element as HTMLTextAreaElement).value,
+            book: attached().text(),
+            images: sources(),
+            events: wrapper.findAll<HTMLInputElement>('input[name^="event."]').map((input) => ({
+              name: input.attributes('name'),
+              value: input.element.value,
+              checked: input.element.checked,
+            })),
+            selections: wrapper.findAll('.v-select__selection').map((select) => select.text()),
+            line: line().text(),
+          })
+          const before = state()
+          // 利用者がボタンを押したときは、ボタンにフォーカスがある
+          const send = button.element as HTMLButtonElement
+          send.focus()
+          await submit()
+          const back = theConfirm().get('[data-test="cancel"]').element as HTMLButtonElement
+          back.focus()
+          expect(document.activeElement).toBe(back)
+          await dismiss(how)
+          expect(openConfirms()).toHaveLength(0)
+          expect(sends()).toEqual([])
+          expect(state()).toEqual(before)
+          expect(wrapper.emitted('done')).toBeUndefined()
+          expect(document.activeElement).toBe(send)
+          // やめただけなので、次に押すとまた確認する
+          await submit()
+          theConfirm()
+          expect(sends()).toEqual([])
+        },
+      )
+
+      it('入力欄が2つあっても、押したほうの確認だけが出て、その欄の文を送る', async () => {
+        vi.mocked(fetchPostableGroups).mockResolvedValue([])
+        vi.mocked(postsApi.createPost).mockResolvedValue(post())
+        const top = await setup({ initialGroup: openGroup })
+        const modal = await setup({ initialGroup: approvalGroup })
+        await top.textarea.setValue('上の欄の文')
+        await modal.textarea.setValue('モーダルの文')
+        await modal.submit()
+        expect(theConfirm().get('.v-card-text').text()).toBe(question(approvalGroup.name))
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        await answerYes()
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(postsApi.createPost).mock.calls[0]?.[0].content).toBe('モーダルの文')
+        expect((top.textarea.element as HTMLTextAreaElement).value).toBe('上の欄の文')
+        await top.submit()
+        expect(theConfirm().get('.v-card-text').text()).toBe(question(openGroup.name))
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+      })
+
+      // 誤りがある間は、今と同じ誤りだけ。直してから押すと確認が出る
+      it.each(
+        KINDS.flatMap((kind) =>
+          (['空の本文', '281文字', '画像を送っている間'] as const).map((wrong) => ({
+            kind,
+            wrong,
+          })),
+        ),
+      )('$kind（誤り=$wrong）：確認を出さず、直すと確認する', async ({ kind, wrong }) => {
+        const upload = deferred<{ key: string; url: string }>()
+        vi.mocked(postsApi.uploadImage).mockReturnValue(upload.promise)
+        const { textarea, button, submit, remaining, pickFiles, sends } = await drop('first', {
+          kind,
+        })
+        if (wrong === '空の本文') await textarea.setValue('　\n')
+        if (wrong === '281文字') await textarea.setValue('あ'.repeat(281))
+        if (wrong === '画像を送っている間')
+          await pickFiles(new File(['image'], 'photo.jpg', { type: 'image/jpeg' }))
+        await submit()
+        expect(openConfirms()).toHaveLength(0)
+        expect(sends()).toEqual([])
+        expect(button.attributes('disabled')).toBeDefined()
+        const count = {
+          空の本文: '残り 280',
+          '281文字': '残り -1',
+          画像を送っている間: `残り ${280 - [...TEXT].length}`,
+        }[wrong]
+        expect(remaining().text()).toBe(count)
+        await textarea.setValue(TEXT)
+        upload.resolve({ key: 'tmp/1/photo.webp', url: 'https://example.com/photo.webp' })
+        await flushPromises()
+        await submit()
+        theConfirm()
+        expect(sends()).toEqual([])
+      })
+
+      it('イベントの項目に誤りがあれば確認を出さず欄の下に出し、直すと確認する', async () => {
+        const { wrapper, submit, sends } = await drop('first', { kind: 'event' })
+        const title = wrapper.get<HTMLInputElement>('input[name="event.title"]')
+        await title.setValue('')
+        await submit()
+        expect(openConfirms()).toHaveLength(0)
+        expect(sends()).toEqual([])
+        expect(wrapper.text()).toContain('題名を入力してください')
+        expect(document.activeElement).toBe(title.element)
+        await title.setValue('1月の読書会')
+        await submit()
+        theConfirm()
+        expect(sends()).toEqual([])
+      })
+
+      it.each(KINDS)('%s：ふつうの投稿では、外でもグループでも確認を出さない', async (kind) => {
+        vi.mocked(postsApi.createPost).mockResolvedValue(post())
+        for (const group of [undefined, openGroup]) {
+          const { wrapper, textarea, submit } = await setup({ kind, initialGroup: group })
+          await textarea.setValue(TEXT)
+          if (kind === 'event') await fillEvent(wrapper.getComponent({ name: 'EventFields' }))
+          await submit()
+          expect(openConfirms()).toHaveLength(0)
+        }
+        const inputs = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input.groupId)
+        expect(inputs).toEqual([undefined, openGroup.id])
+      })
+
+      it.each(KINDS.flatMap((kind) => [false, true].map((back) => ({ kind, back }))))(
+        '$kind：グループを選び直したあとは確認を出さない（自分で外に替える=$back）',
+        async ({ kind, back }) => {
+          const { wrapper, submit, line, sends } = await drop('409', { kind })
+          await choosePlace(wrapper, approvalGroup.name)
+          expect(line().exists()).toBe(false)
+          if (back) await choosePlace(wrapper, '自分のタイムライン')
+          await submit()
+          expect(openConfirms()).toHaveLength(0)
+          expect(sends()).toEqual([
+            back ? outside(kind) : { ...outside(kind), groupId: approvalGroup.id },
+          ])
+        },
+      )
+
+      it.each(KINDS)('%s の編集では、確認を出さずに保存する', async (kind) => {
+        vi.mocked(fetchPostableGroups).mockResolvedValue([])
+        vi.mocked(postsApi.updatePost).mockResolvedValue(post())
+        const { submit } = await setup({
+          post: postDetail({
+            group: openGroup,
+            ...(kind === 'event' && {
+              type: 'event',
+              event: eventDetail({ onlineUrl: 'https://meet.example/reading' }),
+            }),
+          }),
+        })
+        await submit()
+        expect(openConfirms()).toHaveLength(0)
+        expect(postsApi.updatePost).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 
   describe('イベントの編集（#92）', () => {

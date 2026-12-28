@@ -109,6 +109,8 @@ test('承認制への投稿はメンバーだけが読め、退会後の書き�
     await openCompose(b.page)
     const dialog = composeDialog(b.page)
     await choosePostPlace(b.page, dialog, name)
+    const placeHint = dialog.getByText('このグループのメンバーだけが見られます', { exact: true })
+    await expect(placeHint).toBeVisible()
     const textbox = dialog.getByRole('textbox', { name: '本文', exact: true })
     await textbox.fill(draftText)
     const membershipPage = await b.page.context().newPage()
@@ -134,15 +136,38 @@ test('承認制への投稿はメンバーだけが読め、退会後の書き�
     expect(rejected.status()).toBe(409)
     expect(await rejected.json()).toMatchObject({ code: 'NOT_GROUP_MEMBER' })
     await expect(textbox).toHaveValue(draftText)
-    await expect(dialog.getByRole('alert')).toHaveText('このグループには投稿できません')
+    // 欄の下の説明の入れ物も role="alert" なので、赤い枠だけに絞る。
+    const rejection = dialog.locator('.v-alert')
+    await expect(rejection).toHaveCount(1)
+    await expect(rejection).toHaveText('このグループには投稿できません')
     await expect(dialog.locator('[data-test="place-dropped"]')).toHaveText(
       '「自分のタイムライン」に戻しました。ログインしている人全員が見られます',
     )
     await expect(dialog.getByRole('combobox', { name: '出す場所', exact: true })).toHaveValue(
       '自分のタイムライン',
     )
+    // グループ向けの説明が残ると、公開の範囲を見誤る。
+    await expect(placeHint).toBeHidden()
     await expect(dialog.getByRole('button', { name: '投稿する', exact: true })).toBeEnabled()
     expect(sent).toEqual([expect.objectContaining({ content: draftText, groupId: group.id })])
+
+    // 戻ったあとの「投稿する」は確認を出すだけ。「戻る」なら送らず、書きかけが残る。
+    const submit = dialog.getByRole('button', { name: '投稿する', exact: true })
+    await submit.click()
+    // 確認は投稿のモーダルの外に出るので、画面全体から探す。
+    const confirmation = b.page.getByRole('dialog', { name: '確認', exact: true })
+    await expect(confirmation).toContainText(
+      `「${name}」のメンバーではなくなったため、グループには投稿できません。自分のタイムラインに投稿すると、ログインしている人全員に公開されます。投稿しますか？`,
+    )
+    await expect(confirmation.getByRole('button', { name: '投稿する', exact: true })).toBeVisible()
+    await confirmation.getByRole('button', { name: '戻る', exact: true }).click()
+    await expect(confirmation).toBeHidden()
+    await expect(textbox).toHaveValue(draftText)
+    await expect(dialog.locator('[data-test="place-dropped"]')).toHaveText(
+      '「自分のタイムライン」に戻しました。ログインしている人全員が見られます',
+    )
+    await expect(submit).toBeFocused()
+    expect(sent).toHaveLength(1)
 
     // 公開一覧と、A が読めるグループ一覧を、対照投稿つきで確認する。
     const outsideReply = listReply(page, '/api/timeline', 'all')

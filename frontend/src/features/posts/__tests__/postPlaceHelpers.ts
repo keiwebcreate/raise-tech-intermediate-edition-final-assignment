@@ -1,4 +1,5 @@
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { expect } from 'vitest'
 
 import type { GroupOption } from '@/features/groups/groupsApi'
 
@@ -37,5 +38,45 @@ export async function choosePlace(wrapper: Pick<VueWrapper, 'findAll'>, name: st
   )
   if (!option) throw new Error(`出す場所の選択肢がありません: ${name}`)
   option.click()
+  await flushPromises()
+}
+
+// いま開いている確認のダイアログ。閉じたあとも中身が残ることがあるので、開いているものだけを数える
+export const openConfirms = () =>
+  new DOMWrapper(document.body)
+    .findAll('[role="dialog"][aria-label="確認"]')
+    .filter((dialog) => dialog.classes().includes('v-overlay--active'))
+
+export function theConfirm() {
+  const dialogs = openConfirms()
+  expect(dialogs, '確認が1つだけ出ていること').toHaveLength(1)
+  return dialogs[0]!
+}
+
+// Vuetify は、Esc を受ける順番と、外を押したあとの閉じる処理を setTimeout で後に回す
+const nextTask = () => new Promise((resolve) => setTimeout(resolve))
+
+// 利用者の3通りのやめ方。「戻る」・Esc・外（暗い所）を押す
+export const DISMISSALS = {
+  '「戻る」': async (dialog: ReturnType<typeof theConfirm>) => {
+    await dialog.get('[data-test="cancel"]').trigger('click')
+  },
+  Esc: async () => {
+    await nextTask()
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+  },
+  外を押す: async (dialog: ReturnType<typeof theConfirm>) => {
+    await nextTask()
+    const scrim = dialog.get('.v-overlay__scrim').element
+    scrim.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    scrim.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  },
+}
+
+export async function dismiss(how: keyof typeof DISMISSALS) {
+  await DISMISSALS[how](theConfirm())
+  await nextTask()
   await flushPromises()
 }
