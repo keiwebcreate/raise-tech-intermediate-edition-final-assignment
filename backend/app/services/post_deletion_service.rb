@@ -3,7 +3,7 @@
 # 通知は、中止の知らせ以外を消す（残る中止の通知は、DB が post_id を NULL にする）
 class PostDeletionService
   def self.call(user:, post_id:)
-    # 通知の索引で、別の投稿の削除と待ち合わないように READ COMMITTED にする（database-design.md 6.1 の6）
+    # 通知の索引で、別の投稿の削除と待ち合わないように READ COMMITTED にする（database-design.md 6.1 の9）
     Post.transaction(isolation: :read_committed) do
       # ★id だけで行をロックしてから、消してよい人かを確かめる。ロックの前にふつうの読み取りをすると、
       # ロックを待つ間に足された画像が見えず、ファイルが残る
