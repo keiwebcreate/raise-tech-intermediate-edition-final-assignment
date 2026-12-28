@@ -122,7 +122,7 @@ class AccountDeletionService
     # ここで作る取り消しの知らせは、した人が本人なので、下の users の削除で消える
     EventParticipationService.withdraw_all(user: account, events: Event.all)
     CommentTreeDeleter.delete_all_by(account) # ほかの人の投稿に書いたコメント。下の返信も消える
-    keys += lock_cover_keys(account) + [ account.icon_image_key ].compact
+    keys += lock_cover_keys(account) + [ account.icon_image_key ].compact # 記事の下書きの画像も、作るときにここへ足す
 
     # いいね・本棚・フォロー・終わったイベントの申し込み・メンバーの行・トークン・通知は、DB の連鎖削除で消える
     User.where(id: account.id).delete_all
