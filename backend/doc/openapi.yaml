@@ -259,6 +259,143 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/auth/withdraw":
+    post:
+      summary: withdraw
+      tags:
+      - Api::Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+              required:
+              - password
+      responses:
+        '204':
+          description: 204 で、本人を消して、2つの Cookie を消す
+        '422':
+          description: パスワードが違うと 422 で、何も消さず、Cookie もそのまま
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+        '429':
+          description: 失敗が10回たまっていると、正しいパスワードでも 429 で、何も消さない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/auth/withdrawal_preview":
+    get:
+      summary: withdrawal_preview
+      tags:
+      - Api::Auth
+      responses:
+        '200':
+          description: 200 で、消えるグループ・中止になるイベント・取り消しになる申し込みを返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        memberCount:
+                          type: integer
+                      required:
+                      - id
+                      - name
+                      - memberCount
+                  hostedEvents:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        postId:
+                          type: integer
+                        title:
+                          type: string
+                        startsAt:
+                          type: string
+                        endsAt:
+                          type: string
+                        participantCount:
+                          type: integer
+                        waitingCount:
+                          type: integer
+                      required:
+                      - postId
+                      - title
+                      - startsAt
+                      - endsAt
+                      - participantCount
+                      - waitingCount
+                  applications:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        postId:
+                          type: integer
+                        title:
+                          type: string
+                        startsAt:
+                          type: string
+                        myRole:
+                          type: string
+                      required:
+                      - postId
+                      - title
+                      - startsAt
+                      - myRole
+                required:
+                - groups
+                - hostedEvents
+                - applications
   "/api/books":
     post:
       summary: create
