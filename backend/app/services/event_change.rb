@@ -44,12 +44,21 @@ class EventChange
 
     # 確かめたばかりなので、もう一度は確かめない（確かめると、誤りが event. の付かない名前になる）
     event.save!(validate: false)
-    # 通知 #10・#11（日時・場所の変更）は、通知の機能でここに足す
+    notify_changes(event) # 繰り上げより先（待っていた人にも、変更を知らせる）
     EventParticipationService.promote!(event)
     changed
   end
 
   private
+
+  # 日時か場所が本当に変わったときだけ知らせる（同じ値の送り直し・ほかの項目だけの変更では知らせない）
+  def notify_changes(event)
+    NotificationCreator.event_changed(
+      event: event,
+      time: %i[starts_at ends_at].any? { |name| event.saved_change_to_attribute?(name) },
+      place: %i[location_type venue online_url].any? { |name| event.saved_change_to_attribute?(name) }
+    )
+  end
 
   # 時刻は、確かめるたびに読む（ロックを待っている間に開始した場合も断る）
   def ensure_changeable(event)

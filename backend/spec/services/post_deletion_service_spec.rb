@@ -1,5 +1,91 @@
 require "rails_helper"
 
+RSpec.describe PostDeletionService, "通知（②）" do
+  include EventNotificationHelpers
+  before { event_notification_fixture }
+
+  def delete_notification_post(user = @host)
+    described_class.call(user: user, post_id: @event.post_id)
+  end
+
+  it "参加と待ちだけへ、投稿IDとactorのない #12 を残す" do
+    seat(@people[0])
+    seat(@people[1], status: "waiting")
+    delete_notification_post
+    expect_notices(*@people.first(2).map { |user| event_notice("event_canceled", user, post_id: nil) })
+  end
+
+  it "開催中のイベントも中止として知らせる" do
+    @event.update_columns(starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+    seat(@people[0])
+    delete_notification_post
+    expect_notices(event_notice("event_canceled", @people[0], post_id: nil))
+  end
+
+  it "終了ちょうどのイベントは知らせない" do
+    seat(@people[0])
+    travel_to(@event.ends_at) { delete_notification_post }
+    expect_notices
+    expect(Post.exists?(@event.post_id)).to be(false)
+  end
+
+  it "すでに中止したイベントを消しても増やさず、前の中止通知のpost_idだけNULLになる" do
+    seat(@people[0])
+    EventParticipationService.call_off(event_id: @event.id, host: @host)
+    expect_notices(event_notice("event_canceled", @people[0]))
+    previous_id = Notification.sole.id
+    delete_notification_post
+    expect_notices(event_notice("event_canceled", @people[0], post_id: nil))
+    expect(Notification.sole.id).to eq(previous_id)
+  end
+
+  it "通知のない中止済みイベントを消しても、新しい通知は作らない" do
+    @event.update_columns(canceled_at: Time.current)
+    seat(@people[0])
+    delete_notification_post
+    expect_notices
+  end
+
+  it "消した管理者自身が申し込んでいても、本人には届かず、ほかの参加と待ちへ届く" do
+    @event.post.update!(user: @people[0])
+    seat(@host)
+    seat(@people[1])
+    seat(@people[2], status: "waiting")
+    delete_notification_post
+    expect_notices(*@people[1..2].map { |user| event_notice("event_canceled", user, post_id: nil) })
+  end
+
+  it "投稿→イベントをロックしてから通知を作り、最後に元の通知を消す" do
+    seat(@people[0])
+    queries = recorded_sql { delete_notification_post }
+    indices = [ /FROM `posts`.*FOR UPDATE/, /FROM `events`.*FOR UPDATE/,
+                /\AINSERT (?:IGNORE )?INTO `notifications`/, /\ADELETE FROM `notifications`/ ]
+              .map { |pattern| queries.index { |sql| sql.match?(pattern) } }
+    expect(indices).to all(be_present)
+    expect(indices).to eq(indices.sort)
+  end
+
+  it "1,001人への中止通知を欠かさず、INSERT は1,000人と1人の2回" do
+    users = bulk_notification_users(1001)
+    EventParticipation.insert_all!(users.each_with_index.map do |user, i|
+      { event_id: @event.id, user_id: user.id, status: i < 2 ? "participating" : "waiting",
+        created_at: Time.current, updated_at: Time.current }
+    end)
+    queries = recorded_sql { delete_notification_post }
+    expect_notices(*users.map { |user| event_notice("event_canceled", user, post_id: nil) })
+    expect(notification_inserts(queries).size).to eq(2)
+  end
+
+  it "通知の後で削除が失敗すれば、新しい中止通知も元の行も戻る" do
+    seat(@people[0])
+    allow(CommentTreeDeleter).to receive(:delete_all_of).and_raise("削除失敗")
+    expect { delete_notification_post }.to raise_error(RuntimeError, "削除失敗")
+    expect_notices
+    expect(Post.exists?(@event.post_id)).to be(true)
+    expect(EventParticipation.where(event: @event).count).to eq(1)
+  end
+end
+
 # 投稿を消す（post.md 4.5・7.2）。本人と、グループの中の投稿ならそのグループの管理者
 RSpec.describe PostDeletionService do
   let(:user) { create(:user) }

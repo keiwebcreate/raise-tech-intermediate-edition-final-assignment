@@ -111,8 +111,9 @@ RSpec.describe "通知ときっかけの処理の同時実行（①）" do
     end
   end
 
-  it "グループの削除・中の投稿へのいいね・コメントで、投稿と通知が残らない" do
+  it "グループの削除・中の投稿へのいいね・コメントで、投稿とグループ削除以外の通知が残らない" do
     5.times do |round|
+      previous_notice_ids = Notification.ids
       group = create(:group, :approval, owner: recipient)
       [ actor, other ].each { |user| create(:group_membership, group: group, user: user) }
       post = create(:post, id: 502_000 + round * 10, user: other, group: group)
@@ -130,7 +131,10 @@ RSpec.describe "通知ときっかけの処理の同時実行（①）" do
       expect(Comment.where(post_id: post.id)).to be_empty
       expect(PostLike.where(post_id: post.id)).to be_empty
       expect(Notification.exists?(existing.id)).to be(false)
-      expect(Notification.where(recipient_id: [ recipient.id, actor.id, other.id ])).to be_empty
+      # 前の回に残った group_deleted は、この回の結果に含めない。
+      remaining = Notification.where(recipient_id: [ recipient.id, actor.id, other.id ])
+                              .where.not(id: previous_notice_ids)
+      expect(remaining.where.not(notification_type: "group_deleted")).to be_empty
     end
   end
 

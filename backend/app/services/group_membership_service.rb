@@ -12,7 +12,7 @@ class GroupMembershipService
         status = group.join_policy == "open" ? "member" : "pending"
         GroupMembership.create!(group: group, user: user, status: status,
                                 joined_at: (Time.current if status == "member"))
-        # 通知 #14（承認待ちになったとき）は、通知の機能でここに足す
+        NotificationCreator.join_requested(group: group, user: user) if status == "pending"
         status
       end
     end
@@ -50,7 +50,7 @@ class GroupMembershipService
         next [ membership, false ] if membership.status == "member"
 
         membership.update!(status: "member", joined_at: Time.current)
-        # 通知 #15 は、ここに足す
+        NotificationCreator.join_approved(group: group, user_ids: [ membership.user_id ])
         [ membership, true ]
       end
     end

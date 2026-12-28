@@ -51,7 +51,7 @@ class GroupEditor
   # 参加方法が変わったときにすること。グループの行をロックしたまま、同じトランザクションで行う
   def apply_join_policy(group)
     if group.approval?
-      # 通知 #13 は withdraw_non_members の中に足す。リポストを消すのは、リポストの機能で足す
+      # リポストを消すのは、リポストの機能で足す
       EventParticipationService.withdraw_non_members(group: group)
     else
       approve_all_pending(group)
@@ -61,9 +61,11 @@ class GroupEditor
   # 承認待ちの人は、全員メンバーにする。申請した日時（created_at）は変えない（並びは、同じ日時なら申請した順）
   def approve_all_pending(group)
     now = Time.current
+    pending = GroupMembership.where(group_id: group.id, status: "pending")
+    # 知らせる相手は、変える前に読む（変えたあとは、前からのメンバーと見分けられない）
+    user_ids = pending.pluck(:user_id)
     # status と joined_at は CHECK 制約があるので、必ず一緒に変える
-    GroupMembership.where(group_id: group.id, status: "pending")
-                   .update_all(status: "member", joined_at: now, updated_at: now)
-    # 通知 #15 は、ここに足す
+    pending.update_all(status: "member", joined_at: now, updated_at: now)
+    NotificationCreator.join_approved(group: group, user_ids: user_ids)
   end
 end
