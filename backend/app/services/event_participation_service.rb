@@ -1,6 +1,7 @@
 # 申し込み・取り消し・繰り上げ・中止（event.md 4.3〜4.5・4.7、database-design.md 6章、detailed-design.md 5.2）。
 # 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
-# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
+# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。投稿の行は共有ロックする（通知の行が投稿を指すので、
+# イベントを先にロックすると、投稿の編集・削除〈投稿 → イベント〉と待ち合う。database-design.md 6.1 の9）
 class EventParticipationService
   def self.apply(event_id:, user:)
     with_locked_event(event_id, first: -> { check_group!(event_id, user) }) do |event, participations|
@@ -106,9 +107,12 @@ class EventParticipationService
     end
   end
 
-  # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）
+  # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）。
+  # 先に、そのイベントの投稿を id の小さい順に共有ロックする。JOIN したままロックしない（行の順番が決まらないため）
   def self.lock_events(ids)
-    Event.where(id: ids).order(:id).lock.to_a
+    post_ids = Event.where(id: ids).pluck(:post_id)
+    posts = Post.where(id: post_ids).order(:id).lock("FOR SHARE").index_by(&:id)
+    Event.where(id: ids).order(:id).lock.to_a.each { |event| event.association(:post).target = posts[event.post_id] }
   end
 
   # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
@@ -119,9 +123,18 @@ class EventParticipationService
   def self.with_locked_event(event_id, first: nil)
     EventParticipation.transaction(isolation: :read_committed) do
       first&.call
+      post = lock_post(event_id)
       event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
+      event.association(:post).target = post # あとで読み直さない
       yield event, event.event_participations.lock
     end
+  end
+
+  # イベントの行より先に、投稿の行を共有ロックする。中身は本人の確認に使うだけで、見せる相手の確かめは
+  # 呼ぶ側（コントローラーと check_group!）が済ませているので、ここは visible_to を通さない
+  def self.lock_post(event_id)
+    post_id = Event.where(id: event_id).pick(:post_id)
+    Post.lock("FOR SHARE").find_by(id: post_id) or raise ApiError.post_not_found
   end
 
   # グループの投稿のイベントは、グループの行を共有ロックしてから、見てよいかを確かめ直す。
@@ -137,5 +150,5 @@ class EventParticipationService
       raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
     end
   end
-  private_class_method :lock_events, :with_locked_event, :check_group!
+  private_class_method :lock_events, :with_locked_event, :lock_post, :check_group!
 end
