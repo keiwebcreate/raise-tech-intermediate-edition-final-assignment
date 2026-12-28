@@ -6,6 +6,9 @@ import type { CursorPage } from '@/shared/useCursorList'
 export type JoinPolicy = 'open' | 'approval'
 export type GroupStatus = 'owner' | 'member' | 'pending'
 
+// 投稿の「出す場所」の1件。投稿の返事の group も同じ形
+export type GroupOption = { id: number; name: string; joinPolicy: JoinPolicy }
+
 export type Group = {
   id: number
   name: string
@@ -26,6 +29,12 @@ export async function fetchJoinedGroups(cursor: string | null): Promise<CursorPa
     params: { tab: 'joined', ...(cursor !== null && { cursor }) },
   })
   return data
+}
+
+// 自分が投稿できる（参加中の）グループの全部
+export async function fetchPostableGroups(): Promise<GroupOption[]> {
+  const { data } = await api.get<{ items: GroupOption[] }>('/groups/postable')
+  return data.items
 }
 
 export async function exploreGroups(q: string, cursor: string | null): Promise<CursorPage<Group>> {
