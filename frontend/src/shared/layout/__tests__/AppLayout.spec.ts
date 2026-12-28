@@ -147,8 +147,12 @@ describe('AppLayout', () => {
       const link = wrapper.get('nav[aria-label="メニュー"] a[href="/notifications"]')
       const badge = link.find('[data-test="unread-count"]')
       expect(badge.exists()).toBe(count > 0)
-      expect(link.attributes('aria-label')).toBe(
-        count === 0 ? '通知' : count === 100 ? '通知（未読100件以上）' : `通知（未読${count}件）`,
+      expect(link.attributes('aria-label')).toBe(count === 0 ? '通知' : undefined)
+      const textOnly = link.element.cloneNode(true) as HTMLElement
+      textOnly.querySelectorAll('[aria-hidden="true"]').forEach((element) => element.remove())
+      const name = textOnly.textContent?.replace(/\s/g, '') ?? ''
+      expect(count === 0 ? null : name).toBe(
+        count === 0 ? null : count === 100 ? '通知（未読100件以上）' : `通知（未読${count}件）`,
       )
       expect(badge.exists() ? badge.text() : null).toBe(
         count === 0 ? null : count === 100 ? '99+' : String(count),
@@ -161,7 +165,7 @@ describe('AppLayout', () => {
       expect(link.find('[aria-live]').exists()).toBe(false)
       expect(link.element.closest('[aria-live]')).toBeNull()
       expect(link.find('[role="status"], [role="alert"]').exists()).toBe(false)
-      expect(link.text().includes('通知')).toBe(width === 1280)
+      expect(link.text().includes('通知')).toBe(width === 1280 || count > 0)
     })
 
     it('出したときと path が変わったときに1回ずつ聞き、tab だけでは聞かない', async () => {
