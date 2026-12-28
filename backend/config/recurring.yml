@@ -17,3 +17,7 @@ production:
   delete_expired_refresh_tokens:
     class: DeleteExpiredRefreshTokensJob
     schedule: "10 3 * * * Asia/Tokyo"
+  # 90日より古い通知を消す（detailed-design.md 6章）
+  delete_old_notifications:
+    class: DeleteOldNotificationsJob
+    schedule: "0 3 * * * Asia/Tokyo"
