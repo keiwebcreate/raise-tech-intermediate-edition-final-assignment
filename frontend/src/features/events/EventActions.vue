@@ -6,7 +6,7 @@ import { toApiError, type ApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import CancelParticipationButton, { CANCEL_CONFIRM_CLASS } from './CancelParticipationButton.vue'
 import { applyToEvent, type EventDetail } from './eventsApi'
-import { actionFor } from './eventStatus'
+import { actionFor, canCancel } from './eventStatus'
 import { afterFailure, resultUnknown } from './participationFailure'
 
 // 投稿の詳細の「参加する」「参加を取り消す」など（event.md 4.3・4.4）。
@@ -16,7 +16,7 @@ const emit = defineEmits<{ change: [event: EventDetail]; stale: [] }>()
 
 const snackbar = useSnackbarStore()
 const action = computed(() => actionFor(props.event))
-const canceling = computed(() => action.value === 'cancel' || action.value === 'cancelWaiting')
+const canceling = computed(() => canCancel(props.event))
 
 const sending = ref(false)
 

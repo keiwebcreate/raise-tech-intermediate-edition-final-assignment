@@ -64,6 +64,11 @@ export function actionFor(event: EventSummary): EventAction | null {
   return status === 'open' ? 'apply' : 'waitlist'
 }
 
+export function canCancel(event: EventSummary): boolean {
+  const action = actionFor(event)
+  return action === 'cancel' || action === 'cancelWaiting'
+}
+
 // 取り消しの確認の文。開いたままの画面で締め切りを過ぎたときも、申し込み直せないと伝える
 export function cancelMessage(event: EventSummary, now: Date): string {
   if (event.myRole === 'waiting') return 'キャンセル待ちを取り消しますか？'

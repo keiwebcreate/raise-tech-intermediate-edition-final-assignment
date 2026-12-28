@@ -34,9 +34,7 @@ function open() {
   confirmation.value = {
     message: cancelMessage(props.event, new Date()),
     done:
-      props.event.myRole === 'waiting'
-        ? 'キャンセル待ちを取り消しました'
-        : '参加を取り消しました',
+      props.event.myRole === 'waiting' ? 'キャンセル待ちを取り消しました' : '参加を取り消しました',
   }
   confirming.value = true
 }

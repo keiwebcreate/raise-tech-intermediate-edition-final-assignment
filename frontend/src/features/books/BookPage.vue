@@ -8,7 +8,6 @@ import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
 import { statusLabel } from '@/features/bookshelf/status'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useComposerStore } from '@/features/posts/composerStore'
-import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
 import { fetchBookEvents, fetchBookPosts, type Post } from '@/features/posts/postsApi'
 import UserAvatar from '@/features/users/UserAvatar.vue'
@@ -17,6 +16,7 @@ import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import BookCover from './BookCover.vue'
 import BookCredit from './BookCredit.vue'
+import BookPostList from './BookPostList.vue'
 import { fetchBook, fetchReviews, type BookDetail, type Review } from './booksApi'
 import StarRating from './StarRating.vue'
 
@@ -285,57 +285,30 @@ const publication = computed(() =>
         role="tabpanel"
         aria-labelledby="book-tab-posts"
       >
-        <v-skeleton-loader v-if="postStatus === 'loading'" type="list-item-avatar-three-line" />
-        <div v-else-if="postStatus === 'failed'" class="text-center pa-4">
-          <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn variant="outlined" color="primary" data-test="reload-posts" @click="loadPosts">
-            もう一度読み込む
-          </v-btn>
-        </div>
-        <p
-          v-else-if="posts.length === 0 && !hasMorePosts"
-          class="text-center text-medium-emphasis pa-6"
-        >
-          まだ投稿はありません
-        </p>
-        <template v-else>
-          <PostCard v-for="item in posts" :key="item.id" :post="item" />
-        </template>
-        <InfiniteScroll
+        <BookPostList
+          :status="postStatus"
+          :items="posts"
+          empty-text="まだ投稿はありません"
+          reload-test-id="reload-posts"
           :has-more="hasMorePosts"
-          :loading="loadingMorePosts"
-          :failed="morePostsError !== null"
-          @load="loadMorePosts"
+          :loading-more="loadingMorePosts"
+          :more-failed="morePostsError !== null"
+          @reload="loadPosts"
+          @more="loadMorePosts"
         />
       </section>
 
       <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-events">
-        <v-skeleton-loader v-if="eventStatus === 'loading'" type="list-item-avatar-three-line" />
-        <div v-else-if="eventStatus === 'failed'" class="text-center pa-4">
-          <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn
-            variant="outlined"
-            color="primary"
-            data-test="reload-book-events"
-            @click="loadEvents"
-          >
-            もう一度読み込む
-          </v-btn>
-        </div>
-        <p
-          v-else-if="events.length === 0 && !hasMoreEvents"
-          class="text-center text-medium-emphasis pa-6"
-        >
-          まだイベントはありません
-        </p>
-        <template v-else>
-          <PostCard v-for="item in events" :key="item.id" :post="item" />
-        </template>
-        <InfiniteScroll
+        <BookPostList
+          :status="eventStatus"
+          :items="events"
+          empty-text="まだイベントはありません"
+          reload-test-id="reload-book-events"
           :has-more="hasMoreEvents"
-          :loading="loadingMoreEvents"
-          :failed="moreEventsError !== null"
-          @load="loadMoreEvents"
+          :loading-more="loadingMoreEvents"
+          :more-failed="moreEventsError !== null"
+          @reload="loadEvents"
+          @more="loadMoreEvents"
         />
       </section>
 
