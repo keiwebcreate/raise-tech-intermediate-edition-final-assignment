@@ -66,6 +66,8 @@ RSpec.describe "認証の API：退会", :memory_cache, type: :request do
 
   describe "POST /api/auth/withdraw" do
     it "204 で、本人を消して、2つの Cookie を消す" do
+      cookies["refresh_token"] = RefreshToken.issue_for(user)
+
       withdraw
 
       expect(response).to have_http_status(:no_content)
@@ -83,6 +85,7 @@ RSpec.describe "認証の API：退会", :memory_cache, type: :request do
 
     it "パスワードが違うと 422 で、何も消さず、Cookie もそのまま" do
       refresh_token = RefreshToken.issue_for(user)
+      cookies["refresh_token"] = refresh_token
 
       withdraw({ password: "wrong-password" })
 
@@ -277,6 +280,7 @@ RSpec.describe "認証の API：退会", :memory_cache, type: :request do
 
     it "途中で失敗すると 500 で、何も消さず、Cookie もそのまま", openapi: false do
       refresh_token = RefreshToken.issue_for(user)
+      cookies["refresh_token"] = refresh_token
       allow(EventParticipationService).to receive(:withdraw_all).and_raise("途中で失敗")
 
       withdraw
@@ -308,6 +312,9 @@ RSpec.describe "認証の API：退会", :memory_cache, type: :request do
       create(:group, owner: user)
       withdraw
       expect(response).to have_http_status(:no_content)
+
+      # テストの Cookie は Path が / で、サーバーが /api で消しても残るため、古いものを消す
+      cookies.delete("access_token")
 
       Prosopite.pause do
         post "/api/auth/signup", params: { email: "leaver-pon@example.com", password: "password123",
