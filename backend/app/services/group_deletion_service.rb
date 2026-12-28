@@ -6,8 +6,8 @@ class GroupDeletionService
     # 新しい投稿・参加・申し込みは、ここで待つ
     GroupLock.call(group_id: group_id, owner: owner) do |group|
       post_ids = lock_posts(group)
-      # 通知 #12（中のイベントの中止）・#16（グループの削除）は、ここに足す。
-      # そのときは、終わっていないイベントを id の小さい順にまとめてロックする
+      NotificationCreator.events_removed(events: lock_active_events(post_ids), actor: owner)
+      NotificationCreator.group_deleted(group: group)
       Notification.delete_for_posts(post_ids) # グループを指す通知は、DB の連鎖削除で消える
       # 深い返信があると連鎖削除（15段まで）で消せないので、コメントは先に消す
       CommentTreeDeleter.delete_all_of(post_ids)
@@ -24,5 +24,12 @@ class GroupDeletionService
     ids = Post.where(group_id: group.id).pluck(:id)
     Post.where(id: ids).order(:id).lock.pluck(:id)
   end
-  private_class_method :lock_posts
+
+  # 中の、中止しておらず終わっていないイベントを、id の小さい順にまとめてロックする（投稿はもうロックしてある）。
+  # ロックを待っている間に、中止・終了になったイベントは入れない
+  def self.lock_active_events(post_ids)
+    ids = Event.where(post_id: post_ids).active(Time.current).pluck(:id)
+    Event.where(id: ids).order(:id).lock.to_a.select { |event| event.active?(Time.current) }
+  end
+  private_class_method :lock_posts, :lock_active_events
 end
