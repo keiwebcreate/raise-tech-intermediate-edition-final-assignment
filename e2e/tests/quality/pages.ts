@@ -33,6 +33,9 @@ import {
   eventValues,
   fillEvent,
   openEvent,
+  openEventEdit,
+  openParticipants,
+  participantsDialog,
   writeEvent,
 } from '../../fixtures/events.ts'
 import {
@@ -189,6 +192,47 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: 'イベントの編集のモーダル（長い題名とURL）',
+    open: async (page) => {
+      await signUp(page)
+      const values = await writeEvent(
+        page,
+        eventValues({
+          title: newText('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+          onlineUrl: `https://meet.example/${'a'.repeat(450)}`,
+        }),
+      )
+      await openEventEdit(page, values.title)
+      await eventDialog(page)
+        .getByRole('textbox', { name: 'オンラインの URL', exact: true })
+        .waitFor()
+    },
+  },
+  {
+    name: '参加者の一覧（開催者・長い名前・満席でキャンセル待ちあり）',
+    open: async (page) => {
+      await signUp(page, { ...newUser(), displayName: LONG_NAME })
+      const values = await writeEvent(page)
+      const path = await openPost(page, values.title)
+      // 満席を作ってから待ちを1人追加する。全員を長い表示名にする。
+      for (let index = 0; index < 3; index += 1) {
+        const other = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+        try {
+          await other.page.goto(path)
+          await apply(other.page)
+        } finally {
+          await other.page.context().close()
+        }
+      }
+      await page.reload()
+      await page.locator('[data-test="event-status"]').filter({ hasText: '満席' }).waitFor()
+      await openParticipants(page)
+      await participantsDialog(page)
+        .getByRole('heading', { name: 'キャンセル待ち（1人）', exact: true })
+        .waitFor()
+    },
+  },
   {
     name: 'グループの一覧（参加中・長い名前）',
     open: async (page) => {

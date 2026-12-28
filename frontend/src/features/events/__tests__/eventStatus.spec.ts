@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { EventRole, EventStatus } from '../eventsApi'
-import { actionFor, cancelMessage, countText, roleText, statusText } from '../eventStatus'
+import {
+  actionFor,
+  cancelMessage,
+  countText,
+  roleText,
+  statusText,
+  canEdit,
+  canCallOff,
+} from '../eventStatus'
 import { eventSummary } from './fixtures'
 
 const now = new Date('2026-12-27T05:00:00Z')
@@ -9,6 +17,20 @@ export const BEFORE =
 export const AFTER = '参加を取り消しますか？ 締め切りを過ぎているため、申し込み直しはできません'
 
 describe('イベントの状態と立場', () => {
+  it.each([
+    ['open', true, true],
+    ['full', true, true],
+    ['closed', true, true],
+    ['ongoing', false, true],
+    ['ended', false, false],
+    ['canceled', false, false],
+  ] as const)('%s の編集=%s・中止=%s は立場によらない', (status, edit, callOff) => {
+    for (const myRole of [null, 'host', 'participating', 'waiting'] as const) {
+      const event = eventSummary({ status, myRole })
+      expect(canEdit(event)).toBe(edit)
+      expect(canCallOff(event)).toBe(callOff)
+    }
+  })
   it.each([
     ['open', 3, 0, '残り3席'],
     ['full', 6, 2, '満席（キャンセル待ち 2人）'],

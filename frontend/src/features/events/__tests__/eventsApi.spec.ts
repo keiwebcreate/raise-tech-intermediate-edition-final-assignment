@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyToEvent, cancelParticipation } from '../eventsApi'
+import {
+  applyToEvent,
+  cancelParticipation,
+  cancelEvent,
+  fetchParticipants,
+  toSummary,
+} from '../eventsApi'
 import { api } from '@/shared/api/client'
 import { eventDetail } from './fixtures'
 
 vi.mock('@/shared/api/client', () => ({
   api: {
+    post: vi.fn<(url: string) => Promise<unknown>>(),
+    get: vi.fn<(url: string) => Promise<unknown>>(),
     put: vi.fn<(url: string) => Promise<unknown>>(),
     delete: vi.fn<(url: string) => Promise<unknown>>(),
   },
@@ -12,6 +20,36 @@ vi.mock('@/shared/api/client', () => ({
 
 describe('イベントの申し込み API', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it('POST /posts/{id}/event_cancellation に本文なしで送り、開催者の URL を含む詳細を返す', async () => {
+    const detail = eventDetail({
+      status: 'canceled',
+      myRole: 'host',
+      onlineUrl: 'https://meet.example/host',
+    })
+    vi.mocked(api.post).mockResolvedValue({ data: detail })
+    await expect(cancelEvent(92)).resolves.toEqual(detail)
+    expect(vi.mocked(api.post).mock.calls).toEqual([['/posts/92/event_cancellation']])
+  })
+
+  it('GET /posts/{id}/participants で参加者を読む', async () => {
+    const result = { host: { id: 1 }, participants: [], waitingCount: 0 }
+    vi.mocked(api.get).mockResolvedValue({ data: result })
+    await expect(fetchParticipants(92)).resolves.toEqual(result)
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/posts/92/participants']])
+  })
+
+  it('toSummary は URL とプレビューをキーごと落とし、元の詳細を変えない', () => {
+    const detail = eventDetail({ onlineUrl: 'https://meet.example/host' })
+    const original = structuredClone(detail)
+    const result = toSummary(detail)
+    const { onlineUrl: _url, participantsPreview: _preview, ...expected } = original
+    expect(result).toEqual(expected)
+    expect(result).not.toHaveProperty('onlineUrl')
+    expect(result).not.toHaveProperty('participantsPreview')
+    expect(detail).toEqual(original)
+    expect(result).not.toBe(detail)
+  })
 
   it('PUT /posts/{id}/participation に本文なしで送り、詳細を返す', async () => {
     const detail = eventDetail({ myRole: 'participating', onlineUrl: 'https://meet.example/a' })

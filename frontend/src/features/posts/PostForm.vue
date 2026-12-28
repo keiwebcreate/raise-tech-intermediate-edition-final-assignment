@@ -5,7 +5,13 @@ import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import type { AttachedBook } from '@/features/books/booksApi'
-import { emptyEventFields, toEventInput, validateEvent } from '@/features/events/eventForm'
+import {
+  changedInput,
+  emptyEventFields,
+  fromEvent,
+  toEventInput,
+  validateEvent,
+} from '@/features/events/eventForm'
 import EventFields from '@/features/events/EventFields.vue'
 import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
@@ -15,15 +21,16 @@ import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
 import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
-import { createPost, updatePost, type Post } from './postsApi'
+import { createPost, updatePost, type Post, type PostDetail } from './postsApi'
 import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
 // initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意。
-// kind が event なら、本文は「説明」になり、イベントの欄を出す
+// 新しい投稿で kind が event か、イベントの投稿を直すときは、本文は「説明」になり、イベントの欄を出す。
+// イベントの項目を直せるのは、詳細の形の post だけ（一覧の event には URL がないので、空で上書きしない）
 const props = defineProps<{
-  post?: Post
+  post?: Post | PostDetail
   initialBook?: AttachedBook
   initialContent?: string
   notice?: string
@@ -74,21 +81,29 @@ const initialBookId = book.value?.id ?? null
 const bookChanged = computed(() => (book.value?.id ?? null) !== initialBookId)
 const picking = ref(false)
 
+const editingEvent =
+  props.post?.event && 'participantsPreview' in props.post.event ? props.post.event : null
 // 「ふつう」に戻しても、入れた項目は残す（送らないだけ）
-const isEvent = computed(() => props.kind === 'event')
-const eventFields = ref(emptyEventFields())
-const blankEventFields = JSON.stringify(eventFields.value)
+const isEvent = computed(() => (props.post ? editingEvent !== null : props.kind === 'event'))
+// はじめの欄。入力のたびに欄は丸ごと入れ替わるので、書き換わらない
+const initialEventFields = editingEvent ? fromEvent(editingEvent) : emptyEventFields()
+const eventFields = ref(initialEventFields)
+// 直すときだけ、はじめの欄と比べる
+const eventBefore = editingEvent ? initialEventFields : undefined
 
 function onSubmit() {
   if (!canSubmit.value) return
   attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
-  const invalid = isEvent.value ? validateEvent(eventFields.value, new Date()) : {}
+  const invalid = isEvent.value ? validateEvent(eventFields.value, new Date(), eventBefore) : {}
   return submit(invalid, async () => {
     if (props.post) {
+      // イベントは、変えた項目だけを送る。何も変えていなければ、event ごと送らない
+      const changes = eventBefore ? changedInput(eventBefore, eventFields.value) : {}
       const saved = await updatePost(props.post.id, {
         content: content.value,
         bookId: bookChanged.value ? (book.value?.id ?? null) : undefined,
         media: attachments.changed.value ? attachments.keys.value : undefined,
+        ...(Object.keys(changes).length > 0 && { event: changes }),
       })
       emitPostEvent({ type: 'updated', post: saved })
       snackbar.show('投稿を更新しました')
@@ -121,7 +136,7 @@ defineExpose({
       bookChanged.value ||
       attachments.changed.value ||
       uploading.value ||
-      JSON.stringify(eventFields.value) !== blankEventFields,
+      JSON.stringify(eventFields.value) !== JSON.stringify(initialEventFields),
   ),
   submitting,
 })
@@ -184,7 +199,13 @@ defineExpose({
     </div>
     <!-- 部品を残して、「自分で触った日時」を覚えておく -->
     <KeepAlive>
-      <EventFields v-if="isEvent" v-model="eventFields" :errors="errors" :disabled="submitting" />
+      <EventFields
+        v-if="isEvent"
+        v-model="eventFields"
+        :errors="errors"
+        :disabled="submitting"
+        :editing="editingEvent !== null"
+      />
     </KeepAlive>
     <div class="tools">
       <div class="attach">

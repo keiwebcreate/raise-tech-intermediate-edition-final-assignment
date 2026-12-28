@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
-import { newText, openCompose, postCard } from './posts.ts'
+import { newText, openCompose, openMenu, postCard } from './posts.ts'
 
 export type EventValues = {
   title: string
@@ -113,4 +113,47 @@ export async function apply(page: Page) {
   const result = await response
   expect(result.status()).toBe(200)
   return result
+}
+
+export const participantsDialog = (page: Page) =>
+  page.getByRole('dialog', { name: '参加者の一覧', exact: true })
+
+// クリック前に待ち始め、画面の表示と実際の API の返事をどちらも確認できるようにする。
+export async function openParticipants(page: Page) {
+  const reply = page.waitForResponse(
+    (response) =>
+      /\/api\/posts\/\d+\/participants$/.test(response.url()) &&
+      response.request().method() === 'GET',
+  )
+  const button = page.getByRole('button', { name: /^参加 \d+\/\d+人、参加者の一覧を開く$/ })
+  await expect(button).toBeVisible()
+  const bounds = await button.boundingBox()
+  expect(bounds?.height).toBeGreaterThanOrEqual(24)
+  await button.click()
+  const response = await reply
+  expect(response.status()).toBe(200)
+  await expect(participantsDialog(page).locator('[data-test="participants-host"]')).toBeVisible()
+  return response
+}
+
+export async function openEventEdit(page: Page, title: string) {
+  await openMenu(page, title, '編集')
+  await expect(eventDialog(page)).toBeVisible()
+  await expect(
+    eventDialog(page).getByRole('button', { name: '保存する', exact: true }),
+  ).toBeVisible()
+}
+
+export async function saveEventChanges(page: Page) {
+  const reply = page.waitForResponse(
+    (response) =>
+      /\/api\/posts\/\d+$/.test(response.url()) && response.request().method() === 'PATCH',
+  )
+  await eventDialog(page).getByRole('button', { name: '保存する', exact: true }).click()
+  const response = await reply
+  expect(response.status()).toBe(200)
+  const saved: { event: Record<string, unknown> } = await response.json()
+  expect(saved.event).not.toHaveProperty('onlineUrl')
+  await expect(eventDialog(page)).toBeHidden()
+  await expect(page.getByText('投稿を更新しました', { exact: true })).toBeVisible()
 }

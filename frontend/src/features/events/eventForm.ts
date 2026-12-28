@@ -1,7 +1,8 @@
 // イベントの入力の決まり（docs/features/event.md 3章・5章）。画面を持たない関数だけ。
 // 文言と境目は、サーバーの確かめと同じにする
+import { toJapanFields } from '@/shared/date'
 import { countCharacters, trimContent } from '@/shared/text'
-import type { EventInput } from './eventsApi'
+import type { EventDetail, EventInput } from './eventsApi'
 
 export type DateTimeFields = { date: string; hour: string; minute: string } // 空は ''
 
@@ -35,6 +36,20 @@ export function emptyEventFields(): EventFormFields {
     onlineUrl: '',
     capacity: '',
     deadline: emptyDateTime(),
+  }
+}
+
+// 今のイベントを、入力の欄の形にする（編集）
+export function fromEvent(event: EventDetail): EventFormFields {
+  return {
+    title: event.title,
+    starts: toJapanFields(event.startsAt),
+    ends: toJapanFields(event.endsAt),
+    locationType: event.locationType,
+    venue: event.venue ?? '',
+    onlineUrl: event.onlineUrl ?? '',
+    capacity: String(event.capacity),
+    deadline: toJapanFields(event.deadlineAt),
   }
 }
 
@@ -76,8 +91,10 @@ function titleError(title: string): string {
   return ''
 }
 
-function startsError(starts: number | null, now: Date): string {
+// kept：編集で、はじめの値を変えていない（今の時刻との比べをしない。サーバーと同じ）
+function startsError(starts: number | null, now: Date, kept: boolean): string {
   if (starts === null) return '開始日時を入力してください'
+  if (kept) return ''
   if (starts <= now.getTime()) return '開始日時は今より後にしてください'
   const oneYearLater = new Date(now)
   oneYearLater.setUTCFullYear(oneYearLater.getUTCFullYear() + 1)
@@ -109,28 +126,51 @@ function capacityError(text: string): string {
   return valid ? '' : '定員は2〜100人で入力してください'
 }
 
-function deadlineError(deadline: number | null, starts: number | null, now: Date): string {
+function deadlineError(
+  deadline: number | null,
+  starts: number | null,
+  now: Date,
+  kept: boolean,
+): string {
   if (deadline === null) return '締め切りを入力してください'
-  const late = deadline <= now.getTime() || (starts !== null && deadline > starts)
+  const past = !kept && deadline <= now.getTime()
+  const late = past || (starts !== null && deadline > starts)
   return late ? '締め切りは今より後で、開始日時までにしてください' : ''
 }
 
-// キーはサーバーの field と同じ名前。順番は画面の欄の順（最初の誤りの欄へ移るため）
-export function validateEvent(fields: EventFormFields, now: Date): Record<string, string> {
+// キーはサーバーの field と同じ名前。順番は画面の欄の順（最初の誤りの欄へ移るため）。
+// before（編集のはじめの欄）を渡すと、変えていない開始と締め切りは、今の時刻と比べない
+export function validateEvent(
+  fields: EventFormFields,
+  now: Date,
+  before?: EventFormFields,
+): Record<string, string> {
   const starts = toTime(fields.starts)
+  const deadline = toTime(fields.deadline)
+  const startsKept = before !== undefined && starts === toTime(before.starts)
+  const deadlineKept = before !== undefined && deadline === toTime(before.deadline)
   const place: Record<string, string> =
     fields.locationType === 'venue'
       ? { 'event.venue': venueError(fields.venue) }
       : { 'event.onlineUrl': onlineUrlError(fields.onlineUrl) }
   const checks = {
     'event.title': titleError(fields.title),
-    'event.startsAt': startsError(starts, now),
+    'event.startsAt': startsError(starts, now, startsKept),
     'event.endsAt': endsError(toTime(fields.ends), starts),
     ...place,
     'event.capacity': capacityError(fields.capacity),
-    'event.deadlineAt': deadlineError(toTime(fields.deadline), starts, now),
+    'event.deadlineAt': deadlineError(deadline, starts, now, deadlineKept),
   }
   return Object.fromEntries(Object.entries(checks).filter(([, message]) => message !== ''))
+}
+
+// 変えた項目だけ。送る形にしてから比べるので、全角の数字や前後の空白だけの違いは、変えていない。
+// 場所の種類を変えたときは、種類と新しいほうの欄になる。validateEvent が {} のときだけ呼ぶ
+export function changedInput(before: EventFormFields, now: EventFormFields): Partial<EventInput> {
+  const previous: Record<string, unknown> = toEventInput(before)
+  return Object.fromEntries(
+    Object.entries(toEventInput(now)).filter(([key, value]) => previous[key] !== value),
+  ) as Partial<EventInput>
 }
 
 // validateEvent が {} のときだけ呼ぶ

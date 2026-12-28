@@ -251,6 +251,7 @@ describe('PostPage（S-04）', () => {
         postDetail({ type: 'event', event: eventDetail({ participantsPreview: [post().author] }) }),
       )
       const { wrapper } = await mountScreen('/posts/1')
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(new Promise(() => {}))
       emitPostEvent({
         type: 'updated',
         post: post({ type: 'event', content: '更新された説明', event: eventSummary() }),
@@ -264,6 +265,132 @@ describe('PostPage（S-04）', () => {
         [post().author],
       )
       expect(wrapper.text()).toContain('残るコメント')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+    })
+
+    it('更新の直後は古い URL を消し、author と参加者を残して、読み直しで URL と参加者を替える', async () => {
+      const original = postDetail({
+        type: 'event',
+        event: eventDetail({
+          onlineUrl: 'https://secret.example/old',
+          participantsPreview: [post().author],
+        }),
+      })
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(original)
+      const { wrapper } = await mountScreen('/posts/1')
+      let finish!: (value: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      const cardElement = wrapper.getComponent(PostCard).element
+      const summary = eventSummary({ capacity: 7, participantCount: 4, title: '変更後の題名' })
+      emitPostEvent({
+        type: 'updated',
+        post: post({ type: 'event', content: '更新した説明', event: summary }),
+      })
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      const interim = wrapper.getComponent(PostCard).props('post')
+      expect(interim.author).toEqual(original.author)
+      expect(interim.event).toEqual({ ...summary, participantsPreview: [post().author] })
+      expect(interim.event).not.toHaveProperty('onlineUrl')
+      expect(wrapper.html()).not.toContain('https://secret.example/old')
+      expect(wrapper.text()).toContain('更新した説明')
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(wrapper.find('.v-skeleton-loader').exists()).toBe(false)
+      expect(wrapper.getComponent(PostCard).element).toBe(cardElement)
+      const latest = postDetail({
+        type: 'event',
+        event: eventDetail({
+          ...summary,
+          onlineUrl: 'https://secret.example/new',
+          participantsPreview: [user()],
+        }),
+      })
+      finish(latest)
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post')).toEqual(latest)
+      expect(wrapper.get('[data-test="event-url"]').text()).toContain('https://secret.example/new')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('中止や会場への更新は、読み直し失敗でも古い URL を戻さず更新した表示を残す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(
+        postDetail({
+          type: 'event',
+          event: eventDetail({
+            onlineUrl: 'https://secret.example/old',
+            participantsPreview: [post().author],
+          }),
+        }),
+      )
+      const { wrapper } = await mountScreen('/posts/1')
+      vi.mocked(postsApi.fetchPost).mockRejectedValueOnce(
+        new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+      )
+      const summary = eventSummary({
+        status: 'canceled',
+        locationType: 'venue',
+        venue: '新しい会場',
+      })
+      emitPostEvent({
+        type: 'updated',
+        post: post({ type: 'event', content: '変更した説明', event: summary }),
+      })
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      expect(wrapper.getComponent(PostCard).props('post').event).toEqual({
+        ...summary,
+        participantsPreview: [post().author],
+      })
+      expect(wrapper.html()).not.toContain('https://secret.example/old')
+      expect(wrapper.text()).toContain('中止')
+      expect(wrapper.text()).toContain('新しい会場')
+      expect(wrapper.text()).toContain('変更した説明')
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+
+    it('更新後の読み直し中に別の投稿へ移ったら古い返事を使わない', async () => {
+      const { wrapper, router } = await mountScreen('/posts/1')
+      let finish!: (value: postsApi.PostDetail) => void
+      vi.mocked(postsApi.fetchPost)
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+        )
+        .mockResolvedValueOnce(postDetail({ id: 2, content: '次の投稿' }))
+      emitPostEvent({
+        type: 'updated',
+        post: post({ type: 'event', event: eventSummary({ title: '変更' }) }),
+      })
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      await router.push('/posts/2')
+      await flushPromises()
+      finish(
+        postDetail({
+          type: 'event',
+          event: eventDetail({ onlineUrl: 'https://secret.example/old' }),
+        }),
+      )
+      await flushPromises()
+      expect(wrapper.getComponent(PostCard).props('post').id).toBe(2)
+      expect(wrapper.text()).toContain('次の投稿')
+      expect(wrapper.html()).not.toContain('https://secret.example/old')
+    })
+
+    it('ふつうの投稿の updated では読み直さない', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(postDetail())
+      const { wrapper } = await mountScreen('/posts/1')
+      emitPostEvent({ type: 'updated', post: post({ content: '通常の編集' }) })
+      await flushPromises()
+      expect(wrapper.text()).toContain('通常の編集')
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(1)
       expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
     })
   })

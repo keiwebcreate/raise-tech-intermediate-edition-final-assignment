@@ -147,4 +147,25 @@ describe('EventFields', () => {
       expect(input.attributes('disabled')).toBeDefined()
     for (const select of selects()) expect(select.props('disabled')).toBe(true)
   })
+
+  it('編集では開始の日付・時・分を変えても終了と締め切りは動かない', async () => {
+    const { wrapper, input, selects } = await setup()
+    await wrapper.setProps({ editing: true })
+    await input('startsAt').setValue('2027-01-11')
+    await selects()[0]!.setValue('09')
+    await selects()[1]!.setValue('30')
+    await flushPromises()
+    expect((wrapper.props('modelValue') as EventFormFields).starts).toEqual(
+      dt('2027-01-11', '09', '30'),
+    )
+    expect((wrapper.props('modelValue') as EventFormFields).ends).toEqual(dt('2027-01-10', '16'))
+    expect((wrapper.props('modelValue') as EventFormFields).deadline).toEqual(
+      dt('2027-01-09', '23', '55'),
+    )
+  })
+
+  it('オンラインの URL はブラウザに覚えさせない', async () => {
+    const { input } = await setup({ locationType: 'online' })
+    expect(input('onlineUrl').attributes('autocomplete')).toBe('off')
+  })
 })

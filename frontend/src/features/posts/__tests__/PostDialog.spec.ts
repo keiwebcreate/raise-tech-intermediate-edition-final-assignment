@@ -10,7 +10,8 @@ import * as postsApi from '@/features/posts/postsApi'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
 import { book } from '../../books/__tests__/fixtures'
-import { post } from './fixtures'
+import { post, postDetail } from './fixtures'
+import { eventDetail } from '../../events/__tests__/fixtures'
 import { mountPart } from './mountPosts'
 
 vi.mock('@/features/posts/postsApi')
@@ -27,6 +28,29 @@ describe('PostDialog（M-01）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  it('イベント編集では種類の切り替えがなく、詳細の値と URL が欄に入る', async () => {
+    const { composer, open } = await setup()
+    await open(() =>
+      composer.openEdit(
+        postDetail({
+          type: 'event',
+          event: eventDetail({ onlineUrl: 'https://meet.example/host' }),
+        }),
+      ),
+    )
+    expect(body().find('[aria-label="投稿の種類"]').exists()).toBe(false)
+    expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+      '1月の読書会',
+    )
+    expect(body().get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+      'https://meet.example/host',
+    )
+    expect(body().get<HTMLInputElement>('input[name="event.capacity"]').element.value).toBe('6')
+    expect(body().get<HTMLInputElement>('input[name="event.startsAt"]').element.value).toBe(
+      '2027-01-10',
+    )
+  })
 
   describe('投稿の種類（#83）', () => {
     beforeEach(() => {

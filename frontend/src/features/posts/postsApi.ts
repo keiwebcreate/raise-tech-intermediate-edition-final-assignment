@@ -83,10 +83,16 @@ export async function fetchHashtagPosts(
 }
 
 // bookId は、本を変えたときだけ入れる（null は本を外す。送らなければ今の本のまま）。
-// media は、画像を変えたときだけ、残すものと足すものを付ける順に全部入れる（[] は全部外す）
+// media は、画像を変えたときだけ、残すものと足すものを付ける順に全部入れる（[] は全部外す）。
+// event は、イベントの項目を変えたときだけ、変えた項目を入れる
 export async function updatePost(
   id: number,
-  input: { content: string; bookId?: number | null; media?: string[] },
+  input: {
+    content: string
+    bookId?: number | null
+    media?: string[]
+    event?: Partial<EventInput>
+  },
 ): Promise<Post> {
   const { data } = await api.patch<Post>(`/posts/${id}`, input)
   return data

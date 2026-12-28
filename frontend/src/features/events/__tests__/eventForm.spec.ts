@@ -1,8 +1,125 @@
 import { describe, expect, it } from 'vitest'
-import { emptyEventFields, followStart, toEventInput, validateEvent } from '../eventForm'
+import {
+  emptyEventFields,
+  followStart,
+  toEventInput,
+  validateEvent,
+  fromEvent,
+  changedInput,
+} from '../eventForm'
+import { eventDetail } from './fixtures'
 import { dt, fields, NOW } from './formFixtures'
 
 describe('イベント入力の変換と検証', () => {
+  describe('イベントの編集（#92）', () => {
+    it.each([
+      ['2027-01-10T05:00:00Z', dt()],
+      ['2027-01-09T15:05:00Z', dt('2027-01-10', '00', '05')],
+    ] as const)('fromEvent は %s を日本時間の欄にする', (startsAt, starts) => {
+      expect(fromEvent(eventDetail({ startsAt, onlineUrl: 'https://meet.example/a' }))).toEqual({
+        ...fields({ locationType: 'online', venue: '', onlineUrl: 'https://meet.example/a' }),
+        starts,
+      })
+    })
+
+    it('fromEvent は null の会場とない URL を空文字、定員を文字にする', () => {
+      const source = eventDetail({ venue: null, capacity: 100 })
+      const original = structuredClone(source)
+      expect(fromEvent(source)).toMatchObject({ venue: '', onlineUrl: '', capacity: '100' })
+      expect(source).toEqual(original)
+    })
+
+    it.each([
+      ['変更なし', {}, {}],
+      ['正規化だけ', { title: '　1月の読書会 ', capacity: '６', venue: ' 渋谷のカフェ\n' }, {}],
+      [
+        '開始の分',
+        { starts: dt('2027-01-10', '14', '30') },
+        { startsAt: '2027-01-10T14:30:00+09:00' },
+      ],
+      ['会場だけ', { venue: '新しい会場' }, { venue: '新しい会場' }],
+    ] as const)('changedInput：%s', (_name, values, expected) => {
+      expect(changedInput(fields(), fields(values))).toEqual(expected)
+    })
+
+    it('オンラインから会場へ替えたら新しい場所だけ返し、URL はキーごと落とす', () => {
+      const before = fields({
+        locationType: 'online',
+        venue: '',
+        onlineUrl: 'https://meet.example/a',
+      })
+      const result = changedInput(before, {
+        ...before,
+        locationType: 'venue',
+        venue: '渋谷のカフェ',
+      })
+      expect(result).toEqual({ locationType: 'venue', venue: '渋谷のカフェ' })
+      expect(result).not.toHaveProperty('onlineUrl')
+    })
+
+    it('オンラインから会場へ往復して URL が同じなら変更なし', () => {
+      const before = fields({
+        locationType: 'online',
+        onlineUrl: 'https://meet.example/a',
+        venue: '',
+      })
+      expect(changedInput(before, { ...before, venue: '途中で入れた会場' })).toEqual({})
+    })
+
+    it('過ぎた締め切りを変えず会場だけ直せる', () => {
+      const before = fields({ deadline: dt('2026-12-26') })
+      expect(validateEvent({ ...before, venue: '新しい会場' }, NOW, before)).toEqual({})
+    })
+
+    it('過ぎた開始と1年より先の開始も、変えていなければ時間の範囲を確かめない', () => {
+      for (const date of ['2026-12-26', '2028-01-10']) {
+        const before = fields({ starts: dt(date), ends: dt(date, '16'), deadline: dt(date) })
+        expect(validateEvent(before, NOW, before)).toEqual({})
+      }
+    })
+
+    it('締め切りを別の過去に変えたら断る', () => {
+      const before = fields({ deadline: dt('2026-12-25') })
+      expect(validateEvent({ ...before, deadline: dt('2026-12-26') }, NOW, before)).toHaveProperty(
+        ['event.deadlineAt'],
+        '締め切りは今より後で、開始日時までにしてください',
+      )
+    })
+
+    it('過ぎた締め切りを今より後へ延ばせる', () => {
+      const before = fields({ deadline: dt('2026-12-26') })
+      expect(validateEvent(fields(), NOW, before)).toEqual({})
+    })
+
+    it('開始を締め切りより前へ動かすと締め切りの誤り', () => {
+      const before = fields()
+      expect(
+        validateEvent({ ...before, starts: dt('2027-01-09', '14') }, NOW, before),
+      ).toHaveProperty(['event.deadlineAt'], '締め切りは今より後で、開始日時までにしてください')
+    })
+
+    it.each([
+      [{ starts: dt('', '', '') }, 'event.startsAt'],
+      [{ ends: dt() }, 'event.endsAt'],
+      [{ ends: dt('2027-01-18') }, 'event.endsAt'],
+      [{ deadline: dt('', '', '') }, 'event.deadlineAt'],
+      [{ title: '' }, 'event.title'],
+      [{ title: 'あ'.repeat(51) }, 'event.title'],
+      [{ venue: '' }, 'event.venue'],
+      [{ capacity: '1' }, 'event.capacity'],
+    ] as const)('編集でも必須・項目間の比較を確かめる %j', (values, key) => {
+      const before = fields(values)
+      expect(validateEvent(before, NOW, before)).toHaveProperty([key])
+    })
+
+    it('before がなければ過ぎた開始と締め切りを従来どおり断る', () => {
+      const value = fields({ starts: dt('2026-12-26'), deadline: dt('2026-12-26') })
+      expect(validateEvent(value, NOW)).toMatchObject({
+        'event.startsAt': '開始日時は今より後にしてください',
+        'event.deadlineAt': '締め切りは今より後で、開始日時までにしてください',
+      })
+    })
+  })
   it('初期値は会場で、ほかは空', () => {
     expect(emptyEventFields()).toEqual({
       title: '',
