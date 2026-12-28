@@ -4,7 +4,11 @@ import { computed, ref, watch } from 'vue'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useCursorList } from '@/shared/useCursorList'
 import NotificationCard from './NotificationCard.vue'
-import { fetchNotifications, markNotificationsRead, type NotificationItem } from './notificationsApi'
+import {
+  fetchNotifications,
+  markNotificationsRead,
+  type NotificationItem,
+} from './notificationsApi'
 import { countLabel } from './notificationView'
 import { useUnreadStore } from './unreadStore'
 

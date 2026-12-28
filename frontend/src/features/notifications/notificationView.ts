@@ -56,7 +56,10 @@ export function notificationView(item: NotificationItem): NotificationView {
     case 'event_participation_canceled':
       return byPerson(`${name}さんが${subject}の参加を取り消しました`, post)
     case 'event_promoted':
-      return aboutEvent(`${subject}の参加が決まりました（キャンセル待ちから繰り上がりました）`, post)
+      return aboutEvent(
+        `${subject}の参加が決まりました（キャンセル待ちから繰り上がりました）`,
+        post,
+      )
     case 'event_time_changed':
       return aboutEvent(`${subject}の日時が変わりました`, post)
     case 'event_place_changed':
