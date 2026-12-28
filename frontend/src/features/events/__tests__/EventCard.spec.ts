@@ -15,6 +15,30 @@ vi.mock('../eventsApi', async (importOriginal) => ({
 }))
 
 describe('EventCard', () => {
+  it('to があれば題名を詳細へのリンクにする', async () => {
+    const { wrapper } = await mountPart(EventCard, {
+      postId: 99,
+      event: eventSummary(),
+      book,
+      to: '/posts/99',
+    })
+    const link = wrapper.get('[data-test="event-link"]')
+    expect(link.element.tagName).toBe('A')
+    expect(link.attributes('href')).toBe('/posts/99')
+    expect(link.text()).toBe('1月の読書会')
+    expect(wrapper.findAll(`a[href="/books/${book.id}"]`)).toHaveLength(1)
+  })
+
+  it('to がなければ題名は文字で、詳細へのリンクは足さない', async () => {
+    const { wrapper } = await mountPart(EventCard, {
+      postId: 99,
+      event: eventSummary(),
+      book: null,
+    })
+    expect(wrapper.get('[data-test="event-title"]').text()).toBe('1月の読書会')
+    expect(wrapper.find('[data-test="event-link"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/posts/99"]').exists()).toBe(false)
+  })
   beforeEach(() => {
     stubBrowserForVuetify()
     vi.useFakeTimers({ toFake: ['Date'] })

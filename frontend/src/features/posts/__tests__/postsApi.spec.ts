@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createPost,
   fetchBookPosts,
+  fetchBookEvents,
   fetchHashtagPosts,
   updatePost,
   uploadImage,
@@ -22,6 +23,16 @@ vi.mock('@/shared/api/client', () => ({
 const sent = (send: typeof api.post) => JSON.stringify(vi.mocked(send).mock.calls[0]?.[1])
 
 describe('投稿の API で送る項目', () => {
+  it('本のイベントは指定の URL で読み、null の cursor は送らない', async () => {
+    const result = { items: [], nextCursor: 'next' }
+    vi.mocked(api.get).mockResolvedValue({ data: result })
+    await expect(fetchBookEvents(7, null)).resolves.toEqual(result)
+    await expect(fetchBookEvents(7, 'next')).resolves.toEqual(result)
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/books/7/events', { params: {} }],
+      ['/books/7/events', { params: { cursor: 'next' } }],
+    ])
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(api.post).mockResolvedValue({ data: {} })

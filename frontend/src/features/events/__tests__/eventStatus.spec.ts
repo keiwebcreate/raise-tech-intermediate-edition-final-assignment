@@ -17,6 +17,21 @@ export const BEFORE =
 export const AFTER = '参加を取り消しますか？ 締め切りを過ぎているため、申し込み直しはできません'
 
 describe('イベントの状態と立場', () => {
+  it.each(
+    (['open', 'full', 'closed', 'ongoing', 'ended', 'canceled'] as const).flatMap((status) =>
+      (['host', 'participating', 'waiting'] as const).map((myRole) => ({ status, myRole })),
+    ),
+  )('$status × $myRole の立場（終了・中止なら参加者）', ({ status, myRole }) => {
+    const expected =
+      myRole === 'host'
+        ? '開催者'
+        : myRole === 'waiting'
+          ? 'キャンセル待ち（3番目）'
+          : status === 'ended' || status === 'canceled'
+            ? '参加者'
+            : '参加予定'
+    expect(roleText(eventSummary({ status, myRole, myWaitingNumber: 3 }))).toBe(expected)
+  })
   it.each([
     ['open', true, true],
     ['full', true, true],
