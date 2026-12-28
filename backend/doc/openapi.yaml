@@ -5750,6 +5750,112 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/posts/{id}/event_copy":
+    get:
+      summary: copy
+      tags:
+      - Api::Event
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 会場のイベントは、本を含む9つのキーと値だけを返す。グループの外でも投稿できる
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  title:
+                    type: string
+                  content:
+                    type: string
+                  locationType:
+                    type: string
+                  venue:
+                    type: string
+                  onlineUrl:
+                    type: 'null'
+                  capacity:
+                    type: integer
+                  book:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: string
+                      publisher:
+                        type: string
+                      publishedYear:
+                        type: integer
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
+                  group:
+                    type: 'null'
+                  groupPostable:
+                    type: boolean
+                required:
+                - title
+                - content
+                - locationType
+                - venue
+                - onlineUrl
+                - capacity
+                - book
+                - group
+                - groupPostable
+        '401':
+          description: ログインしていなければ401 UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない投稿は404 POST_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/posts/{id}/like":
     delete:
       summary: destroy
