@@ -99,6 +99,12 @@ Rails.application.routes.draw do
         get "/", action: :index
         get "new_count"
       end
+      # 通知（notification.md 7章）
+      scope :notifications, controller: :notifications do
+        get "/", action: :index
+        get "unread_count"
+        post "read"
+      end
       scope :bookshelf, controller: :bookshelf, constraints: { book_id: /\d+/ } do
         put ":book_id", action: :update
         delete ":book_id", action: :destroy
