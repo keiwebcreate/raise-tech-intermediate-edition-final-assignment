@@ -127,6 +127,15 @@ onPostEvent((event) => {
 </template>
 
 <style scoped>
+/* 3つの見出しは、初めの余白・字間・文字の大きさだと 320px に収まらず、右が隠れる */
+@media (max-width: 400px) {
+  .tabs .v-tab {
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 0.875rem;
+    letter-spacing: normal;
+  }
+}
 .events {
   margin: 0;
   padding: 0;

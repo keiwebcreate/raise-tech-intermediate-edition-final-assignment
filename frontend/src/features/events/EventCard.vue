@@ -149,9 +149,7 @@ watch(listOpen, async (open) => {
   font-size: 1rem;
   font-weight: 700;
 }
-/* 押せることは、下線で示す。色は題名のまま */
 .title-link {
-  color: inherit;
   text-underline-offset: 3px;
 }
 .line {
