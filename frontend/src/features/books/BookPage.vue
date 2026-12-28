@@ -8,19 +8,19 @@ import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
 import { statusLabel } from '@/features/bookshelf/status'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useComposerStore } from '@/features/posts/composerStore'
-import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
-import { fetchBookPosts, type Post } from '@/features/posts/postsApi'
+import { fetchBookEvents, fetchBookPosts, type Post } from '@/features/posts/postsApi'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
-import { useCursorList } from '@/shared/useCursorList'
+import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import BookCover from './BookCover.vue'
 import BookCredit from './BookCredit.vue'
+import BookPostList from './BookPostList.vue'
 import { fetchBook, fetchReviews, type BookDetail, type Review } from './booksApi'
 import StarRating from './StarRating.vue'
 
-// 本のページ（S-09）。タブは「感想」「投稿」。「イベント」は、その機能ができたら足す
+// 本のページ（S-09）。タブは「感想」「投稿」「イベント」
 const route = useRoute()
 const router = useRouter()
 const composer = useComposerStore()
@@ -29,7 +29,10 @@ const likes = usePostLikeStore()
 // ほかの画面へ移る途中は null
 const bookId = computed(() => (route.name === 'book' ? Number(route.params.id) : null))
 // タブは URL の tab。知らない値は「感想」
-const tab = computed(() => (route.query.tab === 'posts' ? 'posts' : 'reviews'))
+const tab = computed(() => {
+  const { tab: value } = route.query
+  return value === 'posts' || value === 'events' ? value : 'reviews'
+})
 
 const book = ref<BookDetail | null>(null)
 const state = ref<'loading' | 'ready' | 'notFound' | 'failed'>('loading')
@@ -54,12 +57,31 @@ const {
   load: loadPosts,
   loadMore: loadMorePosts,
   reset: resetPosts,
-} = useCursorList<Post>(async (cursor) => {
+} = useCursorList<Post>((cursor) => learned(() => fetchBookPosts(shownId, cursor)))
+
+// 「イベント」は、これから → 終わった・中止の順。読んでいる間にイベントが終わると並びが動くので、
+// 続きの重なりは投稿の id で除く
+const {
+  items: events,
+  status: eventStatus,
+  loadingMore: loadingMoreEvents,
+  moreError: moreEventsError,
+  hasMore: hasMoreEvents,
+  load: loadEvents,
+  loadMore: loadMoreEvents,
+  reset: resetEvents,
+} = useCursorList<Post>(
+  (cursor) => learned(() => fetchBookEvents(shownId, cursor)),
+  (post) => post.id,
+)
+
+// 投稿の一覧を読み、いいねの状態を覚える
+async function learned(read: () => Promise<CursorPage<Post>>) {
   const mark = likes.mark()
-  const page = await fetchBookPosts(shownId, cursor)
+  const page = await read()
   likes.learn(page.items, mark)
   return page
-})
+}
 
 let generation = 0
 
@@ -83,24 +105,33 @@ function open(id: number) {
   book.value = null
   state.value = 'loading'
   resetPosts()
+  resetEvents()
   void loadBook()
   void loadReviews()
-  if (tab.value === 'posts') void loadPosts() // 読み直し（下の watch は、ここでは動かない）
+  loadTab() // 読み直し（下の watch は、ここでは動かない）
 }
 
-// 「投稿」は、そのタブを開いたときに読む
+// 「投稿」「イベント」は、そのタブをはじめて開いたときに読む
+function loadTab() {
+  if (tab.value === 'posts' && postStatus.value === 'idle') void loadPosts()
+  if (tab.value === 'events' && eventStatus.value === 'idle') void loadEvents()
+}
+
 watch(
   [bookId, tab],
-  ([id, nextTab], [previousId]) => {
+  ([id], [previousId]) => {
     if (id === null) return
     if (id !== previousId) open(id)
-    if (nextTab === 'posts' && postStatus.value === 'idle') void loadPosts()
+    else loadTab()
   },
   { immediate: true },
 )
 
 function setTab(value: unknown) {
-  void router.replace({ path: route.path, query: value === 'posts' ? { tab: 'posts' } : {} })
+  void router.replace({
+    path: route.path,
+    query: value === 'reviews' ? {} : { tab: value as string },
+  })
 }
 
 function postAbout() {
@@ -109,26 +140,33 @@ function postAbout() {
   composer.openNew({ book: { id, title, authors } })
 }
 
-// この本の投稿だけを一覧に出す。本が替わった・外れた投稿は外す
+// 「投稿」と「イベント」の一覧は、それぞれこの本のものだけを出す
+const without = (list: Post[], id: number) => list.filter((item) => item.id !== id)
+// 直した投稿は、その場で差し替える。本が替わった・外れたら外す
+const updated = (list: Post[], post: Post) =>
+  post.book?.id === shownId
+    ? list.map((item) => (item.id === post.id ? post : item))
+    : without(list, post.id)
+
+// 新しい投稿。まだ読んでいなければ、タブを開いたときに読む。読み込み中・失敗のときは読み直す
+function addPost(post: Post) {
+  if (postStatus.value === 'idle') return
+  if (postStatus.value !== 'ready') return void loadPosts()
+  posts.value = [post, ...without(posts.value, post.id)]
+}
+
 onPostEvent((event) => {
   if (event.type === 'deleted') {
-    posts.value = posts.value.filter((item) => item.id !== event.id)
-    return
+    posts.value = without(posts.value, event.id)
+    events.value = without(events.value, event.id)
+  } else if (event.type === 'updated') {
+    posts.value = updated(posts.value, event.post)
+    events.value = updated(events.value, event.post)
+  } else if (event.post.book?.id === shownId) {
+    addPost(event.post)
+    // イベントは日時の順なので、足す場所はサーバーに任せて読み直す
+    if (event.post.event && eventStatus.value !== 'idle') void loadEvents()
   }
-  const about = event.post.book?.id === shownId
-  if (event.type === 'updated') {
-    posts.value = about
-      ? posts.value.map((item) => (item.id === event.post.id ? event.post : item))
-      : posts.value.filter((item) => item.id !== event.post.id)
-    return
-  }
-  // まだ読んでいなければ、タブを開いたときに読む。読み込み中・失敗のときは読み直す
-  if (!about || postStatus.value === 'idle') return
-  if (postStatus.value !== 'ready') {
-    void loadPosts()
-    return
-  }
-  posts.value = [event.post, ...posts.value.filter((item) => item.id !== event.post.id)]
 })
 
 const shelfTarget = ref<{ book: BookDetail; entry: BookshelfEntry | null } | null>(null)
@@ -200,6 +238,7 @@ const publication = computed(() =>
       <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
         <v-tab id="book-tab-reviews" value="reviews" aria-controls="book-tabpanel">感想</v-tab>
         <v-tab id="book-tab-posts" value="posts" aria-controls="book-tabpanel">投稿</v-tab>
+        <v-tab id="book-tab-events" value="events" aria-controls="book-tabpanel">イベント</v-tab>
       </v-tabs>
 
       <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
@@ -240,28 +279,36 @@ const publication = computed(() =>
         />
       </section>
 
-      <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-posts">
-        <v-skeleton-loader v-if="postStatus === 'loading'" type="list-item-avatar-three-line" />
-        <div v-else-if="postStatus === 'failed'" class="text-center pa-4">
-          <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn variant="outlined" color="primary" data-test="reload-posts" @click="loadPosts">
-            もう一度読み込む
-          </v-btn>
-        </div>
-        <p
-          v-else-if="posts.length === 0 && !hasMorePosts"
-          class="text-center text-medium-emphasis pa-6"
-        >
-          まだ投稿はありません
-        </p>
-        <template v-else>
-          <PostCard v-for="item in posts" :key="item.id" :post="item" />
-        </template>
-        <InfiniteScroll
+      <section
+        v-else-if="tab === 'posts'"
+        id="book-tabpanel"
+        role="tabpanel"
+        aria-labelledby="book-tab-posts"
+      >
+        <BookPostList
+          :status="postStatus"
+          :items="posts"
+          empty-text="まだ投稿はありません"
+          reload-test-id="reload-posts"
           :has-more="hasMorePosts"
-          :loading="loadingMorePosts"
-          :failed="morePostsError !== null"
-          @load="loadMorePosts"
+          :loading-more="loadingMorePosts"
+          :more-failed="morePostsError !== null"
+          @reload="loadPosts"
+          @more="loadMorePosts"
+        />
+      </section>
+
+      <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-events">
+        <BookPostList
+          :status="eventStatus"
+          :items="events"
+          empty-text="まだイベントはありません"
+          reload-test-id="reload-book-events"
+          :has-more="hasMoreEvents"
+          :loading-more="loadingMoreEvents"
+          :more-failed="moreEventsError !== null"
+          @reload="loadEvents"
+          @more="loadMoreEvents"
         />
       </section>
 

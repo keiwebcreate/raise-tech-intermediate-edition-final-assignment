@@ -22,6 +22,69 @@ function deferred() {
 }
 
 describe('useCursorList', () => {
+  it('keyOf がないと、同じ値も続きに足す（以前の動作）', async () => {
+    const fetchPage = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(page(['a', 'b'], 'next'))
+      .mockResolvedValueOnce(page(['b', 'a', 'c']))
+    const list = useCursorList(fetchPage)
+    await list.load()
+    await list.loadMore()
+    expect(list.items.value).toEqual(['a', 'b', 'b', 'a', 'c'])
+    expect(list.hasMore.value).toBe(false)
+  })
+
+  it('keyOf で続きの重なりを除き、今ある値と並びを残す', async () => {
+    const old = { id: 2, title: '表示中' }
+    const first = { id: 1, title: '先頭' }
+    const last = { id: 3, title: '続き' }
+    const fetchPage = vi
+      .fn<(cursor: string | null) => Promise<CursorPage<typeof old>>>()
+      .mockResolvedValueOnce({ items: [first, old], nextCursor: 'next' })
+      .mockResolvedValueOnce({ items: [{ id: 2, title: '重複' }, last], nextCursor: null })
+    const list = useCursorList(fetchPage, (item: typeof old) => item.id)
+    await list.load()
+    await list.loadMore()
+    expect(list.items.value).toEqual([first, old, last])
+    expect(list.items.value[1]).toBe(old)
+    expect(fetchPage.mock.calls).toEqual([[null], ['next']])
+  })
+
+  it('続きが全部重なっていても目印を進め、その次を読める', async () => {
+    const fetchPage = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(page(['a'], 'one'))
+      .mockResolvedValueOnce(page(['a'], 'two'))
+      .mockResolvedValueOnce(page(['b']))
+    const list = useCursorList(fetchPage, (item: string) => item)
+    await list.load()
+    await list.loadMore()
+    expect(list.items.value).toEqual(['a'])
+    expect(list.hasMore.value).toBe(true)
+    await list.loadMore()
+    expect(fetchPage.mock.calls).toEqual([[null], ['one'], ['two']])
+    expect(list.items.value).toEqual(['a', 'b'])
+    expect(list.hasMore.value).toBe(false)
+  })
+
+  it('keyOf があっても読み直しと reset では以前の key を持ち越さない', async () => {
+    const fetchPage = vi
+      .fn<Fetch>()
+      .mockResolvedValueOnce(page(['a'], 'one'))
+      .mockResolvedValueOnce(page(['b'], 'two'))
+      .mockResolvedValueOnce(page(['a']))
+      .mockResolvedValueOnce(page(['b'], 'three'))
+      .mockResolvedValueOnce(page(['a']))
+    const list = useCursorList(fetchPage, (item: string) => item)
+    await list.load()
+    await list.load()
+    await list.loadMore()
+    expect(list.items.value).toEqual(['b', 'a'])
+    list.reset()
+    await list.load()
+    await list.loadMore()
+    expect(list.items.value).toEqual(['b', 'a'])
+  })
   it('読み込んで、目印があるあいだ続きを足す', async () => {
     const fetchPage = vi
       .fn<Fetch>()

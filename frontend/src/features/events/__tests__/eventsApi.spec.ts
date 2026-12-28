@@ -5,6 +5,7 @@ import {
   cancelEvent,
   fetchParticipants,
   toSummary,
+  fetchMyEvents,
 } from '../eventsApi'
 import { api } from '@/shared/api/client'
 import { eventDetail } from './fixtures'
@@ -20,6 +21,20 @@ vi.mock('@/shared/api/client', () => ({
 
 describe('イベントの申し込み API', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it.each(['upcoming', 'hosting', 'past'] as const)(
+    '%s の一覧は tab と続きの目印だけ送る',
+    async (tab) => {
+      const result = { items: [], nextCursor: 'next' }
+      vi.mocked(api.get).mockResolvedValue({ data: result })
+      await expect(fetchMyEvents(tab, null)).resolves.toEqual(result)
+      await expect(fetchMyEvents(tab, 'next')).resolves.toEqual(result)
+      expect(vi.mocked(api.get).mock.calls).toEqual([
+        ['/events', { params: { tab } }],
+        ['/events', { params: { tab, cursor: 'next' } }],
+      ])
+    },
+  )
 
   it('POST /posts/{id}/event_cancellation に本文なしで送り、開催者の URL を含む詳細を返す', async () => {
     const detail = eventDetail({

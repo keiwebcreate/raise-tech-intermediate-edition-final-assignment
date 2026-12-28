@@ -19,6 +19,7 @@ import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError, type ApiError } from '@/shared/api/errors'
+import { isCardClick } from '@/shared/cardClick'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { formatExact, formatRelative } from '@/shared/date'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
@@ -174,9 +175,7 @@ function callOffFailed({ status, code, message }: ApiError) {
 
 // カードのどこを押しても詳細へ。ただしリンク・ボタン・メニューの上と、文字を選んでいる間は移らない
 function openDetail(event: MouseEvent) {
-  if (props.detail) return
-  if ((event.target as HTMLElement).closest('a, button')) return
-  if (window.getSelection()?.toString()) return
+  if (props.detail || !isCardClick(event)) return
   void router.push(`/posts/${props.post.id}`)
 }
 

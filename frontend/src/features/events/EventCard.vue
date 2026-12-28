@@ -11,12 +11,14 @@ import type { EventDetail, EventSummary } from './eventsApi'
 import { attendanceText, countText, roleText, statusText } from './eventStatus'
 import ParticipantsDialog from './ParticipantsDialog.vue'
 
-// 投稿の中のイベントのカード（event.md 4.2）。detail は投稿の詳細（S-04）の形
+// 投稿の中のイベントのカード（event.md 4.2）。detail は投稿の詳細（S-04）の形。
+// to があれば、題名をその行き先へのリンクにする（自分のイベントの一覧）
 const props = defineProps<{
   postId: number
   event: EventSummary | EventDetail
   book: Book | null
   detail?: boolean
+  to?: string
 }>()
 const emit = defineEmits<{ 'event-change': [event: EventDetail]; 'event-stale': [] }>()
 
@@ -47,7 +49,12 @@ watch(listOpen, async (open) => {
 
 <template>
   <div class="event" :class="tone" data-test="event-card">
-    <p class="title" data-test="event-title">{{ event.title }}</p>
+    <p class="title" data-test="event-title">
+      <RouterLink v-if="to" :to="to" class="title-link" data-test="event-link">
+        {{ event.title }}
+      </RouterLink>
+      <template v-else>{{ event.title }}</template>
+    </p>
     <p class="line">
       <v-icon :icon="mdiCalendarOutline" size="small" />
       <span data-test="event-period">{{ formatEventPeriod(event.startsAt, event.endsAt) }}</span>
@@ -141,6 +148,9 @@ watch(listOpen, async (open) => {
   margin-bottom: 4px;
   font-size: 1rem;
   font-weight: 700;
+}
+.title-link {
+  text-underline-offset: 3px;
 }
 .line {
   display: flex;

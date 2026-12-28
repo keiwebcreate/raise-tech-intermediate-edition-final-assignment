@@ -6,8 +6,12 @@ import { toApiError, type ApiError } from '@/shared/api/errors'
 // headCursor（一覧の一番上の位置）は、タイムラインの返事だけに付く
 export type CursorPage<T> = { items: T[]; nextCursor: string | null; headCursor?: string | null }
 
-// 一覧の読み込み・続き・失敗。あとから始めた読み込みがあれば、古い返事は捨てる
-export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<CursorPage<T>>) {
+// 一覧の読み込み・続き・失敗。あとから始めた読み込みがあれば、古い返事は捨てる。
+// keyOf を渡すと、続きのうち、もう一覧にあるものは足さない（読んでいる間に並びが動く一覧のため）
+export function useCursorList<T>(
+  fetchPage: (cursor: string | null) => Promise<CursorPage<T>>,
+  keyOf?: (item: T) => unknown,
+) {
   const items = shallowRef<T[]>([])
   const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const error = shallowRef<ApiError | null>(null) // 最初の読み込みの失敗
@@ -32,6 +36,13 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
   function reset() {
     clear()
     status.value = 'idle'
+  }
+
+  // 返事が届いた時点の一覧と比べる
+  function unseen(page: T[]): T[] {
+    if (!keyOf) return page
+    const shown = new Set(items.value.map(keyOf))
+    return page.filter((item) => !shown.has(keyOf(item)))
   }
 
   async function load() {
@@ -60,7 +71,7 @@ export function useCursorList<T>(fetchPage: (cursor: string | null) => Promise<C
     try {
       const page = await fetchPage(nextCursor.value)
       if (current !== generation) return
-      items.value = [...items.value, ...page.items]
+      items.value = [...items.value, ...unseen(page.items)]
       nextCursor.value = page.nextCursor
     } catch (failure) {
       if (current !== generation) return

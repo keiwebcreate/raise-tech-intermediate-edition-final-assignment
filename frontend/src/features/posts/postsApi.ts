@@ -71,6 +71,17 @@ export async function fetchBookPosts(
   return data
 }
 
+// 本のページの「イベント」タブ（book.md 8.2）
+export async function fetchBookEvents(
+  bookId: number,
+  cursor: string | null,
+): Promise<CursorPage<Post>> {
+  const { data } = await api.get<CursorPage<Post>>(`/books/${bookId}/events`, {
+    params: cursor === null ? {} : { cursor },
+  })
+  return data
+}
+
 // ハッシュタグの投稿一覧（hashtag.md 7章）。name は # を付けない言葉
 export async function fetchHashtagPosts(
   name: string,

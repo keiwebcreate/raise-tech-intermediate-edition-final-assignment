@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { VApp } from 'vuetify/components'
+import { mdiCalendar, mdiCalendarOutline } from '@mdi/js'
 
 import * as authApi from '@/features/auth/authApi'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -98,6 +99,7 @@ describe('AppLayout', () => {
       'ホーム',
       '検索',
       'グループ',
+      'イベント',
       'プロフィール',
       '設定',
     ])
@@ -105,6 +107,7 @@ describe('AppLayout', () => {
       '/',
       '/search?tab=books',
       '/groups?tab=joined',
+      '/events?tab=upcoming',
       '/users/taro',
       '/settings/profile',
     ])
@@ -121,6 +124,42 @@ describe('AppLayout', () => {
     expect(link.text()).toBe('')
     expect(link.attributes('aria-label')).toBe('ホーム')
     expect(wrapper.get('[data-test="side-menu"]').text()).not.toContain('たろう')
+  })
+
+  it('イベントはスマホの下に出さず、引き出しでプロフィールの前に出す', async () => {
+    const { wrapper, router } = await mountAt(375)
+    expect(wrapper.find('[data-test="bottom-menu"] a[href^="/events"]').exists()).toBe(false)
+    await click('button[aria-label="メニューを開く"]')
+    const links = body().get('.v-navigation-drawer').findAll('a')
+    const event = links.findIndex((link) => link.text() === 'イベント')
+    const profile = links.findIndex((link) => link.attributes('href') === '/users/taro')
+    expect(event).toBeGreaterThanOrEqual(0)
+    expect(event + 1).toBe(profile)
+    expect(links[event]!.attributes('href')).toBe('/events?tab=upcoming')
+    await links[event]!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/events?tab=upcoming'))
+    expect(body().get('.v-navigation-drawer').classes()).not.toContain(
+      'v-navigation-drawer--active',
+    )
+  })
+
+  it.each([
+    ['/', mdiCalendarOutline],
+    ['/events?tab=hosting', mdiCalendar],
+    ['/events?tab=past', mdiCalendar],
+    ['/groups', mdiCalendarOutline],
+  ])('%s のイベントのアイコン', async (path, icon) => {
+    const { wrapper } = await mountAt(1280, path)
+    const link = wrapper.get('nav[aria-label="メニュー"] a[href="/events?tab=upcoming"]')
+    expect(link.get('path').attributes('d')).toBe(icon)
+    expect(link.attributes('aria-current')).toBe(path.startsWith('/events') ? 'page' : undefined)
+  })
+
+  it('自分のイベントでは見出しを出し、戻るは出さず、スマホの＋を残す', async () => {
+    const { wrapper } = await mountAt(375, '/events?tab=upcoming')
+    expect(wrapper.get('h1').text()).toBe('自分のイベント')
+    expect(wrapper.find('button[aria-label*="戻る"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(true)
   })
 
   it('スマホの幅：下にメニュー、左上の自分のアイコンで引き出し', async () => {

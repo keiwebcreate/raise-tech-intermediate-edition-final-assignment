@@ -91,6 +91,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/groups/GroupSettingsPage.vue'),
     meta: { title: 'グループの設定', back: true, hideFab: true },
   },
+  // 自分のイベント（S-15）
+  {
+    path: '/events',
+    name: 'events',
+    component: () => import('@/features/events/MyEventsPage.vue'),
+    meta: { title: '自分のイベント' },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',

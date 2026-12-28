@@ -2,6 +2,7 @@
 import type { Post } from '@/features/posts/postsApi'
 import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
+import type { CursorPage } from '@/shared/useCursorList'
 
 export type EventStatus = 'open' | 'full' | 'closed' | 'ongoing' | 'ended' | 'canceled'
 export type EventRole = 'host' | 'participating' | 'waiting'
@@ -60,6 +61,19 @@ export async function cancelEvent(postId: number): Promise<EventDetail> {
 
 export async function fetchParticipants(postId: number): Promise<EventParticipants> {
   const { data } = await api.get<EventParticipants>(`/posts/${postId}/participants`)
+  return data
+}
+
+export type MyEventsTab = 'upcoming' | 'hosting' | 'past'
+
+// 自分のイベント（S-15。event.md 4.10）。返る投稿のイベントに、オンラインの URL は入らない
+export async function fetchMyEvents(
+  tab: MyEventsTab,
+  cursor: string | null,
+): Promise<CursorPage<Post>> {
+  const { data } = await api.get<CursorPage<Post>>('/events', {
+    params: cursor === null ? { tab } : { tab, cursor },
+  })
   return data
 }
 

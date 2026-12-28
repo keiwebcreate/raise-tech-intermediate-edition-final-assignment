@@ -287,4 +287,153 @@ describe('EventActions', () => {
     await flushPromises()
     expect(document.activeElement).toBe(wrapper.get('[data-test="event-actions"]').element)
   })
+
+  describe('送信中に読み直しで立場が替わったとき', () => {
+    function pendingReply() {
+      let resolve!: (event: EventDetail) => void
+      let reject!: (error: ApiError) => void
+      const promise = new Promise<EventDetail>((done, fail) => {
+        resolve = done
+        reject = fail
+      })
+      return { promise, resolve, reject }
+    }
+
+    async function startCancel() {
+      const reply = pendingReply()
+      vi.mocked(eventsApi.cancelParticipation).mockReturnValueOnce(reply.promise)
+      const mounted = await mountPart(EventActions, {
+        postId: 83,
+        event: eventDetail({ status: 'open', myRole: 'participating' }),
+      })
+      await click('[data-test="event-action"]')
+      await click('[data-test="confirm"]')
+      expect(eventsApi.cancelParticipation).toHaveBeenCalledExactlyOnceWith(83)
+      await mounted.wrapper.setProps({ event: eventDetail({ status: 'open', myRole: null }) })
+      await flushPromises()
+      return { ...mounted, reply }
+    }
+
+    async function startApply() {
+      const reply = pendingReply()
+      vi.mocked(eventsApi.applyToEvent).mockReturnValueOnce(reply.promise)
+      const mounted = await mountPart(EventActions, {
+        postId: 83,
+        event: eventDetail({ status: 'open', myRole: null }),
+      })
+      await click('[data-test="event-action"]')
+      expect(eventsApi.applyToEvent).toHaveBeenCalledExactlyOnceWith(83)
+      await mounted.wrapper.setProps({
+        event: eventDetail({ status: 'open', myRole: 'participating' }),
+      })
+      await flushPromises()
+      return { ...mounted, reply }
+    }
+
+    it('取り消しの返事を待つ間に未参加へ替わっても、申し込みを送れない', async () => {
+      vi.mocked(eventsApi.applyToEvent).mockResolvedValue(eventDetail({ myRole: 'participating' }))
+      const { wrapper, reply } = await startCancel()
+      try {
+        const buttons = wrapper
+          .findAll<HTMLButtonElement>('button')
+          .filter((button) => button.isVisible() && button.text() === '参加する')
+        // 非表示・無効のどちらでもよい。実際に押せた場合もAPIが送られないことを見る。
+        for (const button of buttons) button.element.click()
+        await flushPromises()
+        expect(eventsApi.applyToEvent).not.toHaveBeenCalled()
+        expect(buttons.some((button) => !button.element.disabled)).toBe(false)
+      } finally {
+        reply.resolve(eventDetail())
+        await flushPromises()
+      }
+    })
+
+    it.each(['成功', '通信の失敗'] as const)(
+      '取り消しが%sで終わったら、読み直した未参加の状態で参加できる',
+      async (result) => {
+        const { wrapper, reply } = await startCancel()
+        if (result === '成功') reply.resolve(eventDetail())
+        else reply.reject(new ApiError(null, 'NETWORK_ERROR', '通信エラー'))
+        await flushPromises()
+        vi.mocked(eventsApi.applyToEvent).mockResolvedValueOnce(
+          eventDetail({ myRole: 'participating' }),
+        )
+        const button = wrapper
+          .findAll<HTMLButtonElement>('button')
+          .find((button) => button.isVisible() && button.text() === '参加する')
+        expect(button).toBeDefined()
+        expect(button!.element.disabled).toBe(false)
+        button!.element.click()
+        await flushPromises()
+        expect(eventsApi.applyToEvent).toHaveBeenCalledExactlyOnceWith(83)
+      },
+    )
+
+    it('申し込みの返事を待つ間に参加予定へ替わっても、取り消しの確認を開けない', async () => {
+      const { wrapper, reply } = await startApply()
+      try {
+        const buttons = wrapper
+          .findAll<HTMLButtonElement>('button')
+          .filter((button) => button.isVisible() && button.text() === '参加を取り消す')
+        for (const button of buttons) button.element.click()
+        await flushPromises()
+        expect(
+          body()
+            .findAll('[role="dialog"]')
+            .filter((dialog) => dialog.isVisible()),
+        ).toHaveLength(0)
+        expect(eventsApi.cancelParticipation).not.toHaveBeenCalled()
+        expect(buttons.some((button) => !button.element.disabled)).toBe(false)
+      } finally {
+        reply.resolve(eventDetail({ myRole: 'participating' }))
+        await flushPromises()
+      }
+    })
+
+    it.each(['成功', '通信の失敗'] as const)(
+      '申し込みが%sで終わったら、読み直した参加予定の状態で取り消せる',
+      async (result) => {
+        const { wrapper, reply } = await startApply()
+        if (result === '成功') reply.resolve(eventDetail({ myRole: 'participating' }))
+        else reply.reject(new ApiError(null, 'NETWORK_ERROR', '通信エラー'))
+        await flushPromises()
+        vi.mocked(eventsApi.cancelParticipation).mockResolvedValueOnce(eventDetail())
+        const button = wrapper
+          .findAll<HTMLButtonElement>('button')
+          .find((button) => button.isVisible() && button.text() === '参加を取り消す')
+        expect(button).toBeDefined()
+        expect(button!.element.disabled).toBe(false)
+        button!.element.click()
+        await flushPromises()
+        expect(
+          body()
+            .findAll('[role="dialog"]')
+            .filter((dialog) => dialog.isVisible()),
+        ).toHaveLength(1)
+        expect(eventsApi.cancelParticipation).not.toHaveBeenCalled()
+        await click('[data-test="confirm"]')
+        expect(eventsApi.cancelParticipation).toHaveBeenCalledExactlyOnceWith(83)
+      },
+    )
+
+    it('取り消し中に未参加へ替わっても、成功のchangeを1回届ける', async () => {
+      const { wrapper, reply } = await startCancel()
+      expect(wrapper.emitted('change')).toBeUndefined()
+      const result = eventDetail({ status: 'open', myRole: null })
+      reply.resolve(result)
+      await flushPromises()
+      expect(wrapper.emitted('change')).toEqual([[result]])
+    })
+
+    it('取り消し中に未参加へ替わっても、404 POST_NOT_FOUNDのdeletedを届ける', async () => {
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { wrapper, reply } = await startCancel()
+      expect(collected.events).toEqual([])
+      reply.reject(new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'))
+      await flushPromises()
+      expect(collected.events).toEqual([{ type: 'deleted', id: 83 }])
+      expect(wrapper.emitted('change')).toBeUndefined()
+    })
+  })
 })

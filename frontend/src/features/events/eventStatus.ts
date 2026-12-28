@@ -31,12 +31,13 @@ export function countText(event: EventSummary): string {
   return event.status === 'open' ? `（${count}）` : count
 }
 
-export function roleText({ myRole, myWaitingNumber }: EventSummary): string {
+export function roleText({ myRole, myWaitingNumber, status }: EventSummary): string {
   switch (myRole) {
     case 'host':
       return '開催者'
     case 'participating':
-      return '参加予定'
+      // 終わった・中止になったイベントに「予定」は合わない
+      return status === 'ended' || status === 'canceled' ? '参加者' : '参加予定'
     case 'waiting':
       return `キャンセル待ち（${myWaitingNumber}番目）`
     case null:
@@ -61,6 +62,11 @@ export function actionFor(event: EventSummary): EventAction | null {
   if (myRole === 'waiting') return 'cancelWaiting'
   if (status === 'closed') return null
   return status === 'open' ? 'apply' : 'waitlist'
+}
+
+export function canCancel(event: EventSummary): boolean {
+  const action = actionFor(event)
+  return action === 'cancel' || action === 'cancelWaiting'
 }
 
 // 取り消しの確認の文。開いたままの画面で締め切りを過ぎたときも、申し込み直せないと伝える

@@ -13,6 +13,11 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { post } from '../../posts/__tests__/fixtures'
 import { book, bookDetail, entry } from './fixtures'
+import { eventSummary } from '../../events/__tests__/fixtures'
+import { deferred, eventPage, eventPost } from '../../events/__tests__/myEventsFixtures'
+import type { Post } from '@/features/posts/postsApi'
+import type { CursorPage } from '@/shared/useCursorList'
+import PostCard from '@/features/posts/PostCard.vue'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
@@ -364,6 +369,298 @@ describe('本のページ（S-09）', () => {
       await emit({ type: 'created', post: post({ id: 2, book }) })
 
       expect(postsApi.fetchBookPosts).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('「イベント」のタブ', () => {
+    const mine = eventPost({ id: 99, content: '本のイベント' })
+    const contents = () =>
+      body()
+        .findAll('[data-test="content"]')
+        .map((node) => node.text())
+    async function emit(event: Parameters<typeof emitPostEvent>[0]) {
+      emitPostEvent(event)
+      await flushPromises()
+    }
+    beforeEach(() => {
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(eventPage([mine]))
+      vi.mocked(postsApi.fetchBookPosts).mockResolvedValue(eventPage([mine]))
+    })
+
+    it('タブは感想・投稿・イベントの順で、はじめて開くと読み URL に残す', async () => {
+      const { router } = await mountScreen('/books/7')
+      expect(
+        body()
+          .findAll('[role="tab"]')
+          .map((node) => node.text()),
+      ).toEqual(['感想', '投稿', 'イベント'])
+      expect(postsApi.fetchBookEvents).not.toHaveBeenCalled()
+      const replace = vi.spyOn(router, 'replace')
+      await click('#book-tab-events')
+      expect(router.currentRoute.value.fullPath).toBe('/books/7?tab=events')
+      expect(replace).toHaveBeenCalledTimes(1)
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledExactlyOnceWith(7, null)
+      expect(contents()).toEqual(['本のイベント'])
+      await click('#book-tab-reviews')
+      await click('#book-tab-events')
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledTimes(1)
+    })
+
+    it('?tab=events を直接開いても読み、タブと中身を関連付ける', async () => {
+      const { wrapper } = await mountScreen('/books/7?tab=events')
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledWith(7, null)
+      expect(body().get('#book-tab-events').attributes('aria-selected')).toBe('true')
+      const panel = body().get('[role="tabpanel"]')
+      expect(panel.attributes('aria-labelledby')).toBe('book-tab-events')
+      expect(body().get('#book-tab-events').attributes('aria-controls')).toBe(
+        panel.attributes('id'),
+      )
+      expect(wrapper.findAllComponents(PostCard)).toHaveLength(1)
+      expect(contents()).toEqual(['本のイベント'])
+    })
+
+    it('サーバーの順（これから→終了→中止）のまま出す', async () => {
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(
+        eventPage([
+          eventPost({
+            id: 3,
+            content: 'これから',
+            event: eventSummary({ status: 'open', startsAt: '2027-01-11T00:00:00Z' }),
+          }),
+          eventPost({
+            id: 2,
+            content: '終了',
+            event: eventSummary({ status: 'ended', startsAt: '2026-12-10T00:00:00Z' }),
+          }),
+          eventPost({
+            id: 1,
+            content: '中止',
+            event: eventSummary({ status: 'canceled', startsAt: '2027-01-12T00:00:00Z' }),
+          }),
+        ]),
+      )
+      await mountScreen('/books/7?tab=events')
+      expect(contents()).toEqual(['これから', '終了', '中止'])
+    })
+
+    it('0件で続きもないときは「まだイベントはありません」', async () => {
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(eventPage())
+      await mountScreen('/books/7?tab=events')
+      expect(body().text()).toContain('まだイベントはありません')
+      expect(body().text()).not.toContain('まだ投稿はありません')
+    })
+
+    it('0件でも続きがあるときは空の文を出さず、続きの目印で読む', async () => {
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValueOnce(eventPage([], 'next'))
+      const { wrapper } = await mountScreen('/books/7?tab=events')
+      expect(body().text()).not.toContain('まだイベントはありません')
+      wrapper.findAllComponents(InfiniteScroll).at(-1)!.vm.$emit('load')
+      await flushPromises()
+      expect(postsApi.fetchBookEvents).toHaveBeenLastCalledWith(7, 'next')
+      expect(contents()).toEqual(['本のイベント'])
+    })
+
+    it('続きの重なりは除き、先に表示した値と並びを残す', async () => {
+      vi.mocked(postsApi.fetchBookEvents)
+        .mockResolvedValueOnce(eventPage([mine], 'next'))
+        .mockResolvedValueOnce(
+          eventPage([{ ...mine, content: '重なった値' }, eventPost({ id: 100, content: '続き' })]),
+        )
+      const { wrapper } = await mountScreen('/books/7?tab=events')
+      wrapper.findAllComponents(InfiniteScroll).at(-1)!.vm.$emit('load')
+      await flushPromises()
+      expect(contents()).toEqual(['本のイベント', '続き'])
+    })
+
+    it('読み込み中は空の文を出さず、失敗したらボタンで読み直せる', async () => {
+      const pending = deferred<CursorPage<Post>>()
+      vi.mocked(postsApi.fetchBookEvents).mockReturnValueOnce(pending.promise)
+      await mountScreen('/books/7?tab=events')
+      expect(body().find('.v-skeleton-loader').exists()).toBe(true)
+      expect(body().text()).not.toContain('まだイベントはありません')
+      pending.reject(offline)
+      await flushPromises()
+      expect(body().text()).toContain('読み込みに失敗しました')
+      expect(body().get('[data-test="reload-book-events"]').text()).toBe('もう一度読み込む')
+      await click('[data-test="reload-book-events"]')
+      expect(postsApi.fetchBookEvents).toHaveBeenLastCalledWith(7, null)
+      expect(contents()).toEqual(['本のイベント'])
+    })
+
+    it('続きの失敗でも今のカードを残し、同じ目印で再試行する', async () => {
+      vi.mocked(postsApi.fetchBookEvents)
+        .mockResolvedValueOnce(eventPage([mine], 'next'))
+        .mockRejectedValueOnce(offline)
+        .mockResolvedValueOnce(eventPage([eventPost({ id: 100, content: '続き' })]))
+      const { wrapper } = await mountScreen('/books/7?tab=events')
+      const more = wrapper.findAllComponents(InfiniteScroll).at(-1)!
+      more.vm.$emit('load')
+      await flushPromises()
+      expect(contents()).toEqual(['本のイベント'])
+      expect(body().text()).toContain('読み込みに失敗しました')
+      await more.get('button').trigger('click')
+      await flushPromises()
+      expect(postsApi.fetchBookEvents).toHaveBeenLastCalledWith(7, 'next')
+      expect(contents()).toEqual(['本のイベント', '続き'])
+    })
+
+    it('本が替わると空にして読み直し、前の本の遅い返事を使わない', async () => {
+      const old = deferred<CursorPage<Post>>()
+      const current = deferred<CursorPage<Post>>()
+      vi.mocked(postsApi.fetchBookEvents)
+        .mockReturnValueOnce(old.promise)
+        .mockReturnValueOnce(current.promise)
+      const { router } = await mountScreen('/books/7?tab=events')
+      await router.push('/books/8?tab=events')
+      await flushPromises()
+      expect(contents()).toEqual([])
+      expect(postsApi.fetchBookEvents).toHaveBeenLastCalledWith(8, null)
+      current.resolve(
+        eventPage([eventPost({ id: 100, content: '次の本', book: { ...book, id: 8 } })]),
+      )
+      await flushPromises()
+      old.resolve(eventPage([mine]))
+      await flushPromises()
+      expect(contents()).toEqual(['次の本'])
+    })
+
+    it('一度読んだ本でも別の本へ移れば、前の一覧を消す', async () => {
+      const { router } = await mountScreen('/books/7?tab=events')
+      const pending = deferred<CursorPage<Post>>()
+      vi.mocked(postsApi.fetchBookEvents).mockReturnValueOnce(pending.promise)
+      await router.push('/books/8?tab=events')
+      await flushPromises()
+      expect(contents()).toEqual([])
+      pending.resolve(eventPage())
+      await flushPromises()
+      expect(body().text()).toContain('まだイベントはありません')
+    })
+
+    it('本の読み込みが失敗しても、読み直し後にイベントを出す', async () => {
+      vi.mocked(booksApi.fetchBook).mockRejectedValueOnce(offline)
+      await mountScreen('/books/7?tab=events')
+      await click('[data-test="reload"]')
+      expect(contents()).toEqual(['本のイベント'])
+    })
+
+    it('一覧を読んだあとに押したハートは、続きの古い返事で戻らない', async () => {
+      vi.mocked(likeApi.likePost).mockResolvedValue({ liked: true, likeCount: 1 })
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValueOnce(eventPage([mine], 'next'))
+      const { wrapper } = await mountScreen('/books/7?tab=events')
+      const pending = deferred<CursorPage<Post>>()
+      vi.mocked(postsApi.fetchBookEvents).mockReturnValueOnce(pending.promise)
+      wrapper.findAllComponents(InfiniteScroll).at(-1)!.vm.$emit('load')
+      await click('[data-test="like"]')
+      pending.resolve(
+        eventPage([eventPost({ id: 100, content: '続き', liked: true, likeCount: 4 })]),
+      )
+      await flushPromises()
+      expect(
+        body()
+          .findAll('[data-test="like"]')
+          .map((node) => node.attributes('aria-pressed')),
+      ).toEqual(['true', 'true'])
+    })
+
+    it('未読のイベント一覧には created で読み込みを始めない', async () => {
+      await mountScreen('/books/7')
+      await emit({ type: 'created', post: mine })
+      expect(postsApi.fetchBookEvents).not.toHaveBeenCalled()
+      await click('#book-tab-events')
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledExactlyOnceWith(7, null)
+    })
+
+    it.each(['ready', 'loading', 'failed'] as const)(
+      'イベント一覧が %s なら、この本のイベントの created で読み直す',
+      async (state) => {
+        const old = deferred<CursorPage<Post>>()
+        if (state === 'loading')
+          vi.mocked(postsApi.fetchBookEvents).mockReturnValueOnce(old.promise)
+        if (state === 'failed') vi.mocked(postsApi.fetchBookEvents).mockRejectedValueOnce(offline)
+        await mountScreen('/books/7?tab=events')
+        const fresh = eventPost({ id: 100, content: '新しいイベント' })
+        vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(eventPage([fresh, mine]))
+        await emit({ type: 'created', post: fresh })
+        expect(postsApi.fetchBookEvents).toHaveBeenCalledTimes(2)
+        old.resolve(eventPage([mine]))
+        await flushPromises()
+        expect(contents()).toEqual(['新しいイベント', '本のイベント'])
+      },
+    )
+
+    it.each(['other-book', 'normal', 'no-book'] as const)(
+      '%s の created はイベント一覧を読み直さない',
+      async (kind) => {
+        await mountScreen('/books/7?tab=events')
+        const created =
+          kind === 'normal'
+            ? post({ id: 100, book })
+            : eventPost({ id: 100, book: kind === 'no-book' ? null : { ...book, id: 8 } })
+        await emit({ type: 'created', post: created })
+        expect(postsApi.fetchBookEvents).toHaveBeenCalledTimes(1)
+        expect(contents()).toEqual(['本のイベント'])
+      },
+    )
+
+    it('同じ本の updated はその場で差し替え、順番を変えず、一覧にないものは足さない', async () => {
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(
+        eventPage([mine, eventPost({ id: 100, content: '次' })]),
+      )
+      await mountScreen('/books/7?tab=events')
+      await emit({
+        type: 'updated',
+        post: {
+          ...mine,
+          content: '直した',
+          event: eventSummary({ startsAt: '2028-01-01T00:00:00Z' }),
+        },
+      })
+      await emit({ type: 'updated', post: eventPost({ id: 101, content: '一覧にない' }) })
+      expect(contents()).toEqual(['直した', '次'])
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledTimes(1)
+    })
+
+    it('一度読んだイベント一覧は、別のタブを見ていても created で読み直す', async () => {
+      await mountScreen('/books/7?tab=events')
+      await click('#book-tab-reviews')
+      const fresh = eventPost({ id: 100, content: '別のタブで作ったイベント' })
+      vi.mocked(postsApi.fetchBookEvents).mockResolvedValue(eventPage([fresh, mine]))
+      await emit({ type: 'created', post: fresh })
+      expect(postsApi.fetchBookEvents).toHaveBeenCalledTimes(2)
+      await click('#book-tab-events')
+      expect(contents()).toEqual(['別のタブで作ったイベント', '本のイベント'])
+    })
+
+    it.each([null, { ...book, id: 8 }])(
+      'updated で本が %s に変わると一覧から外す',
+      async (nextBook) => {
+        await mountScreen('/books/7?tab=events')
+        await emit({ type: 'updated', post: { ...mine, book: nextBook } })
+        expect(contents()).toEqual([])
+        expect(body().text()).toContain('まだイベントはありません')
+      },
+    )
+
+    it('deleted はその1件だけ外す', async () => {
+      await mountScreen('/books/7?tab=events')
+      await emit({ type: 'deleted', id: 100 })
+      expect(contents()).toEqual(['本のイベント'])
+      await emit({ type: 'deleted', id: 99 })
+      expect(contents()).toEqual([])
+    })
+
+    it('イベントの created・updated・deleted は投稿タブにも今までどおり反映する', async () => {
+      await mountScreen('/books/7?tab=events')
+      await click('#book-tab-posts')
+      const fresh = eventPost({ id: 100, content: '新しい' })
+      await emit({ type: 'created', post: fresh })
+      expect(contents()).toEqual(['新しい', '本のイベント'])
+      await emit({ type: 'updated', post: { ...fresh, content: '更新' } })
+      expect(contents()).toEqual(['更新', '本のイベント'])
+      await emit({ type: 'deleted', id: 100 })
+      expect(contents()).toEqual(['本のイベント'])
+      await emit({ type: 'updated', post: { ...mine, book: null } })
+      expect(contents()).toEqual([])
     })
   })
 })
