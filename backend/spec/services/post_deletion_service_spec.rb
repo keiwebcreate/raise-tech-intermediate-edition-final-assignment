@@ -86,6 +86,59 @@ RSpec.describe PostDeletionService do
   end
 end
 
+RSpec.describe "投稿の削除と通知（①）" do
+  include NotificationHelpers
+  before { notification_people }
+
+  it "中止以外の投稿の通知を消し、中止は post_id を NULL にして残し、別の投稿の通知は残す" do
+    post = notification_post
+    types = %w[post_liked comment_liked post_commented comment_replied post_reposted event_applied event_waitlisted
+               event_participation_canceled event_promoted event_time_changed event_place_changed]
+    removed = types.map { |type| notice(notification_type: type, post_id: post.id) }
+    canceled = notice(notification_type: "event_canceled", actor: nil, post_id: post.id, subject_text: "残す題名")
+    other_post = create(:post, user: @recipient)
+    other = notice(post_id: other_post.id)
+
+    PostDeletionService.call(user: @recipient, post_id: post.id)
+
+    expect(Notification.where(id: removed.map(&:id))).to be_empty
+    expect(Notification.ids).to match_array([ canceled.id, other.id ])
+    expect(canceled.reload).to have_attributes(post_id: nil, subject_text: "残す題名")
+    expect(other.reload.post_id).to eq(other_post.id)
+  end
+
+  it "コメントを消したあとに失敗したら、先に消した通知も投稿もコメントも戻る" do
+    post = notification_post
+    comment = notification_comment(post: post)
+    row = notice(notification_type: "post_commented", post_id: post.id, comment_id: comment.id)
+    before = row.attributes
+    allow(CommentTreeDeleter).to receive(:delete_all_of).and_wrap_original do |original, *args|
+      original.call(*args)
+      raise "削除の途中の失敗"
+    end
+
+    expect { PostDeletionService.call(user: @recipient, post_id: post.id) }
+      .to raise_error(RuntimeError, "削除の途中の失敗")
+
+    expect(row.reload.attributes).to eq(before)
+    expect(Post.exists?(post.id)).to be(true)
+    expect(Comment.exists?(comment.id)).to be(true)
+  end
+
+  it "投稿をロックしてから共通の delete_for_posts を呼び、コメントより先に通知を消す" do
+    post = notification_post
+    notice(post_id: post.id)
+    expect(Notification).to receive(:delete_for_posts).with([ post.id ]).and_call_original
+    queries = recorded_sql { PostDeletionService.call(user: @recipient, post_id: post.id) }
+    lock = queries.index { |sql| sql.match?(/FROM `posts`.*FOR UPDATE/) }
+    notifications = queries.index { |sql| sql.start_with?("DELETE FROM `notifications`") }
+    comments = queries.index { |sql| sql.start_with?("DELETE FROM `comments`") }
+    expect([ lock, notifications, comments ]).to all(be_present)
+    expect(lock).to be < notifications
+    expect(notifications).to be < comments
+  end
+end
+
 # グループの管理者が、ほかの人の投稿を消す（GR-08。要件 6.1 #12・post.md 4.5）
 RSpec.describe PostDeletionService, "グループの管理者" do
   include GroupPostsHelpers
