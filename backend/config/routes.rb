@@ -15,6 +15,7 @@ Rails.application.routes.draw do
       post "refresh"
       get "me"
       get "withdrawal_preview"
+      post "withdraw"
     end
 
     # 本・本棚（book.md 8章）。id は数字だけに当てる（"12abc" を 12 と読まない）。

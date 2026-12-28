@@ -53,6 +53,15 @@ module Api
       render json: AccountDeletionPreviewResource.new(preview).serialize
     end
 
+    # 消すのはログインしている本人だけ（email や userId は受け取らない）。Cookie は、消せたあとに消す
+    def withdraw
+      WithdrawalPassword.verify!(user: current_user, password: params[:password], ip: ClientIp.from(request))
+      AccountDeletionService.call(user: current_user)
+      clear_auth_cookies
+      reset_csrf_token(request)
+      head :no_content
+    end
+
     private
 
     # 足りない項目・文字列でない値は空の文字列にして、入力の決まりで断る
