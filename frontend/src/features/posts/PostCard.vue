@@ -64,12 +64,19 @@ const callable = computed(() => {
   const { mine, event } = props.post
   return mine && !!event && canCallOff(event)
 })
-// 終わっていない・中止していないイベントを消すと、申し込みも消える
-const deleteMessage = computed(() =>
-  props.post.event && canCallOff(props.post.event)
+// 終わっていない・中止していないイベントを消すと、申し込みも消える。
+// ほかの人の投稿を消せるのはグループの管理者だけなので、誰の投稿かと、管理者として消すことを出す
+const deleteMessage = computed(() => {
+  const { mine, author, event } = props.post
+  const losesApplications = !!event && canCallOff(event)
+  if (!mine) {
+    const applications = losesApplications ? ' 参加の申し込みも消えます' : ''
+    return `${author.displayName}さんの投稿を削除しますか？${applications}（グループの管理者として削除します）`
+  }
+  return losesApplications
     ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
-    : 'この投稿を削除しますか？ コメントといいねも消えます',
-)
+    : 'この投稿を削除しますか？ コメントといいねも消えます'
+})
 
 let opening = false // 詳細を読んでいる間は、もう一度読まない
 let editingEvent = false // このカードから、イベントの編集を開いている
