@@ -281,6 +281,37 @@ describe('PostForm（投稿の入力欄）', () => {
       expect(wrapper.get('.v-select__selection').text()).toContain(openGroup.name)
       expect(button.attributes('disabled')).toBeUndefined()
     })
+
+    it.each(['normal', 'event'] as const)(
+      '%s：409 後の読み直しが失敗しても、押し直す投稿は元のグループへ送る',
+      async (kind) => {
+        vi.mocked(fetchPostableGroups)
+          .mockResolvedValueOnce([openGroup])
+          .mockRejectedValue(new Error('offline'))
+        vi.mocked(postsApi.createPost).mockRejectedValue(
+          new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません'),
+        )
+        const { wrapper, textarea, submit } = await setup({ kind })
+        await choosePlace(wrapper, openGroup.name)
+        await textarea.setValue('グループだけに見せる書きかけ')
+        if (kind === 'event') await fillEvent(wrapper.getComponent({ name: 'EventFields' }))
+        await submit()
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(wrapper.get('.v-select__selection').text()).toContain(openGroup.name)
+        expect(wrapper.text()).toContain('グループを読み込めませんでした')
+        expect(wrapper.find('[data-test="place-dropped"]').exists()).toBe(false)
+        await submit()
+        expect(postsApi.createPost).toHaveBeenCalledTimes(2)
+        const inputs = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+        expect(inputs.map((input) => input.groupId)).toEqual([openGroup.id, openGroup.id])
+        expect(inputs[1]).toEqual(inputs[0])
+        expect(inputs[1]?.requestKey).toMatch(/^[0-9a-f]{32}$/)
+        expect((textarea.element as HTMLTextAreaElement).value).toBe('グループだけに見せる書きかけ')
+        expect(wrapper.get('.v-alert').text()).toBe('このグループには投稿できません')
+        expect(wrapper.emitted('done')).toBeUndefined()
+        expect(fetchPostableGroups).toHaveBeenCalledTimes(3)
+      },
+    )
   })
 
   describe('イベントの編集（#92）', () => {
