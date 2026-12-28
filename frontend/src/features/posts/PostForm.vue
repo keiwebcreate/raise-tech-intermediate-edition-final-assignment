@@ -169,10 +169,13 @@ function focusSendButton() {
 async function confirmOutside() {
   if (!confirming.value) return // 続けて押しても1回
   confirming.value = false
+  const pressed = document.activeElement // 閉じていく確認の中
   await send(true)
-  // 送っている間はボタンを押せないので、送れなかったあとで戻す。欄の誤りへ移ったときは動かさない
+  // 送っている間はボタンを押せないので、送れなかったあとで戻す。
+  // ほかの所を触っているときや、欄の誤りへ移ったときは動かさない
   await nextTick()
-  if (Object.keys(errors.value).length === 0) focusSendButton()
+  const active = document.activeElement
+  if (active === pressed || active?.contains(sendButton.value?.$el ?? null)) focusSendButton()
 }
 
 // 「戻る」・Esc・外を押す：何も送らない
