@@ -7,6 +7,26 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
   include AccountDeletionHelpers
   self.use_transactional_tests = false
 
+  # SQL の例外を数えるので、サービス内のやり直しで隠れたデッドロックも見逃さない。
+  # スレッドの目印で退会と本人のトークン更新を区別し、ほかの処理の分を混ぜない。
+  around do |example|
+    deadlocks = Queue.new
+    listener = ->(_name, _start, _finish, _id, payload) do
+      next unless payload[:exception]&.first == "ActiveRecord::Deadlocked"
+
+      deadlocks << { operation: Thread.current[:account_deletion_test_role] || :other, sql: payload[:sql] }
+    end
+    ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { example.run }
+    found = drain(deadlocks)
+    if found.any?
+      puts "ACCOUNT_DELETION_DEADLOCKS #{JSON.generate(example: example.description, deadlocks: found)}"
+    end
+    if example.metadata[:no_deletion_deadlocks]
+      expect(found.select { |entry| entry[:operation] == :withdraw }).to eq([]),
+        "退会の側でデッドロックが起きました: #{found.inspect}"
+    end
+  end
+
   before do
     @baseline = table_counts
     @user_ids = []
@@ -34,7 +54,15 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
   # スレッドで User.find すると、先に終わった側のせいで RecordNotFound になるので、本体で読んでおく
   def withdraw(user)
     leaver = User.find(user.id)
-    -> { AccountDeletionService.call(user: leaver) }
+    -> { measured_operation(:withdraw) { AccountDeletionService.call(user: leaver) } }
+  end
+
+  def measured_operation(role)
+    previous = Thread.current[:account_deletion_test_role]
+    Thread.current[:account_deletion_test_role] = role
+    yield
+  ensure
+    Thread.current[:account_deletion_test_role] = previous
   end
 
   def event_of(host, group: nil, **attributes)
@@ -66,7 +94,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     expect(results).to all(be_in([ "OK", *allowed ]))
   end
 
-  it "1. 自分の投稿への、ほかの人のいいね・コメント・コメントのいいね" do
+  it "1. 自分の投稿への、ほかの人のいいね・コメント・コメントのいいね", :no_deletion_deadlocks do
     5.times do
       leaver, liker, commenter, comment_liker = people(4)
       target = create(:post, user: leaver)
@@ -86,7 +114,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "2. ほかの人の投稿にある自分のコメントへの、返信といいね" do
+  it "2. ほかの人の投稿にある自分のコメントへの、返信といいね", :no_deletion_deadlocks do
     5.times do
       leaver, owner, replier, liker = people(4)
       target = create(:post, user: owner)
@@ -104,7 +132,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "3. 自分がいいね・コメントした投稿の、持ち主による削除と、別の投稿のコメントの削除" do
+  it "3. 自分がいいね・コメントした投稿の、持ち主による削除と、別の投稿のコメントの削除", :no_deletion_deadlocks do
     5.times do
       leaver, owner = people(2)
       removed_post = create(:post, user: owner)
@@ -146,7 +174,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "5. 自分のイベントへの申し込みと取り消し。申し込めた人には中止の知らせが1つ" do
+  it "5. 自分のイベントへの申し込みと取り消し。申し込めた人には中止の知らせが1つ", :no_deletion_deadlocks do
     5.times do |round|
       leaver, applicant, canceling, staying = people(4)
       title = "同時の中止#{round}"
@@ -170,7 +198,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "6. 自分が参加しているイベントの、ほかの人の申し込み・取り消し・日時の変更。定員を超えず、空きがあるのに待つ人はいない" do
+  it "6. 自分が参加しているイベントの、ほかの人の申し込み・取り消し・日時の変更。定員を超えず、空きがあるのに待つ人はいない", :no_deletion_deadlocks do
     5.times do
       leaver, host, seated, waiting, applicant = people(5)
       event = event_of(host, capacity: 2)
@@ -204,7 +232,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "7. 自分の申請の承認と、参加方法の変更。管理者の操作は必ず終わる" do
+  it "7. 自分の申請の承認と、参加方法の変更。管理者の操作は必ず終わる", :no_deletion_deadlocks do
     5.times do
       leaver, owner = people(2)
       group = create(:group, :approval, owner: owner)
@@ -223,7 +251,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "8. 自分がメンバーのグループの、管理者による削除。ほかのメンバーに削除の知らせが1つ" do
+  it "8. 自分がメンバーのグループの、管理者による削除。ほかのメンバーに削除の知らせが1つ", :no_deletion_deadlocks do
     5.times do |round|
       leaver, owner, first, second = people(4)
       name = "同時に消すグループ#{round}"
@@ -240,7 +268,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
     end
   end
 
-  it "9. 自分のグループへの、ほかの人の投稿・参加・中のイベントへの申し込み。何も残らない" do
+  it "9. 自分のグループへの、ほかの人の投稿・参加・中のイベントへの申し込み。何も残らない", :no_deletion_deadlocks do
     5.times do
       leaver, member, applicant, newcomer = people(4)
       group = create(:group, owner: leaver)
@@ -282,7 +310,7 @@ RSpec.describe "退会の同時実行", aggregate_failures: true do
       drain(@scheduled)
       drain(@copied)
       # rotate は、使えないときに例外を出さず nil を返す
-      rotate = -> { RefreshToken.rotate(raw) or raise ApiError.unauthenticated }
+      rotate = -> { measured_operation(:refresh) { RefreshToken.rotate(raw) or raise ApiError.unauthenticated } }
       posting = lambda do
         PostCreator.call(user: tab, attributes: { type: "normal", content: "別のタブ",
                                                   media: [ tmp_image_key(tab) ] })

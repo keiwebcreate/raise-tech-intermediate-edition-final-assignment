@@ -374,6 +374,24 @@ RSpec.describe "退会の本体（AccountDeletionService）" do
     expect(scheduled_s3_keys).to eq([])
   end
 
+  it "投稿が1,000件を超えても、小さい id から1,000件ずつ全部ロックしてから users をロックする" do
+    Post.insert_all!(Array.new(1002) { { user_id: leaver.id, post_type: "normal", content: "大量の投稿" } })
+    ids = Post.where(user_id: leaver.id).order(:id).ids
+
+    queries = recorded_sql { withdraw }
+
+    post_locks = queries.grep(/\ASELECT [^()]*? FROM `posts`.*\bFOR UPDATE\b/m)
+    batches = post_locks.map do |sql|
+      expect(sql).to match(/ORDER BY `posts`\.`id`(?! DESC)/)
+      sql.match(/`posts`\.`id` IN \(([\d, ]+)\)/)[1].split(",").map(&:to_i)
+    end
+    expect(batches.map(&:size)).to eq([ 1000, 2 ])
+    expect(batches.flatten).to eq(ids)
+    expect(queries.index(post_locks.last))
+      .to be < queries.index { |sql| sql.match?(AccountDeletionHelpers::USERS_LOCK) }
+    expect_user_gone(leaver.id)
+  end
+
   it "users の FOR UPDATE は、グループ・投稿・イベント・トークンのロックのあと（この順で、id の小さい順）" do
     build_account
     tables = %w[groups posts events refresh_tokens users]

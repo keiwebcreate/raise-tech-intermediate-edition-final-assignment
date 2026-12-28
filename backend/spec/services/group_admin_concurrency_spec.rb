@@ -262,6 +262,32 @@ RSpec.describe "グループの管理者の操作の同時実行" do
     end
   end
 
+  it "中止済みのイベントを含む2つのグループを同時に削除しても、両方消え、中止の知らせは残る" do
+    member = users[0]
+    5.times do |round|
+      groups = Array.new(2) { new_group(members: [ member ]) }
+      events = groups.each_with_index.map do |group, index|
+        event = group_event(group: group, title: "中止済み#{round}-#{index}")
+        create(:event_participation, event: event, user: member)
+        EventParticipationService.call_off(event_id: event.id, host: owner)
+        event
+      end
+      notices = Notification.where(notification_type: "event_canceled", post_id: events.map(&:post_id)).pluck(:id)
+      expect(notices.size).to eq(2)
+
+      results = at_once(*groups.map { |group| destroy_group(group) })
+
+      expect(results).to eq([ "OK", "OK" ])
+      expect(Group.where(id: groups.map(&:id))).to be_empty
+      expect(Post.where(group_id: groups.map(&:id))).to be_empty
+      expect(GroupMembership.where(group_id: groups.map(&:id))).to be_empty
+      expect(Event.where(id: events.map(&:id))).to be_empty
+      expect(EventParticipation.where(event_id: events.map(&:id))).to be_empty
+      expect(Notification.where(id: notices).order(:id).pluck(:id, :post_id))
+        .to eq(notices.sort.map { |id| [ id, nil ] })
+    end
+  end
+
   it "2つのグループの削除と、3つ目のグループへの投稿・参加が同時でも、3つ目は無事" do
     member, newcomer = users
     5.times do
