@@ -1,5 +1,11 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+
+vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/groups/groupsApi')>()),
+  fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
+}))
 
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import { useComposerStore } from '@/features/posts/composerStore'
@@ -13,6 +19,7 @@ import { book } from '../../books/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
 import { eventDetail } from '../../events/__tests__/fixtures'
 import { mountPart } from './mountPosts'
+import { approvalGroup, choosePlace, openGroup } from './postPlaceHelpers'
 
 vi.mock('@/features/posts/postsApi')
 
@@ -21,6 +28,7 @@ const DISCARD = '編集内容を破棄しますか？'
 describe('PostDialog（M-01）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
   })
   afterEach(() => {
@@ -28,6 +36,41 @@ describe('PostDialog（M-01）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('出す場所の受け渡し（#103）', () => {
+    beforeEach(() => vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup, approvalGroup]))
+
+    it('draft.group から始まり、場所だけ変えて閉じても確認を出さない', async () => {
+      const { wrapper, composer, open } = await setup()
+      await open(() => composer.openNew({ group: openGroup }))
+      const form = wrapper.getComponent(PostForm)
+      expect(form.get('.v-select__selection').text()).toContain(openGroup.name)
+      await choosePlace(form, approvalGroup.name)
+      await click('[data-test="close"]')
+      expect(body().text()).not.toContain(DISCARD)
+      expect(composer.target).toBeNull()
+      await open(() => composer.openNew())
+      expect(wrapper.getComponent(PostForm).get('.v-select__selection').text()).toBe(
+        '自分のタイムライン',
+      )
+      expect(fetchPostableGroups).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      ['本のページ', { book }],
+      ['読了のおすすめ（公開）', { book, content: '読み終えました' }],
+      ['読了のおすすめ（自分だけ）', { book, notice: '投稿はほかの人にも見えます' }],
+      ['左のメニュー', {}],
+    ] as const)('%s の group なしの下書きは外から始まる', async (_source, draft) => {
+      const { wrapper, composer, open } = await setup()
+      await open(() => composer.openNew({ group: openGroup }))
+      await click('[data-test="close"]')
+      await open(() => composer.openNew(draft))
+      expect(wrapper.getComponent(PostForm).get('.v-select__selection').text()).toBe(
+        '自分のタイムライン',
+      )
+    })
+  })
 
   it('イベント編集では種類の切り替えがなく、詳細の値と URL が欄に入る', async () => {
     const { composer, open } = await setup()

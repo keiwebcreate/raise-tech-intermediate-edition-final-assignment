@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import { post } from './fixtures'
+import { openGroup } from './postPlaceHelpers'
 
 const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
 
@@ -49,5 +50,14 @@ describe('composerStore（M-01 の開け閉め）', () => {
     useAuthStore().user = { ...me }
 
     expect(composer.target).not.toBeNull()
+  })
+
+  it('group を下書きに渡し、閉じてふつうに開くと外から始まる', () => {
+    const composer = useComposerStore()
+    composer.openNew({ group: openGroup })
+    expect(composer.target).toEqual({ mode: 'create', group: openGroup })
+    composer.close()
+    composer.openNew()
+    expect(composer.target).toEqual({ mode: 'create' })
   })
 })

@@ -18,6 +18,8 @@ import * as eventsApi from '@/features/events/eventsApi'
 import { useAuthStore } from '@/features/auth/authStore'
 import { postDetail } from './fixtures'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
+import { mdiAccountGroup } from '@mdi/js'
+import { approvalGroup, openGroup } from './postPlaceHelpers'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -43,6 +45,91 @@ describe('PostCard（投稿1件）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('グループの表示（#103）', () => {
+    it.each([false, true])('外の投稿はリンクを出さない（詳細=%s）', async (detail) => {
+      const { wrapper } = await mountPart(PostCard, { post: post(), detail })
+      expect(wrapper.find('[data-test="post-group"]').exists()).toBe(false)
+    })
+
+    it.each(
+      [openGroup, approvalGroup].flatMap((group) =>
+        [false, true].map((detail) => ({ group, detail })),
+      ),
+    )('$group.joinPolicy のリンク、名前の上と行き先（詳細=$detail）', async ({ group, detail }) => {
+      const target = detail ? postDetail({ group }) : post({ group })
+      const { wrapper, router } = await mountPart(PostCard, { post: target, detail })
+      const link = wrapper.get('[data-test="post-group"]')
+      expect(link.text()).toContain(group.name)
+      expect(link.attributes('href')).toBe(`/groups/${group.id}`)
+      expect(link.find(`path[d="${mdiAccountGroup}"]`).exists()).toBe(true)
+      expect(
+        link.element.compareDocumentPosition(wrapper.get('[data-test="author"]').element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      await link.trigger('click', { button: 0 })
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(`/groups/${group.id}`))
+    })
+
+    it('グループ名を HTML として描かず文字で出す', async () => {
+      const name = '<img src=x onerror=alert(1)>'
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ group: { ...openGroup, name } }),
+      })
+      const link = wrapper.get('[data-test="post-group"]')
+      expect(link.text()).toContain(name)
+      expect(link.find('img').exists()).toBe(false)
+    })
+
+    it.each([false, true])('承認制の鍵と読み上げ（詳細=%s）', async (detail) => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ group: approvalGroup }),
+        detail,
+      })
+      const link = wrapper.get('[data-test="post-group"]')
+      expect(link.attributes('aria-label')).toBe(`${approvalGroup.name}（承認制）`)
+      expect(link.findAll('svg')).toHaveLength(2)
+    })
+  })
+
+  describe('管理者の削除確認（#103、5.5）', () => {
+    const cases = [
+      { label: 'ふつう', event: null, active: false },
+      ...(['open', 'full', 'closed', 'ongoing', 'ended', 'canceled'] as const).map((status) => ({
+        label: status,
+        event: eventSummary({ status }),
+        active: status !== 'ended' && status !== 'canceled',
+      })),
+    ]
+    it.each(cases.flatMap((entry) => [false, true].map((mine) => ({ ...entry, mine }))))(
+      '$label、本人=$mine の文を使い、削除の動きと成功の文は変えない',
+      async ({ event, active, mine }) => {
+        const collected = collectPostEvents()
+        scope = collected.scope
+        const target = post({
+          group: openGroup,
+          mine,
+          canDelete: true,
+          type: event ? 'event' : 'normal',
+          event,
+        })
+        const { pinia } = await mountPart(PostCard, { post: target })
+        await click('[data-test="menu"]')
+        await click('[data-test="delete"]')
+        const expected = mine
+          ? active
+            ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
+            : 'この投稿を削除しますか？ コメントといいねも消えます'
+          : `${target.author.displayName}さんの投稿を削除しますか？${active ? ' 参加の申し込みも消えます' : ''}（グループの管理者として削除します）`
+        expect(body().get('[aria-label="確認"]').text()).toContain(expected)
+        expect(postsApi.deletePost).not.toHaveBeenCalled()
+        await click('[data-test="confirm"]')
+        expect(postsApi.deletePost).toHaveBeenCalledExactlyOnceWith(target.id)
+        expect(collected.events).toEqual([{ type: 'deleted', id: target.id }])
+        expect(useSnackbarStore(pinia).message).toBe('投稿を削除しました')
+      },
+    )
+  })
 
   describe('イベントのカード（#83）', () => {
     it('本文と画像の下にイベントを出し、課題本のリンクはカードの中の1つだけ', async () => {

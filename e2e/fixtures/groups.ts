@@ -1,4 +1,6 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+
+import { composeDialog, openCompose } from './posts.ts'
 
 // DB は消さず、ほかのテストのグループも並ぶので、名前は毎回違う言葉を頭に付ける
 export const newWord = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -82,4 +84,40 @@ export function countMemberRequests(page: Page, id: number) {
     if (new URL(request.url()).pathname === `/api/groups/${id}/members`) count.value += 1
   })
   return count
+}
+
+// ホームの上の欄と M-01 は同時に出る。呼ぶ側が指定したフォームの中だけで選ぶ。
+export async function choosePostPlace(page: Page, form: Locator, name: string) {
+  const control = form.getByRole('combobox', { name: '出す場所', exact: true })
+  await control.press('ArrowDown')
+  await expect(control).toHaveAttribute('aria-expanded', 'true')
+  const menuId = await control.getAttribute('aria-controls')
+  expect(menuId).toBeTruthy()
+  const option = page.locator(`[id="${menuId}"]`).getByRole('option').filter({ hasText: name })
+  await expect(option).toHaveCount(1)
+  await option.click()
+  await expect(control).toHaveAttribute('aria-expanded', 'false')
+  await expect(form.locator('.v-select__selection')).toContainText(name)
+}
+
+// グループの投稿は「すべて」に足されないので、writePost の一覧確認を使わない。
+export async function writeGroupPost(page: Page, name: string, text: string) {
+  await openCompose(page)
+  const dialog = composeDialog(page)
+  await choosePostPlace(page, dialog, name)
+  await dialog.getByRole('textbox', { name: '本文', exact: true }).fill(text)
+  const reply = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/posts' && response.request().method() === 'POST',
+  )
+  await dialog.getByRole('button', { name: '投稿する', exact: true }).click()
+  const response = await reply
+  expect(response.status()).toBe(201)
+  const saved: { id: number; content: string; group: { id: number; name: string } } =
+    await response.json()
+  expect(saved.content).toBe(text)
+  expect(saved.group.name).toBe(name)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(`${name}に投稿しました`, { exact: true })).toBeVisible()
+  return saved
 }

@@ -23,6 +23,23 @@ vi.mock('@/shared/api/client', () => ({
 const sent = (send: typeof api.post) => JSON.stringify(vi.mocked(send).mock.calls[0]?.[1])
 
 describe('投稿の API で送る項目', () => {
+  it.each([false, true])('グループの投稿は groupId を送る（イベント=%s）', async (isEvent) => {
+    const input = { content: '本文', groupId: 5, ...(isEvent && { event: eventInput() }) }
+    await createPost(input)
+    expect(api.post).toHaveBeenCalledWith('/posts', {
+      type: isEvent ? 'event' : 'normal',
+      ...input,
+    })
+    expect(JSON.parse(sent(api.post)!)).toEqual({
+      type: isEvent ? 'event' : 'normal',
+      ...input,
+    })
+  })
+
+  it('グループの外なら groupId のキーを送らない', async () => {
+    await createPost({ content: '本文', groupId: undefined })
+    expect(JSON.parse(sent(api.post)!)).toEqual({ type: 'normal', content: '本文' })
+  })
   it('本のイベントは指定の URL で読み、null の cursor は送らない', async () => {
     const result = { items: [], nextCursor: 'next' }
     vi.mocked(api.get).mockResolvedValue({ data: result })
