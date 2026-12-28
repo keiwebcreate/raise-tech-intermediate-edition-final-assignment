@@ -6,12 +6,14 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '@/App.vue'
 import { useAuthStore } from '@/features/auth/authStore'
 import * as timelineApi from '@/features/timeline/timelineApi'
+import { fetchUnreadCount } from '@/features/notifications/notificationsApi'
 import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 import { reloadPage } from '@/shared/reload'
 import { stubBrowserForVuetify } from '../shared/__tests__/browserStubs'
 
 vi.mock('@/features/timeline/timelineApi')
+vi.mock('@/features/notifications/notificationsApi')
 vi.mock('@/shared/reload')
 
 const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
@@ -31,6 +33,7 @@ async function mountAt(path: string, status: 'checking' | 'ready' | 'failed', lo
 describe('App', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchUnreadCount).mockResolvedValue(0)
     stubBrowserForVuetify()
     vi.mocked(timelineApi.fetchTimeline).mockResolvedValue({ items: [], nextCursor: null })
   })

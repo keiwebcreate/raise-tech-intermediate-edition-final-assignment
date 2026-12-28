@@ -116,12 +116,15 @@ describe('PostCard（投稿1件）', () => {
         const { pinia } = await mountPart(PostCard, { post: target })
         await click('[data-test="menu"]')
         await click('[data-test="delete"]')
-        const expected = mine
+        const original = mine
           ? active
             ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
             : 'この投稿を削除しますか？ コメントといいねも消えます'
           : `${target.author.displayName}さんの投稿を削除しますか？${active ? ' 参加の申し込みも消えます' : ''}（グループの管理者として削除します）`
+        const expected =
+          original + (active ? '。参加者とキャンセル待ちの人には、中止として通知します' : '')
         expect(body().get('[aria-label="確認"]').text()).toContain(expected)
+        expect(body().get('[aria-label="確認"]').text().includes('通知します')).toBe(active)
         expect(postsApi.deletePost).not.toHaveBeenCalled()
         await click('[data-test="confirm"]')
         expect(postsApi.deletePost).toHaveBeenCalledExactlyOnceWith(target.id)
@@ -129,6 +132,47 @@ describe('PostCard（投稿1件）', () => {
         expect(useSnackbarStore(pinia).message).toBe('投稿を削除しました')
       },
     )
+  })
+
+  describe('通知する確認文（#108）', () => {
+    it.each(
+      [false, true].flatMap((mine) =>
+        [0, 3].map((participantCount) => ({ mine, participantCount })),
+      ),
+    )(
+      '未終了イベントの削除は本人=$mine 参加者=$participantCount 人でも通知する文を出す',
+      async ({ mine, participantCount }) => {
+        const target = post({
+          mine,
+          canDelete: true,
+          group: openGroup,
+          type: 'event',
+          event: eventSummary({ participantCount, waitingCount: 0 }),
+        })
+        await mountPart(PostCard, { post: target })
+        await click('[data-test="menu"]')
+        await click('[data-test="delete"]')
+        const original = mine
+          ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
+          : `${target.author.displayName}さんの投稿を削除しますか？ 参加の申し込みも消えます（グループの管理者として削除します）`
+        expect(body().get('[aria-label="確認"]').text()).toContain(
+          `${original}。参加者とキャンセル待ちの人には、中止として通知します`,
+        )
+        expect(postsApi.deletePost).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([0, 3])('中止は参加者%i人でも通知する文を出す', async (participantCount) => {
+      await mountPart(PostCard, {
+        post: post({ type: 'event', event: eventSummary({ participantCount, waitingCount: 0 }) }),
+      })
+      await click('[data-test="menu"]')
+      await click('[data-test="call-off"]')
+      expect(body().get('[aria-label="確認"]').text()).toContain(
+        'このイベントを中止しますか？ 中止は取り消せません。参加者とキャンセル待ちの人に通知します',
+      )
+      expect(eventsApi.cancelEvent).not.toHaveBeenCalled()
+    })
   })
 
   describe('イベントのカード（#83）', () => {
@@ -429,7 +473,8 @@ describe('PostCard（投稿1件）', () => {
         .findAllComponents(ConfirmDialog)
         .find((item) => item.props('modelValue'))!
       expect(dialog.props()).toMatchObject({
-        message: 'このイベントを中止しますか？ 中止は取り消せません',
+        message:
+          'このイベントを中止しますか？ 中止は取り消せません。参加者とキャンセル待ちの人に通知します',
         confirmLabel: '中止する',
         cancelLabel: '戻る',
         danger: true,
@@ -519,9 +564,9 @@ describe('PostCard（投稿1件）', () => {
         expect(body().text()).toContain(
           ['ended', 'canceled'].includes(status)
             ? 'この投稿を削除しますか？ コメントといいねも消えます'
-            : 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます',
+            : 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます。参加者とキャンセル待ちの人には、中止として通知します',
         )
-        expect(body().text()).not.toContain('通知します')
+        expect(body().text().includes('通知します')).toBe(!['ended', 'canceled'].includes(status))
       },
     )
 
