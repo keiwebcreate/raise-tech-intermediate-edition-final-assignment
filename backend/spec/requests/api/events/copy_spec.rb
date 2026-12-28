@@ -127,8 +127,33 @@ RSpec.describe "イベントの API：複製", type: :request do
       )
     end
 
+    it "イベントを読んだ直後に元のグループが削除されたら404 POST_NOT_FOUND", openapi: false do
+      group = create(:group, :approval, owner: host)
+      original = create(:event, post: create(:post, user: host, post_type: "event", group: group))
+      deleted_after_event_read = false
+      # SQL の件数やサービスのメソッドには依存せず、イベントの取得が終わった所に削除を挟む。
+      listener = lambda do |*, payload|
+        next if deleted_after_event_read || payload[:name] == "SCHEMA" || payload[:cached]
+        next unless payload[:sql].match?(/\ASELECT\b/i) && payload[:sql].match?(/\bFROM\s+[`"]?events\b/i)
+
+        deleted_after_event_read = true
+        group.destroy! # 投稿とイベントも DB の連鎖削除で消える。
+      end
+
+      ActiveSupport::Notifications.subscribed(listener, "sql.active_record") do
+        get "/api/posts/#{original.post_id}/event_copy"
+      end
+
+      # SQL の読み方が変わっても、削除を挟めていないのに通ることを防ぐ。
+      expect(deleted_after_event_read).to be(true)
+      expect(Group.exists?(group.id)).to be(false)
+      expect(Post.exists?(original.post_id)).to be(false)
+      expect(Event.exists?(original.id)).to be(false)
+      expect_post_not_found
+    end
+
     # 手順4-6。存在しない投稿の返事との比較だけでなく、code と文言も確かめる。
-    %w[参加者 申し込んでいない人 グループの管理者].each do |role|
+    %w[参加者 キャンセル待ちの人 申し込んでいない人 グループの管理者].each do |role|
       it "他人のオンラインのイベントは#{role}でも、ない投稿とまったく同じ404で URL を漏らさない", openapi: false do
         viewer = create(:user)
         group = create(:group, owner: viewer)
@@ -136,6 +161,7 @@ RSpec.describe "イベントの API：複製", type: :request do
         original = create(:event, :online,
                            post: create(:post, user: host, post_type: "event", group: role == "グループの管理者" ? group : nil))
         create(:event_participation, event: original, user: viewer) if role == "参加者"
+        create(:event_participation, :waiting, event: original, user: viewer) if role == "キャンセル待ちの人"
 
         Prosopite.pause do
           sign_in(viewer)
