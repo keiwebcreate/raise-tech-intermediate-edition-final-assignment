@@ -1,5 +1,78 @@
 require "rails_helper"
 
+RSpec.describe GroupMembershipService, "通知（②）" do
+  include EventNotificationHelpers
+  before { event_notification_fixture }
+
+  it "#14 は承認待ちになったときだけ管理者へ届き、再申請で増やさず、取り下げ後は新しく届く" do
+    @group.update!(join_policy: "approval")
+    described_class.join(group_id: @group.id, user: @people[0])
+    expected = group_notice("group_join_requested", @host, actor: @people[0])
+    expect_notices(expected)
+    expect { described_class.join(group_id: @group.id, user: @people[0]) }.not_to change(Notification, :count)
+    described_class.leave(group_id: @group.id, user: @people[0])
+    expect_notices(expected)
+    described_class.join(group_id: @group.id, user: @people[0])
+    expect_notices(expected, expected)
+  end
+
+  it "誰でも入れるグループの参加は通知しない" do
+    described_class.join(group_id: @group.id, user: @people[0])
+    expect(GroupMembership.where(group: @group, user: @people[0]).sole.status).to eq("member")
+    expect_notices
+  end
+
+  it "#15 は承認した人だけへ届き、メンバーをもう一度承認しても増えない" do
+    @group.update!(join_policy: "approval")
+    @people.first(2).each { |user| create(:group_membership, :pending, group: @group, user: user) }
+    described_class.approve(owner: @host, group_id: @group.id, username: @people[0].username)
+    expect_notices(group_notice("group_join_approved", @people[0]))
+    expect do
+      described_class.approve(owner: @host, group_id: @group.id, username: @people[0].username)
+    end.not_to change(Notification, :count)
+  end
+
+  it "申請のお断りは通知しない" do
+    @group.update!(join_policy: "approval")
+    create(:group_membership, :pending, group: @group, user: @people[0])
+    described_class.reject(owner: @host, group_id: @group.id, username: @people[0].username)
+    expect(GroupMembership.where(group: @group, user: @people[0])).to be_empty
+    expect_notices
+  end
+
+  %w[leave remove].each do |operation|
+    it "#{operation} は参加だったイベントだけ #8 を開催者へ届け、管理者自身の開催でも届く" do
+      @group.update!(join_policy: "approval")
+      @people.first(3).each { |user| create(:group_membership, group: @group, user: user) }
+      seat(@people[0])
+      seat(@people[1], status: "waiting")
+      waiting_event = group_event(group: @group, user: @people[2], title: "待ちだけのイベント")
+      seat(@people[0], event: waiting_event, status: "waiting")
+      if operation == "leave"
+        described_class.leave(group_id: @group.id, user: @people[0])
+      else
+        described_class.remove(owner: @host, group_id: @group.id, username: @people[0].username)
+      end
+      expect_notices(event_notice("event_participation_canceled", @host, actor: @people[0]),
+                     event_notice("event_promoted", @people[1]))
+      expect(EventParticipation.where(user: @people[0])).to be_empty
+      expect(GroupMembership.where(group: @group, user: @people[0])).to be_empty
+    end
+
+    it "open の #{operation} は申し込みを残し、通知しない" do
+      create(:group_membership, group: @group, user: @people[0])
+      row = seat(@people[0])
+      if operation == "leave"
+        described_class.leave(group_id: @group.id, user: @people[0])
+      else
+        described_class.remove(owner: @host, group_id: @group.id, username: @people[0].username)
+      end
+      expect(EventParticipation.exists?(row.id)).to be(true)
+      expect_notices
+    end
+  end
+end
+
 # 参加・申請・退会・取り下げ・承認・お断り（GR-04〜GR-06。group.md 4.4〜4.6・7章）
 RSpec.describe GroupMembershipService do
   let(:owner) { create(:user) }

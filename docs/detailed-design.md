@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.25 |
+| 版 | 1.26 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -536,13 +536,13 @@ end
 
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
-| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象）。版1.22：承認制に変えるときの `withdraw_non_members(group:)` | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
-| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
-| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。中止・削除の通知と下書きは、その機能を作るときに足す） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。あとで：中のイベントの申し込み者に中止の通知・メンバーに削除の通知・下書きは自分のタイムラインに戻る |
+| `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象）。版1.22：承認制に変えるときの `withdraw_non_members(group:)`。版1.26：通知（#7〜#9・#12・#13）を作る。投稿の行を共有ロックしてから、イベントをロックする（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。版1.26：終わっていないイベントの投稿なら、先にイベントをロックして中止の通知（#12。`post_id` なし）を作る。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。版1.26：中の終わっていないイベントを id の順にロックして中止の通知（#12）を作り、メンバーに削除の通知（#16）を作る。下書きは記事を作るときに足す） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。中のイベントの申し込み者に中止の通知・メンバーに削除の通知（版1.26）。あとで：下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」の①〜⑩） | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる |
-| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。版1.21：承認制の退会で、中のイベントの申し込みを取り消す（READ COMMITTED）。版1.22：メンバーを外す `remove`（退会と同じ取り消し） | グループの API | 同時の参加・承認と取り下げ・外すのと申し込み |
+| `GroupMembershipService` | `app/services/` | 参加・申請・退会・取り下げ・承認・お断り（版1.17）。どれも最初に `groups` の行をロックする（[database-design.md](database-design.md) 6.1 の7）。版1.21：承認制の退会で、中のイベントの申し込みを取り消す（READ COMMITTED）。版1.22：メンバーを外す `remove`（退会と同じ取り消し）。版1.26：申請（#14）と承認（#15）の通知 | グループの API | 同時の参加・承認と取り下げ・外すのと申し込み |
 | `GroupLock` | `app/services/` | グループの行を排他ロックして、ブロックを呼ぶ（版1.22）。`owner` を渡すと管理者のグループだけ（違えば 404）。READ COMMITTED の、いちばん外側のトランザクション | `GroupMembershipService`・`GroupEditor`・`GroupDeletionService` | 使う側のテストで確かめる |
-| `GroupEditor` | `app/services/` | 名前・説明・参加方法の変更（版1.22）。承認制 → 誰でも入れるは承認待ちを全員メンバーに、逆は `withdraw_non_members`。リポストを消すのは、リポストを作るときに、#13 の通知は通知を作るときに足す | グループの変更の API | 誤りがあれば何も変えない・型の違う値・同時の申し込みと申請 |
+| `GroupEditor` | `app/services/` | 名前・説明・参加方法の変更（版1.22）。承認制 → 誰でも入れるは承認待ちを全員メンバーに、逆は `withdraw_non_members`。リポストを消すのは、リポストを作るときに足す。版1.26：全員承認の #15 と、`withdraw_non_members` の中の #13 | グループの変更の API | 誤りがあれば何も変えない・型の違う値・同時の申し込みと申請 |
 | `GroupCreator` | `app/services/` | グループと管理者の `member` の行を、1つのトランザクションで作る（版1.17） | グループの API | どちらかが作れなければ、何も残らない |
 | `GroupSearch`・`JoinedGroups`・`GroupMemberList`・`GroupJoinRequestList` | `app/services/` | グループの一覧（探す・参加中・メンバー・承認待ち。版1.17） | グループの API | ページと区切りの境目・承認制のメンバーがメンバーでない人に出ない・承認待ちは管理者だけ |
 | `GroupStats` | `app/queries/` | 並んだグループのメンバー数と自分の立場を、SQL 2回で読む（版1.17） | グループの API | グループの数によらず SQL は2回 |
@@ -555,7 +555,7 @@ end
 | `Post.visible_to(user)`（scope） | `app/models/post.rb` | 見せる相手の絞り込み（5.3） | **投稿を読むすべての所**（一覧・詳細・数・検索・通知の行き先・リポスト） | 承認制のグループの投稿が、メンバーでない人の一覧・詳細・ハッシュタグ・本のページ・数に出ない |
 | `PostInput.find_group`・`recheck_group!` | `app/services/post_input.rb` | グループへの投稿の確かめ（版1.21）。`recheck_group!` は保存のトランザクションのいちばん先で、グループの行を共有ロックして確かめ直す。版1.22：読んだグループを `post.group` に入れ直す（ハッシュタグの記録が、ロックの前の古い参加方法を見ないように） | 投稿の作成 | メンバーでなければ 409・確かめたあとの退会は 409 で何も残らない・確かめる前に承認制に変わったら、ハッシュタグの日時を変えない |
 | `TimelineQuery` | `app/queries/` | タイムラインの SQL（5.4）。版1.21：`tab=groups` と、グループのページの `by_group` | タイムライン・プロフィールの「投稿」タブ・新しい投稿の数 | 抜け・重なりがない（**同じミリ秒でマイクロ秒だけ違う2行がページの境目をまたぐ場合も、作った目印の文字列を通して確かめる**）・リポストの元が見てはいけない投稿なら出ない・SQL の回数（N+1 なし） |
-| `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で）。版1.25（#100）：`post_liked`・`comment_liked`・`commented`・`followed`。きっかけと同じトランザクションの中で呼ぶ。投稿を見られない人には作らない。`dedupe_key` の一意の違反は中で受ける。イベントとグループの関数は、通知の機能の2つ目で足す | いいね・コメント・イベントなどのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`） |
+| `NotificationCreator` | `app/services/` | 通知を作る（[notification.md](features/notification.md) 3章の17種類を1か所で）。版1.25（#100）：`post_liked`・`comment_liked`・`commented`・`followed`。きっかけと同じトランザクションの中で呼ぶ。投稿を見られない人には作らない。`dedupe_key` の一意の違反は中で受ける。版1.26（#104）：`event_applied`・`participation_canceled`・`event_promoted`・`event_changed`・`event_called_off`・`events_removed`・`applications_revoked`・`join_requested`・`join_approved`・`group_deleted`。何人にもなるので `insert_all!`（1,000件ずつ）で作る | いいね・コメント・イベント・グループのサービス | 自分には知らせない・同じいいねの2回目は作らない（`dedupe_key`）・消した人本人に中止を知らせない・オンラインの URL を入れない |
 | `NotificationList`・`NotificationReader` | `app/services/` | 通知の一覧（id の新しい順・90日以内）と、`untilId` までの未読を既読にする（版1.25。READ COMMITTED・`FOR UPDATE SKIP LOCKED`） | 通知の API | 自分あてだけ・90日の境目・ほかの処理が触っている行を待たずに飛ばす |
 | `FollowCreator`・`FollowRemover` | `app/services/` | フォローする・やめる（版1.9） | フォローの API | 自分は 422・同時に呼んでも1件 |
 | `FollowList`・`UserProfile` | `app/services/` | フォローの一覧／プロフィールの数と状態（版1.9） | ユーザーの API | 新しくフォローした順・ページの境目 |
@@ -568,7 +568,7 @@ end
 | `HashtagRecorder` | `app/services/` | 投稿のハッシュタグを本文に合わせて記録し直す。投稿を保存したのと同じトランザクションの最後に呼ぶ（版1.15） | 投稿の作成・編集 | 同時に同じ新しいハッシュタグを使っても全員が成功・記録に失敗したら投稿も残らない |
 | `HashtagPosts`・`HashtagSearch` | `app/services/` | ハッシュタグの投稿一覧・名前の検索（版1.15） | ハッシュタグの API | 見てよい投稿がないハッシュタグは出ない・`%` と `_` はただの文字・ページの境目 |
 | `EventInput` | `app/services/` | 送られたイベントの項目の型を確かめて `Event` に入れる。日時は時差の付いた ISO 8601 だけ（版1.16。版1.18 で変更にも使う） | 投稿の作成・編集 | 時差なし・ない日は断る・決めた項目だけ読む・送ったキーだけ変える |
-| `EventChange` | `app/services/` | イベントの変更。`PostEditor` がロックの外で確かめ、ロックの中でもう一度確かめて保存し、繰り上げる（版1.18） | 投稿の編集 | 定員を参加者の数より減らせない（ロックの中でも）・開始のあとと中止は断る・同時の申し込み |
+| `EventChange` | `app/services/` | イベントの変更。`PostEditor` がロックの外で確かめ、ロックの中でもう一度確かめて保存し、繰り上げる（版1.18）。版1.26：日時・場所が本当に変わったら、繰り上げの前に #10・#11 | 投稿の編集 | 定員を参加者の数より減らせない（ロックの中でも）・開始のあとと中止は断る・同時の申し込み |
 | `EventParticipantList` | `app/services/` | イベントの参加者の一覧（版1.18） | イベントの API | 開催者でない人にはキャンセル待ちの名前を返さない・100人まで |
 | `EventCopy` | `app/services/` | イベントの複製の元を読む。本人の id を SQL の条件にして探し、`groupPostable` を決める（版1.23）。グループの外かは投稿の `group_id` で決め、`group_id` があるのにグループがなければ（読む間に消えた）404 `POST_NOT_FOUND`（版1.24） | イベントの API | 他人のイベントは、ない投稿と同じ 404 で URL が漏れない・退会したグループは `false` |
 | `EventPage` | `app/queries/` | イベントの投稿をイベントの順に読む。これから → 終わったの2つの区切り（版1.18。グループのタブでも使う） | 自分のイベント・本のイベント | ページと区切りの境目・終了のちょうど |
@@ -584,12 +584,13 @@ end
 
 9章 #5 で、10人が同時に定員3人のイベントへ申し込む試験をした。**ロックなし**と、**ロックの前にふつうの読み取りをしてしまう形**は、どちらも10人とも参加になった（定員を超えた）。イベントの行をロックしてから数える形だけが、参加3人・キャンセル待ち1〜7番を5回とも守った。
 
-版1.16：実装（#66）では、下のとおり**トランザクションを READ COMMITTED にする**。MySQL の初期の分離レベル（REPEATABLE READ）で、申し込みがまだないイベントの申し込みをロック付きで読むと、「行と行のすき間」までロックする。このすき間は別のイベントと共通なので、**別々のイベントへの同時の申し込み**が互いの追加を待ち合ってデッドロックになる（9章 #9。9章 #5 の試験はイベントが1つだけだったので見つからなかった）。READ COMMITTED はすき間をロックしない。
+版1.16：実装（#66）では、下のとおり**トランザクションを READ COMMITTED にする**。版1.26（#104）：**イベントの行より先に、投稿の行を `FOR SHARE` でロックする**。通知の行は投稿を指すので、足すと投稿の行にも共有ロックがかかる。投稿の編集・削除は 投稿 → イベントの順なので、先にロックしないと申し込みと待ち合ってデッドロックになる（このロックを外すと、同時のテストで `ActiveRecord::Deadlocked` が出た）。MySQL の初期の分離レベル（REPEATABLE READ）で、申し込みがまだないイベントの申し込みをロック付きで読むと、「行と行のすき間」までロックする。このすき間は別のイベントと共通なので、**別々のイベントへの同時の申し込み**が互いの追加を待ち合ってデッドロックになる（9章 #9。9章 #5 の試験はイベントが1つだけだったので見つからなかった）。READ COMMITTED はすき間をロックしない。
 
 ```ruby
 # 申し込み・取り消し・繰り上げ・中止（event.md 4.3〜4.5・4.7、database-design.md 6章、detailed-design.md 5.2）。
 # 確かめる順は 404 → もうそうなっていれば何もしない → 409 → 422（detailed-design.md 2.5）。
-# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。ここは投稿の行をロックしない
+# 行のロックの順番は グループ → 投稿 → イベント → 申し込み。投稿の行は共有ロックする（通知の行が投稿を指すので、
+# イベントを先にロックすると、投稿の編集・削除〈投稿 → イベント〉と待ち合う。database-design.md 6.1 の9）
 class EventParticipationService
   def self.apply(event_id:, user:)
     with_locked_event(event_id, first: -> { check_group!(event_id, user) }) do |event, participations|
@@ -601,8 +602,9 @@ class EventParticipationService
       raise ApiError.host_cannot_apply if event.post.user_id == user.id
 
       seated = participations.where(status: "participating").count
-      participations.create!(user: user, status: seated < event.capacity ? "participating" : "waiting")
-      # 通知 #7（event_applied・event_waitlisted）は、通知の機能でここに足す
+      status = seated < event.capacity ? "participating" : "waiting"
+      participations.create!(user: user, status: status)
+      NotificationCreator.event_applied(event: event, user: user, status: status)
     end
   end
 
@@ -614,7 +616,7 @@ class EventParticipationService
 
       mine.destroy!
       if mine.status == "participating"
-        # 通知 #8 は、ここに足す
+        NotificationCreator.participation_canceled(events: [ event ], user: user)
         promote!(event)
       end
     end
@@ -631,7 +633,7 @@ class EventParticipationService
       raise ApiError.event_ended if event.ended?(now)
 
       event.update!(canceled_at: now)
-      # 通知 #12 は、通知の機能でここに足す
+      NotificationCreator.event_called_off(event: event)
     end
   end
 
@@ -644,25 +646,44 @@ class EventParticipationService
     free = event.capacity - participations.where(status: "participating").count
     return if free <= 0
 
-    participations.where(status: "waiting").applied_order.limit(free).each do |participation|
-      participation.update!(status: "participating")
-      # 通知 #9 は、ここに足す
-    end
+    promoted = participations.where(status: "waiting").applied_order.limit(free).to_a
+    promoted.each { |participation| participation.update!(status: "participating") }
+    NotificationCreator.event_promoted(event: event, user_ids: promoted.map(&:user_id))
+  end
+
+  # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）。
+  # 先に、そのイベントの投稿を id の小さい順に共有ロックする。JOIN したままロックしない（行の順番が決まらないため）
+  def self.lock_events(ids)
+    post_ids = Event.where(id: ids).pluck(:post_id)
+    posts = Post.where(id: post_ids).order(:id).lock("FOR SHARE").index_by(&:id)
+    Event.where(id: ids).order(:id).lock.to_a.each { |event| event.association(:post).target = posts[event.post_id] }
   end
 
   # イベントの行をロックして、申し込みは「いつも」ロック付きで読む。
+  # first は、イベントの行をロックする前に、同じトランザクションの中で行うこと（ロックの順番のため）。
   # ★いちばん外側で呼ぶ（ほかのトランザクションの中から呼ぶと TransactionIsolationError）。
   # MySQL の初期の REPEATABLE READ だと、申し込みがまだない別々のイベントへ同時に申し込むと、
   # 行と行のすき間のロックを待ち合ってデッドロックになる
   def self.with_locked_event(event_id, first: nil)
     EventParticipation.transaction(isolation: :read_committed) do
-      first&.call # イベントの行より先にロックするもの
+      first&.call
+      post = lock_post(event_id)
       event = Event.lock.find_by(id: event_id) or raise ApiError.post_not_found
+      event.association(:post).target = post # あとで読み直さない
       yield event, event.event_participations.lock
     end
   end
 
-  # グループの投稿のイベントは、グループの行を共有ロックしてから、見てよいかを確かめ直す（版1.21）
+  # イベントの行より先に、投稿の行を共有ロックする。中身は本人の確認に使うだけで、見せる相手の確かめは
+  # 呼ぶ側（コントローラーと check_group!）が済ませているので、ここは visible_to を通さない
+  def self.lock_post(event_id)
+    post_id = Event.where(id: event_id).pick(:post_id)
+    Post.lock("FOR SHARE").find_by(id: post_id) or raise ApiError.post_not_found
+  end
+
+  # グループの投稿のイベントは、グループの行を共有ロックしてから、見てよいかを確かめ直す。
+  # コントローラーの確かめのあとに退会した人を申し込ませない（退会は同じ行を排他ロックする）。
+  # 誰でも入れるグループでもロックする（参加方法の変更と順番にするため）。クエリキャッシュは使わない
   def self.check_group!(event_id, user)
     Post.uncached do
       post_id, group_id = Post.joins(:event).where(events: { id: event_id }).pick(:id, :group_id)
@@ -673,18 +694,18 @@ class EventParticipationService
       raise ApiError.post_not_found unless Post.visible_to(user).exists?(id: post_id)
     end
   end
-  private_class_method :with_locked_event, :check_group!
+  private_class_method :lock_events, :with_locked_event, :lock_post, :check_group!
 end
 ```
 
 - 版1.21（#86）：**グループのメンバーを確かめ直すときは、グループの行を `FOR SHARE` でロックしたあと、クエリキャッシュを使わずに読む**（`Post.uncached`）。ロック付きの読み取りはキャッシュを使わないが、キャッシュを消すこともしない。同じリクエストの中で先に確かめた「参加中」が残り、そのあとの退会を見落とす（`PostInput.recheck_group!` で実測）
 - 版1.21：申し込みの共有ロックがないと、退会と申し込みを同時に行ったとき、抜けた人の申し込みが20回中19回残った。ロックありは0回（MySQL 8.4.13）
-- 版1.21：`withdraw_all` は、**いちばん外側が READ COMMITTED のトランザクション**の中から呼ぶ。対象のイベント（`Event.applied_by`。中止しておらず、終了の前で、自分の申し込みがある）の id を集め、id の小さい順にまとめてロックし、自分の申し込みもまとめてロックして読む。消した人が参加者なら `promote!`。繰り上げは、イベントごとに `promote!` を呼ぶ（1件ごとに数え直すため。SQL はイベントの数だけ増える。本数はテストで見張る）
-- 版1.22（#90）：`withdraw_non_members(group:)` は、**グループの行を排他ロックした READ COMMITTED の中**から呼ぶ。中止しておらず終了の前で、`member` の行がない人の申し込みがあるイベントの id を集め、id の小さい順にまとめてロックし、その申し込みをロックして読んで**1回で消してから**、「参加」を消したイベントだけ `promote!` する（先に繰り上げると、メンバーでないキャンセル待ちの人が参加者になる）。`withdraw_all`（1件ずつ消す。今のまま）と共通なのは、id の順にまとめたロック（`lock_events`）と、中止・終了の判定（`Event#active?`。scope の `Event.active` と同じ決まり）。申し込みは `FOR SHARE` でグループを読むので、この間にメンバーでない人の行は増えない
+- 版1.21：`withdraw_all` は、**いちばん外側が READ COMMITTED のトランザクション**の中から呼ぶ。対象のイベント（`Event.applied_by`。中止しておらず、終了の前で、自分の申し込みがある）の id を集め、id の小さい順にまとめてロックし、自分の申し込みもまとめてロックして読む。消した人が参加者なら `promote!`。繰り上げは、イベントごとに `promote!` を呼ぶ（1件ごとに数え直すため。SQL はイベントの数だけ増える。本数はテストで見張る）。版1.26：`lock_events` は、対象のイベントの投稿も id の小さい順に共有ロックする。参加者だったイベントの #8 をまとめて1回で作ってから、繰り上げる
+- 版1.22（#90）：`withdraw_non_members(group:)` は、**グループの行を排他ロックした READ COMMITTED の中**から呼ぶ。中止しておらず終了の前で、`member` の行がない人の申し込みがあるイベントの id を集め、id の小さい順にまとめてロックし、その申し込みをロックして読んで**1回で消してから**、「参加」を消したイベントだけ `promote!` する（先に繰り上げると、メンバーでないキャンセル待ちの人が参加者になる）。`withdraw_all`（1件ずつ消す。今のまま）と共通なのは、id の順にまとめたロック（`lock_events`）と、中止・終了の判定（`Event#active?`。scope の `Event.active` と同じ決まり）。申し込みは `FOR SHARE` でグループを読むので、この間にメンバーでない人の行は増えない。版1.26：消した申し込みの人に #13 を作ってから、繰り上げる
 
 - **決まり（9章 #5 の落とし穴）**：**人数・キャンセル待ちの先頭・自分の行は、どこで読むときも `.lock` を付ける**（READ COMMITTED でも、ロックなしの読み取りは、ほかの人が確定する前の人数を数えてしまう）
 - **分離レベルは、いちばん外側のトランザクションでしか指定できない**（中から指定すると `ActiveRecord::TransactionIsolationError`）。いくつものイベントを触るとき（退会・グループの削除・グループの退会）は、外側を `isolation: :read_committed` にして、`Event.where(id: ids).order(:id).lock.to_a` で**先に id の小さい順にまとめてロック**する（[database-design.md](database-design.md) 6.1 の5）
-- 版1.18：定員と締め切りの変更は `EventChange` で行う。`PostEditor` がイベントの投稿を直すときだけトランザクションを `isolation: :read_committed` にし、投稿の行 → イベントの行の順にロックしてから確かめ直して保存し、`promote!` を呼ぶ
+- 版1.18：定員と締め切りの変更は `EventChange` で行う。`PostEditor` がイベントの投稿を直すときだけトランザクションを `isolation: :read_committed` にし、投稿の行 → イベントの行の順にロックしてから確かめ直して保存し、`promote!` を呼ぶ。版1.26：保存のあと、日時か場所が変わっていれば #10・#11 を作ってから `promote!` する
 - **ロックの外では、ロック付きの読み取りをしない**（版1.18。画像を写す前の確かめで参加者を `.lock` で数えると、ほかの申し込み・取り消しと待ち合ってデッドロックになった。MySQL 8.4.13 の同時のテストで確かめた）。ロックの外の確かめはふつうの読み取りにして、ロックの中でもう一度確かめる
 
 ### 5.3 見せる相手（[database-design.md](database-design.md) 5章の書き方）
@@ -1161,3 +1182,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.23 | 2026-12-28 | イベントの複製のサーバーの実装（#94）の反映：EventCopy の `group`・`groupPostable`（3.7）・`EventCopy`（5.1） |
 | 1.24 | 2026-12-28 | イベントの複製とグループの削除が重なったときの返事の直し（#96）：`EventCopy`（5.1） |
 | 1.25 | 2026-12-28 | 通知のサーバーの1つ目（#100）の反映：`untilId` の 400（2.5）・通知の目印（2.6）・未読の数は100まで（2.7）・Notification の出し方（3.6）・`NotificationCreator`・`NotificationList`・`NotificationReader`・`PostDeletionService`・`GroupDeletionService`・`CommentLikeCreator`（5.1）・古い通知を消す仕事（6章） |
+| 1.26 | 2026-12-28 | 通知のサーバーの2つ目（#104）の反映：イベントとグループの通知を作るクラス（5.1）・投稿を共有ロックしてからイベントをロックする、まとめて取り消すときの通知（5.2） |

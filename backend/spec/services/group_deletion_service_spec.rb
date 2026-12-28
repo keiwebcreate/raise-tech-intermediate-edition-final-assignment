@@ -1,5 +1,118 @@
 require "rails_helper"
 
+RSpec.describe GroupDeletionService, "通知（②）" do
+  include EventNotificationHelpers
+  before { event_notification_fixture }
+
+  def delete_notification_group
+    described_class.call(owner: @host, group_id: @group.id)
+  end
+
+  it "メンバーには #16、中のイベントに申し込んだ参加と待ちには #12 も届け、管理者・承認待ち・他人に削除は知らせない" do
+    create(:group_membership, group: @group, user: @people[0])
+    create(:group_membership, :pending, group: @group, user: @people[1])
+    seat(@people[0])
+    seat(@people[2], status: "waiting")
+    delete_notification_group
+    expect_notices(group_notice("group_deleted", @people[0], group_id: nil),
+                   *@people.values_at(0, 2).map { |user| event_notice("event_canceled", user, post_id: nil) })
+  end
+
+  it "消した管理者自身の申し込みには #12 を作らず、ほかの人へは作る" do
+    @event.post.update!(user: @people[0])
+    seat(@host)
+    seat(@people[1])
+    seat(@people[2], status: "waiting")
+    delete_notification_group
+    expect_notices(*@people[1..2].map { |user| event_notice("event_canceled", user, post_id: nil) })
+  end
+
+  it "開催中は知らせ、終了ちょうどと中止済みは知らせない" do
+    freeze_time do
+      @event.update_columns(starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+      ended = group_event(group: @group, starts_at: 2.hours.ago, ends_at: Time.current, title: "終了")
+      canceled = group_event(group: @group, canceled_at: Time.current, title: "中止")
+      [ @event, ended, canceled ].each { |event| seat(@people[0], event: event) }
+      delete_notification_group
+      expect_notices(event_notice("event_canceled", @people[0], post_id: nil))
+    end
+  end
+
+  it "中止済みの通知は増やさず、以前の通知をpost_idがNULLのまま残す" do
+    seat(@people[0])
+    EventParticipationService.call_off(event_id: @event.id, host: @host)
+    expect_notices(event_notice("event_canceled", @people[0]))
+    previous_id = Notification.sole.id
+    delete_notification_group
+    expect_notices(event_notice("event_canceled", @people[0], post_id: nil))
+    expect(Notification.sole.id).to eq(previous_id)
+  end
+
+  it "イベントのないグループでもメンバーだけへ削除を知らせる" do
+    Post.where(id: @event.post_id).delete_all
+    create(:group_membership, group: @group, user: @people[0])
+    delete_notification_group
+    expect_notices(group_notice("group_deleted", @people[0], group_id: nil))
+  end
+
+  it "1,001メンバー全員へ削除と中止を知らせ、各種類1,000人と1人に分けてINSERTする" do
+    users = bulk_notification_users(1001)
+    GroupMembership.insert_all!(users.map do |user|
+      { group_id: @group.id, user_id: user.id, status: "member", joined_at: Time.current,
+        created_at: Time.current, updated_at: Time.current }
+    end)
+    EventParticipation.insert_all!(users.each_with_index.map do |user, i|
+      { event_id: @event.id, user_id: user.id, status: i < 2 ? "participating" : "waiting",
+        created_at: Time.current, updated_at: Time.current }
+    end)
+    queries = recorded_sql { delete_notification_group }
+    expect_notices(*users.flat_map do |user|
+      [ group_notice("group_deleted", user, group_id: nil), event_notice("event_canceled", user, post_id: nil) ]
+    end)
+    expect(notification_inserts(queries).size).to eq(4)
+  end
+
+  it "イベントとメンバーが1件でも3件でもSQL本数は同じで、投稿→イベントid順→通知の順を守る" do
+    measurements = [ 1, 3 ].map do |size|
+      target = create(:group, owner: @host)
+      @people.first(size).each { |user| create(:group_membership, group: target, user: user) }
+      events = size.times.map do |i|
+        group_event(group: target, title: "削除#{size}-#{i}").tap { |event| seat(@people[0], event: event) }
+      end
+      queries = recorded_sql do
+        ActiveRecord::Base.uncached { described_class.call(owner: @host, group_id: target.id) }
+      end
+      locks = queries.grep(/\ASELECT .*FROM `events`.*FOR UPDATE/)
+      expect(locks.size).to eq(1)
+      expect(locks.sole).to match(/ORDER BY `events`.`id` ASC/)
+      post_lock = queries.index { |sql| sql.match?(/FROM `posts`.*FOR UPDATE/) }
+      event_lock = queries.index(locks.sole)
+      insert = queries.index { |sql| sql.match?(/\AINSERT (?:IGNORE )?INTO `notifications`/) }
+      expect([ post_lock, event_lock, insert ]).to all(be_present)
+      expect(post_lock).to be < event_lock
+      expect(event_lock).to be < insert
+      expected = events.map { |event| event_notice("event_canceled", @people[0], event: event, post_id: nil) }
+      expected += @people.first(size).map { |user| group_notice("group_deleted", user, group: target, group_id: nil) }
+      expect_notices(*expected, scope: Notification.where(subject_text: events.map(&:title) + [ target.name ]))
+      # このラウンドだけの通知を消して、次の比較に混ぜない。
+      Notification.where(subject_text: events.map(&:title) + [ target.name ]).delete_all
+      queries.size
+    end
+    expect(measurements.last).to eq(measurements.first)
+  end
+
+  it "通知のあとでグループ削除に失敗すれば、通知もメンバーもイベントも戻る" do
+    create(:group_membership, group: @group, user: @people[0])
+    seat(@people[0])
+    allow(CommentTreeDeleter).to receive(:delete_all_of).and_raise("削除失敗")
+    expect { delete_notification_group }.to raise_error(RuntimeError, "削除失敗")
+    expect_notices
+    expect(Group.exists?(@group.id)).to be(true)
+    expect(Event.exists?(@event.id)).to be(true)
+    expect(GroupMembership.where(group: @group, user: @people[0]).count).to eq(1)
+  end
+end
+
 # グループを消す（GR-09。group.md 4.9・database-design.md 7章）。
 # まだないクラスを読み込み時に参照すると全部のテストが止まるので、説明は文字列にする
 RSpec.describe "グループの削除（GroupDeletionService）" do
