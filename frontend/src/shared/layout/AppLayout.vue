@@ -5,13 +5,16 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import ReadSuggestionDialog from '@/features/bookshelf/ReadSuggestionDialog.vue'
+import { countLabel } from '@/features/notifications/notificationView'
+import { useUnreadStore } from '@/features/notifications/unreadStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { fetchProfile, type UserProfile } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
-import { menuItems } from './menuItems'
+import { useEveryMinute } from '@/shared/useEveryMinute'
+import { menuItems, type MenuItem } from './menuItems'
 import { usePageTitleStore } from './pageTitleStore'
 import { useGoBack } from './useGoBack'
 import { useScreenWidth } from './useScreenWidth'
@@ -40,6 +43,32 @@ const { isMobile, isDesktop } = useScreenWidth()
 const showBack = computed(
   () => route.meta.back && !(isMobile.value && route.path === `/users/${auth.user?.username}`),
 )
+
+// 未読の通知の数。出したとき・画面を移ったとき・60秒ごとに聞く（notification.md 4.1）。
+// ?tab= だけが変わっても聞かないように、path を見る
+const unread = useUnreadStore()
+const askUnread = () => void unread.refresh()
+askUnread()
+watch(() => route.path, askUnread)
+useEveryMinute(askUnread)
+
+// ベルに出す数。0 なら出さない
+const unreadBadge = computed(() => {
+  if (unread.count === 0) return null
+  return unread.count >= 100 ? '99+' : String(unread.count)
+})
+
+// 数の印を出す項目か。出すときは、見える文字と数を読み上げから外し、読み上げだけの文字を名前にする
+// （aria-label で付けると、axe の label-content-name-mismatch が、見えている「通知 3」と合わず落ちる）
+const showsBadge = (item: MenuItem) => !!item.showsUnread && unreadBadge.value !== null
+// 1つの文字にする（要素を分けると、名前の間に空白が入る）
+const unreadName = (item: MenuItem) => `${item.label}（未読${countLabel(unread.count)}）`
+
+// aria-label。文字を出さないときと、ベル（パソコンの幅でも「通知」と読む）に付ける。数があるときは付けない
+function linkLabel(item: MenuItem, textShown: boolean) {
+  if (showsBadge(item)) return undefined
+  return item.showsUnread || !textShown ? item.label : undefined
+}
 
 const drawer = ref(false) // M-08（スマホの引き出し）
 const loggingOut = ref(false)
@@ -104,10 +133,16 @@ async function logout() {
           :key="item.path"
           :to="item.to"
           class="item"
-          :aria-label="isDesktop ? undefined : item.label"
+          :aria-label="linkLabel(item, isDesktop)"
         >
           <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
-          <span v-if="isDesktop">{{ item.label }}</span>
+          <span v-if="isDesktop" :aria-hidden="showsBadge(item) || undefined">
+            {{ item.label }}
+          </span>
+          <template v-if="showsBadge(item)">
+            <span class="d-sr-only">{{ unreadName(item) }}</span>
+            <span class="count" data-test="unread-count" aria-hidden="true">{{ unreadBadge }}</span>
+          </template>
         </RouterLink>
       </nav>
       <v-btn
@@ -185,9 +220,13 @@ async function logout() {
         :key="item.path"
         :to="item.to"
         class="item"
-        :aria-label="item.label"
+        :aria-label="linkLabel(item, false)"
       >
         <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
+        <template v-if="showsBadge(item)">
+          <span class="d-sr-only">{{ unreadName(item) }}</span>
+          <span class="count" data-test="unread-count" aria-hidden="true">{{ unreadBadge }}</span>
+        </template>
       </RouterLink>
     </nav>
 
@@ -283,6 +322,7 @@ async function logout() {
   letter-spacing: 0.15em;
 }
 .item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -302,6 +342,29 @@ async function logout() {
 .item.router-link-exact-active {
   color: rgb(var(--v-theme-primary));
   font-weight: 700;
+}
+/* 未読の数（mockup.css と同じ形）。パソコンは文字の右、アイコンだけのメニューは右上に重ねる */
+.count {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 2px);
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap; /* タブレットの細いメニューで、「99+」が2行に折れないように */
+}
+.desktop .count {
+  position: static;
+  margin-left: auto;
+  min-width: 20px;
+  font-size: 0.75rem;
+  line-height: 20px;
 }
 .compose-icon {
   align-self: center;

@@ -10,9 +10,10 @@ vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { VApp } from 'vuetify/components'
-import { mdiCalendar, mdiCalendarOutline } from '@mdi/js'
+import { mdiBell, mdiBellOutline, mdiCalendar, mdiCalendarOutline } from '@mdi/js'
 
 import * as authApi from '@/features/auth/authApi'
+import { fetchUnreadCount } from '@/features/notifications/notificationsApi'
 import { useAuthStore } from '@/features/auth/authStore'
 import { useReadSuggestionStore } from '@/features/bookshelf/readSuggestionStore'
 import { useComposerStore } from '@/features/posts/composerStore'
@@ -29,6 +30,7 @@ import { profile } from '../../../features/follows/__tests__/fixtures'
 import { stubBrowserForVuetify } from '../../__tests__/browserStubs'
 
 vi.mock('@/features/auth/authApi')
+vi.mock('@/features/notifications/notificationsApi')
 vi.mock('@/features/users/usersApi')
 
 const me = {
@@ -69,6 +71,7 @@ async function click(selector: string) {
 describe('AppLayout', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchUnreadCount).mockResolvedValue(0)
     vi.mocked(fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     vi.mocked(usersApi.fetchProfile).mockResolvedValue(
@@ -106,6 +109,7 @@ describe('AppLayout', () => {
       'ホーム',
       '検索',
       'グループ',
+      '通知',
       'イベント',
       'プロフィール',
       '設定',
@@ -114,6 +118,7 @@ describe('AppLayout', () => {
       '/',
       '/search?tab=books',
       '/groups?tab=joined',
+      '/notifications',
       '/events?tab=upcoming',
       '/users/taro',
       '/settings/profile',
@@ -131,6 +136,112 @@ describe('AppLayout', () => {
     expect(link.text()).toBe('')
     expect(link.attributes('aria-label')).toBe('ホーム')
     expect(wrapper.get('[data-test="side-menu"]').text()).not.toContain('たろう')
+  })
+
+  describe('通知のベル（#108）', () => {
+    it.each(
+      [1280, 900, 375].flatMap((width) => [0, 1, 99, 100].map((count) => ({ width, count }))),
+    )('幅 $width 未読 $count 件：数と読み上げる名前', async ({ width, count }) => {
+      vi.mocked(fetchUnreadCount).mockResolvedValue(count)
+      const { wrapper } = await mountAt(width)
+      const link = wrapper.get('nav[aria-label="メニュー"] a[href="/notifications"]')
+      const badge = link.find('[data-test="unread-count"]')
+      expect(badge.exists()).toBe(count > 0)
+      expect(link.attributes('aria-label')).toBe(count === 0 ? '通知' : undefined)
+      const textOnly = link.element.cloneNode(true) as HTMLElement
+      textOnly.querySelectorAll('[aria-hidden="true"]').forEach((element) => element.remove())
+      const name = textOnly.textContent?.replace(/\s/g, '') ?? ''
+      expect(count === 0 ? null : name).toBe(
+        count === 0 ? null : count === 100 ? '通知（未読100件以上）' : `通知（未読${count}件）`,
+      )
+      expect(badge.exists() ? badge.text() : null).toBe(
+        count === 0 ? null : count === 100 ? '99+' : String(count),
+      )
+      const hidden = badge.exists()
+        ? (badge.attributes('aria-hidden') ??
+          badge.element.closest('[aria-hidden="true"]')?.getAttribute('aria-hidden'))
+        : null
+      expect(hidden).toBe(count === 0 ? null : 'true')
+      expect(link.find('[aria-live]').exists()).toBe(false)
+      expect(link.element.closest('[aria-live]')).toBeNull()
+      expect(link.find('[role="status"], [role="alert"]').exists()).toBe(false)
+      expect(link.text().includes('通知')).toBe(width === 1280 || count > 0)
+    })
+
+    it('出したときと path が変わったときに1回ずつ聞き、tab だけでは聞かない', async () => {
+      const { router } = await mountAt(1280)
+      expect(fetchUnreadCount).toHaveBeenCalledTimes(1)
+      await router.push('/groups?tab=joined')
+      await flushPromises()
+      expect(fetchUnreadCount).toHaveBeenCalledTimes(2)
+      await router.push('/groups?tab=explore')
+      await flushPromises()
+      expect(fetchUnreadCount).toHaveBeenCalledTimes(2)
+      await router.push('/notifications')
+      await flushPromises()
+      expect(fetchUnreadCount).toHaveBeenCalledTimes(3)
+    })
+
+    it('見えている間は60秒ごと、再表示ですぐ聞き、外したら止まる', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+      let hidden = false
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      try {
+        const { wrapper } = await mountAt(1280)
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(59_999)
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(2)
+        hidden = true
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(120_000)
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(2)
+        hidden = false
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flushPromises()
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(3)
+        wrapper.unmount()
+        await vi.advanceTimersByTimeAsync(60_000)
+        document.dispatchEvent(new Event('visibilitychange'))
+        await flushPromises()
+        expect(fetchUnreadCount).toHaveBeenCalledTimes(3)
+      } finally {
+        Reflect.deleteProperty(document, 'hidden')
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(
+      [1280, 900, 375].flatMap((width) => ['/', '/notifications'].map((path) => ({ width, path }))),
+    )('幅 $width の $path でベルの線と塗りを切り替える', async ({ width, path }) => {
+      const { wrapper, router } = await mountAt(width, path)
+      const link = wrapper.get('nav[aria-label="メニュー"] a[href="/notifications"]')
+      expect(link.get('path').attributes('d')).toBe(
+        path === '/notifications' ? mdiBell : mdiBellOutline,
+      )
+      expect(link.attributes('aria-current')).toBe(path === '/notifications' ? 'page' : undefined)
+      if (path === '/') {
+        await link.trigger('click', { button: 0 })
+      }
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/notifications'))
+    })
+
+    it('通知のルートはログイン必須、見出し「通知」、戻るなし、スマホの＋あり', async () => {
+      const { wrapper, router } = await mountAt(375, '/notifications')
+      expect(router.currentRoute.value.name).toBe('notifications')
+      expect(router.currentRoute.value.meta).toEqual({ title: '通知' })
+      expect(wrapper.get('h1').text()).toBe('通知')
+      expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(true)
+    })
+
+    it('スマホの下は4項目。通知は引き出しに重ねて出さない', async () => {
+      const { wrapper } = await mountAt(375)
+      expect(wrapper.get('[data-test="bottom-menu"]').findAll('a')).toHaveLength(4)
+      await click('button[aria-label="メニューを開く"]')
+      expect(body().find('.v-navigation-drawer a[href="/notifications"]').exists()).toBe(false)
+    })
   })
 
   it('イベントはスマホの下に出さず、引き出しでプロフィールの前に出す', async () => {
@@ -182,7 +293,7 @@ describe('AppLayout', () => {
     expect(document.body.textContent).toContain('ログアウト')
   })
 
-  it('スマホの幅：下はホーム・検索・グループ、プロフィールと設定は引き出しの中', async () => {
+  it('スマホの幅：下はホーム・検索・グループ・通知、プロフィールと設定は引き出しの中', async () => {
     const { wrapper, router } = await mountAt(375)
 
     const bottom = wrapper.get('[data-test="bottom-menu"]').findAll('a')
@@ -190,6 +301,7 @@ describe('AppLayout', () => {
       'ホーム',
       '検索',
       'グループ',
+      '通知',
     ])
 
     await click('button[aria-label="メニューを開く"]')

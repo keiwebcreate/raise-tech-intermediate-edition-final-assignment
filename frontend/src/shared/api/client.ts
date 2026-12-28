@@ -9,6 +9,8 @@ declare module 'axios' {
     retriedAfterCsrf?: boolean
     retriedAfterRefresh?: boolean
     sentBy?: number | null // 送り直すときも、最初に送った利用者の ID
+    // GET でも X-User-Id を付ける（中身が全部その人のものの読み込み。別の人に切り替わっていたら断られる）
+    verifyUser?: boolean
   }
 }
 
@@ -34,7 +36,8 @@ api.interceptors.request.use(
     if (config.url?.startsWith('/auth/')) return config
     if (config.sentBy === undefined) config.sentBy = getUserId()
 
-    if (config.sentBy !== null && config.method !== 'get' && config.method !== 'head') {
+    const reads = config.method === 'get' || config.method === 'head'
+    if (config.sentBy !== null && (!reads || config.verifyUser)) {
       config.headers.set('X-User-Id', String(config.sentBy))
     }
     return config

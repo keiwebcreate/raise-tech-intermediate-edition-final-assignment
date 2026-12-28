@@ -98,6 +98,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/events/MyEventsPage.vue'),
     meta: { title: '自分のイベント' },
   },
+  // 通知の一覧（S-14）
+  {
+    path: '/notifications',
+    name: 'notifications',
+    component: () => import('@/features/notifications/NotificationsPage.vue'),
+    meta: { title: '通知' },
+  },
   // どの URL にも合わなかったときの画面（S-19）
   {
     path: '/:pathMatch(.*)*',

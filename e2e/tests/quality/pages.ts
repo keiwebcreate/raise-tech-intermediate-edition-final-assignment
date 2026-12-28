@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { test, type Page } from '@playwright/test'
 
 import {
   addManualBook,
@@ -28,6 +28,11 @@ import {
 import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
 import { writeBookEvent } from '../../fixtures/my-events.ts'
+import {
+  openEmptyNotifications,
+  openLongNotifications,
+  openMaximumBadge,
+} from '../../fixtures/notifications.ts'
 import {
   apply,
   eventDialog,
@@ -199,6 +204,21 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '通知（50文字の英字の名前と題名・未読・押せない中止通知）',
+    open: async (page) => {
+      test.slow()
+      await openLongNotifications(page)
+    },
+  },
+  {
+    name: '通知（0件）',
+    open: openEmptyNotifications,
+  },
+  {
+    name: 'ホーム（通知のベルが99+）',
+    open: openMaximumBadge,
+  },
   {
     name: '投稿のモーダル（50文字の英字の承認制グループを選択）',
     open: async (page) => {

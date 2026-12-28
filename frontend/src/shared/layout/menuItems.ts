@@ -3,6 +3,8 @@ import {
   mdiAccountGroup,
   mdiAccountGroupOutline,
   mdiAccountOutline,
+  mdiBell,
+  mdiBellOutline,
   mdiCalendar,
   mdiCalendarOutline,
   mdiCog,
@@ -24,6 +26,7 @@ export type MenuItem = {
   mobile: 'bottom' | 'drawer' // スマホでの置き場所（下のメニューか、引き出し）
   icon: string
   activeIcon: string // 今いる画面は、塗りのアイコンにする
+  showsUnread?: boolean // 未読の通知の数を出す
 }
 
 // メニューの項目（screen-design.md 3.2）。できた画面だけを並べ、機能を作るたびに足す
@@ -53,6 +56,15 @@ export function menuItems(username: string): MenuItem[] {
       mobile: 'bottom',
       icon: mdiAccountGroupOutline,
       activeIcon: mdiAccountGroup,
+    },
+    {
+      label: '通知',
+      to: '/notifications',
+      path: '/notifications',
+      mobile: 'bottom',
+      icon: mdiBellOutline,
+      activeIcon: mdiBell,
+      showsUnread: true,
     },
     {
       label: 'イベント',
