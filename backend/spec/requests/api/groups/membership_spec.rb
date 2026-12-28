@@ -175,7 +175,7 @@ RSpec.describe "グループの API：複数イベントの退会", type: :reque
     expect(rows).to match_array(expected)
   end
 
-  it "1件と3件の退会で、イベントごとの取り消しと繰り上げのSQLだけが増える", openapi: false do
+  it "1件と3件の退会で、イベントごとの取り消し・繰り上げと通知のSQLだけが増える", openapi: false do
     owner, user, seated, waiting = create_list(:user, 4)
     groups = [ 1, 3 ].map do |size|
       create(:group, :approval, owner: owner).tap do |group|
@@ -205,14 +205,17 @@ RSpec.describe "グループの API：複数イベントの退会", type: :reque
         waiting: queries.grep(/\ASELECT `event_participations`\.\* FROM `event_participations` .*'waiting'/).size,
         promote: queries.grep(/\AUPDATE `event_participations` /).size
       }
-      { total: queries.size, per_event: per_event, other: queries.size - per_event.values.sum }
+      notifications = queries.grep(/\AINSERT INTO `notifications`/).size
+      { total: queries.size, per_event: per_event, notifications: notifications,
+        other: queries.size - per_event.values.sum - notifications }
     end
 
     expect(measurements.map { |item| item[:per_event] }).to eq([
       { delete: 1, count: 1, waiting: 1, promote: 1 },
       { delete: 3, count: 3, waiting: 3, promote: 3 }
     ])
-    expect(measurements.last[:total] - measurements.first[:total]).to eq(8)
+    expect(measurements.map { |item| item[:notifications] }).to eq([ 2, 4 ])
+    expect(measurements.last[:total] - measurements.first[:total]).to eq(10)
     expect(measurements.last[:other]).to eq(measurements.first[:other])
   end
 end

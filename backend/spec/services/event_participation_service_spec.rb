@@ -680,10 +680,13 @@ RSpec.describe EventParticipationService, ".withdraw_non_members" do
         promote: queries.grep(/\AUPDATE `event_participations` /).size
       }
       deletes = queries.grep(/\ADELETE FROM `event_participations` /).size
-      { deletes: deletes, per_event: per_event, other: queries.size - deletes - per_event.values.sum }
+      notifications = queries.grep(/\AINSERT INTO `notifications`/).size
+      { deletes: deletes, per_event: per_event, notifications: notifications,
+        other: queries.size - deletes - per_event.values.sum - notifications }
     end
 
     expect(measurements.map { |item| item[:deletes] }).to eq([ 1, 1 ])
+    expect(measurements.map { |item| item[:notifications] }).to eq([ 2, 4 ])
     expect(measurements.map { |item| item[:per_event] })
       .to eq([ { count: 1, waiting: 1, promote: 1 }, { count: 3, waiting: 3, promote: 3 } ])
     expect(measurements.last[:other]).to eq(measurements.first[:other])
