@@ -8,6 +8,7 @@ class GroupDeletionService
       post_ids = lock_posts(group)
       # 通知 #12（中のイベントの中止）・#16（グループの削除）は、ここに足す。
       # そのときは、終わっていないイベントを id の小さい順にまとめてロックする
+      Notification.delete_for_posts(post_ids) # グループを指す通知は、DB の連鎖削除で消える
       # 深い返信があると連鎖削除（15段まで）で消せないので、コメントは先に消す
       CommentTreeDeleter.delete_all_of(post_ids)
       # ★投稿のロックのあとに読む（直前の編集で足された画像も集める）

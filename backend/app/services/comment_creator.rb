@@ -23,9 +23,12 @@ class CommentCreator
   def self.create(user, post, attributes, request_key)
     parent = find_parent(post, attributes[:parent_comment_id])
 
-    Comment.create!(post: post, user: user, parent_comment: parent,
-                    root_comment_id: parent && (parent.root_comment_id || parent.id),
-                    content: PostInput.content(attributes[:content]), request_key: request_key)
+    comment = Comment.create!(post: post, user: user, parent_comment: parent,
+                              root_comment_id: parent && (parent.root_comment_id || parent.id),
+                              content: PostInput.content(attributes[:content]), request_key: request_key)
+    # 送り直し（find_sent）では、ここを通らないので通知は増えない
+    NotificationCreator.commented(comment: comment)
+    comment
   end
 
   # nil は「投稿へのコメント」。整数だけを受け（"12abc" を 12 と読まない）、同じ投稿のコメントに限る

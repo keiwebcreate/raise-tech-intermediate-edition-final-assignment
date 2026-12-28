@@ -4416,6 +4416,281 @@ paths:
                   format: binary
               required:
               - file
+  "/api/notifications":
+    get:
+      summary: index
+      tags:
+      - Api::Notification
+      responses:
+        '200':
+          description: 自分あてだけを新しい順に、11項目の Notification で返し、読むだけでは既読にしない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                        actor:
+                          type:
+                          - object
+                          - 'null'
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        subjectText:
+                          type:
+                          - string
+                          - 'null'
+                        excerpt:
+                          type:
+                          - string
+                          - 'null'
+                        postId:
+                          type:
+                          - integer
+                          - 'null'
+                        commentId:
+                          type:
+                          - integer
+                          - 'null'
+                        groupId:
+                          type: 'null'
+                        isArticle:
+                          type: boolean
+                        readAt:
+                          type: 'null'
+                        createdAt:
+                          type: string
+                      required:
+                      - id
+                      - type
+                      - actor
+                      - subjectText
+                      - excerpt
+                      - postId
+                      - commentId
+                      - groupId
+                      - isArticle
+                      - readAt
+                      - createdAt
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印 "xxx" は 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインなしは、不正な目印でも先に 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 画面の人が違えば、不正な目印でも先に 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+  "/api/notifications/read":
+    post:
+      summary: read
+      tags:
+      - Api::Notification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                untilId:
+                  type: integer
+              required:
+              - untilId
+      responses:
+        '200':
+          description: 自分の untilId 以下の未読だけを既読にし、readAt だけを返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  readAt:
+                    type: string
+                required:
+                - readAt
+        '400':
+          description: 不正な入力 {} は 400 で何も変えない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインなしは、不正な入力より先に 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 画面の人が違えば、不正な入力より先に 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/notifications/unread_count":
+    get:
+      summary: unread_count
+      tags:
+      - Api::Notification
+      responses:
+        '200':
+          description: 自分の未読の数を count だけで返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                required:
+                - count
+        '401':
+          description: ログインなしは 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 画面の人が違えば 409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/posts":
     post:
       summary: create

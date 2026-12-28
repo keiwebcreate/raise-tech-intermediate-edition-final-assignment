@@ -193,3 +193,60 @@ RSpec.describe "グループの削除（GroupDeletionService）" do
     expect(media).to be < group_delete
   end
 end
+
+RSpec.describe "グループの削除と通知（①）" do
+  include NotificationHelpers
+  before { notification_people }
+  let(:group) { create(:group, :approval, owner: @recipient) }
+
+  it "中の投稿の中止以外とグループを指す通知を消し、中止と外の投稿の通知は残す" do
+    posts = create_list(:post, 3, group: group, user: @recipient)
+    removed = posts.map { |post| notice(notification_type: "post_liked", post_id: post.id) }
+    canceled = posts.map do |post|
+      notice(notification_type: "event_canceled", actor: nil, post_id: post.id, subject_text: "残す題名")
+    end
+    %w[group_join_requested group_join_approved].each { |type| notice(notification_type: type, group_id: group.id) }
+    outside_post = create(:post, user: @recipient)
+    outside = notice(post_id: outside_post.id)
+
+    GroupDeletionService.call(owner: @recipient, group_id: group.id)
+
+    expect(Notification.where(id: removed.map(&:id))).to be_empty
+    expect(Notification.ids).to match_array(canceled.map(&:id) + [ outside.id ])
+    expect(canceled.map { |row| row.reload.post_id }).to eq([ nil ] * 3)
+    expect(canceled.map(&:subject_text)).to eq([ "残す題名" ] * 3)
+    expect(outside.reload.post_id).to eq(outside_post.id)
+  end
+
+  it "コメントを消したあとに失敗したら、通知・投稿・グループが全部戻る" do
+    post = create(:post, group: group, user: @recipient)
+    comment = notification_comment(post: post)
+    notice(post_id: post.id, comment_id: comment.id)
+    notice(notification_type: "group_join_requested", group_id: group.id)
+    before = Notification.order(:id).map(&:attributes)
+    allow(CommentTreeDeleter).to receive(:delete_all_of).and_wrap_original do |original, *args|
+      original.call(*args)
+      raise "削除の途中の失敗"
+    end
+
+    expect { GroupDeletionService.call(owner: @recipient, group_id: group.id) }
+      .to raise_error(RuntimeError, "削除の途中の失敗")
+
+    expect(Notification.order(:id).map(&:attributes)).to eq(before)
+    expect(Post.exists?(post.id)).to be(true)
+    expect(Comment.exists?(comment.id)).to be(true)
+    expect(Group.exists?(group.id)).to be(true)
+  end
+
+  it "投稿が1件でも3件でも、共通関数を1回だけ呼び、通知の DELETE の SQL は1回" do
+    [ 1, 3 ].each do |count|
+      target = create(:group, owner: @recipient)
+      posts = create_list(:post, count, group: target, user: @recipient)
+      posts.each { |post| notice(post_id: post.id) }
+      expect(Notification).to receive(:delete_for_posts).with(match_array(posts.map(&:id))).once.and_call_original
+      queries = recorded_sql { GroupDeletionService.call(owner: @recipient, group_id: target.id) }
+      expect(queries.grep(/\ADELETE FROM `notifications`/).size).to eq(1)
+      expect(Notification.where(post_id: posts.map(&:id))).to be_empty
+    end
+  end
+end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_000010) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_000020) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -152,6 +152,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_000010) do
     t.index ["name"], name: "index_hashtags_on_name", unique: true
   end
 
+  create_table "notifications", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "recipient_id", null: false
+    t.bigint "actor_id"
+    t.string "notification_type", limit: 40, null: false
+    t.bigint "post_id"
+    t.bigint "comment_id"
+    t.bigint "group_id"
+    t.string "subject_text", limit: 50
+    t.string "excerpt", limit: 31
+    t.string "dedupe_key", limit: 100
+    t.datetime "read_at"
+    t.datetime "created_at", null: false
+    t.index ["actor_id"], name: "index_notifications_on_actor_id"
+    t.index ["comment_id"], name: "index_notifications_on_comment_id"
+    t.index ["created_at"], name: "index_notifications_on_created_at"
+    t.index ["dedupe_key"], name: "index_notifications_on_dedupe_key", unique: true
+    t.index ["group_id"], name: "index_notifications_on_group_id"
+    t.index ["post_id"], name: "index_notifications_on_post_id"
+    t.index ["recipient_id", "id"], name: "index_notifications_on_recipient_id_and_id"
+    t.index ["recipient_id", "read_at"], name: "index_notifications_on_recipient_id_and_read_at"
+    t.check_constraint "`notification_type` in (_utf8mb4'post_liked',_utf8mb4'comment_liked',_utf8mb4'post_commented',_utf8mb4'comment_replied',_utf8mb4'followed',_utf8mb4'post_reposted',_utf8mb4'event_applied',_utf8mb4'event_waitlisted',_utf8mb4'event_participation_canceled',_utf8mb4'event_promoted',_utf8mb4'event_time_changed',_utf8mb4'event_place_changed',_utf8mb4'event_canceled',_utf8mb4'event_application_revoked',_utf8mb4'group_join_requested',_utf8mb4'group_join_approved',_utf8mb4'group_deleted')", name: "notifications_type"
+  end
+
   create_table "post_hashtags", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "post_id", null: false
     t.bigint "hashtag_id", null: false
@@ -242,6 +265,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_000010) do
   add_foreign_key "group_memberships", "groups", on_delete: :cascade
   add_foreign_key "group_memberships", "users", on_delete: :cascade
   add_foreign_key "groups", "users", column: "owner_id", on_delete: :cascade
+  add_foreign_key "notifications", "comments", on_delete: :cascade
+  add_foreign_key "notifications", "groups", on_delete: :cascade
+  add_foreign_key "notifications", "posts", on_delete: :nullify
+  add_foreign_key "notifications", "users", column: "actor_id", on_delete: :cascade
+  add_foreign_key "notifications", "users", column: "recipient_id", on_delete: :cascade
   add_foreign_key "post_hashtags", "hashtags"
   add_foreign_key "post_hashtags", "posts", on_delete: :cascade
   add_foreign_key "post_likes", "posts", on_delete: :cascade
