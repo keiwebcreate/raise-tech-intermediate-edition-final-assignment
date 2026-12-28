@@ -1,5 +1,40 @@
 require "rails_helper"
 
+RSpec.describe GroupEditor, "通知（②）" do
+  include EventNotificationHelpers
+  before { event_notification_fixture }
+
+  it "全員承認は今回の承認待ちだけへ、新しいグループ名で #15 を一括で届ける" do
+    @group.update!(join_policy: "approval")
+    @people.first(2).each { |user| create(:group_membership, :pending, group: @group, user: user) }
+    create(:group_membership, group: @group, user: @people[2])
+    elsewhere = create(:group, :approval, owner: @host)
+    create(:group_membership, :pending, group: elsewhere, user: @people[3])
+    queries = recorded_sql { edit_group(name: "変更後の名前", join_policy: "open") }
+    @group.reload
+    expect_notices(*@people.first(2).map { |user| group_notice("group_join_approved", user) })
+    expect(notification_inserts(queries).size).to eq(1)
+    expect { edit_group(join_policy: "open") }.not_to change(Notification, :count)
+  end
+
+  it "名前と説明だけの変更や参加方法の送り直しでは通知しない" do
+    create(:group_membership, :pending, group: @group, user: @people[0])
+    edit_group(name: "名前だけ", description: "説明だけ", join_policy: "open")
+    expect_notices
+    expect(GroupMembership.where(group: @group, user: @people[0]).sole.status).to eq("pending")
+  end
+
+  it "承認制へ変えると非メンバーの参加と待ちに #13 だけが届く" do
+    seat(@people[0])
+    seat(@people[1], status: "waiting")
+    create(:group_membership, group: @group, user: @people[2])
+    seat(@people[2])
+    edit_group(join_policy: "approval")
+    expect_notices(*@people.first(2).map { |user| event_notice("event_application_revoked", user, post_id: nil) })
+    expect(EventParticipation.where(event: @event).pluck(:user_id)).to eq([ @people[2].id ])
+  end
+end
+
 # グループの名前・説明・参加方法の変更（GR-08。group.md 4.8・7.3）。
 # まだないクラスを読み込み時に参照すると全部のテストが止まるので、説明は文字列にする
 RSpec.describe "グループの変更（GroupEditor）" do

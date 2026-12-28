@@ -1,5 +1,192 @@
 require "rails_helper"
 
+RSpec.describe EventParticipationService, "通知（②）" do
+  include EventNotificationHelpers
+  before { event_notification_fixture }
+
+  def apply_notice(user)
+    described_class.apply(event_id: @event.id, user: user)
+  end
+
+  def cancel_notice(user)
+    described_class.cancel(event_id: @event.id, user: user)
+  end
+
+  it "参加・待ち・開催中をまとめて取り消しても、#8 は参加と開催中だけで、終了と中止は対象外" do
+    freeze_time do
+      ongoing = group_event(group: @group, starts_at: 1.hour.ago, ends_at: 1.hour.from_now,
+                             deadline_at: 2.hours.ago, title: "開催中")
+      ended = group_event(group: @group, starts_at: 2.hours.ago, ends_at: Time.current, title: "終了")
+      canceled = group_event(group: @group, canceled_at: Time.current, title: "中止")
+      waiting = group_event(group: @group, title: "待ちだけ")
+      [ @event, ongoing, ended, canceled ].each { |event| seat(@people[0], event: event) }
+      seat(@people[0], event: waiting, status: "waiting")
+      Group.transaction(isolation: :read_committed) do
+        described_class.withdraw_all(user: @people[0], events: Event.in_group(@group))
+      end
+      expect_notices(*[ @event, ongoing ].map do |event|
+        event_notice("event_participation_canceled", @host, event: event, actor: @people[0])
+      end)
+      expect(EventParticipation.where(user: @people[0]).pluck(:event_id)).to match_array([ ended.id, canceled.id ])
+    end
+  end
+
+  it "#13 は開催中も対象で、終了と中止とメンバーの申し込みには届かない" do
+    freeze_time do
+      @event.update_columns(starts_at: 1.hour.ago, ends_at: 1.hour.from_now, deadline_at: 2.hours.ago)
+      ended = group_event(group: @group, starts_at: 2.hours.ago, ends_at: Time.current, title: "終了")
+      canceled = group_event(group: @group, canceled_at: Time.current, title: "中止")
+      [ @event, ended, canceled ].each { |event| seat(@people[0], event: event) }
+      create(:group_membership, group: @group, user: @people[1])
+      seat(@people[1], status: "waiting")
+      edit_group(join_policy: "approval")
+      expect_notices(event_notice("event_application_revoked", @people[0], post_id: nil))
+      expect(EventParticipation.where(event: @event, user: @people[1]).sole.status).to eq("waiting")
+    end
+  end
+
+  it "複数の空席の繰り上げをまとめて知らせ、2回目の繰り上げでは増えない" do
+    @people.first(3).each_with_index { |user, i| seat(user, status: "waiting", created_at: (3 - i).minutes.ago) }
+    queries = recorded_sql do
+      Event.transaction(isolation: :read_committed) { described_class.promote!(Event.lock.find(@event.id)) }
+    end
+    expect_notices(*@people.first(2).map { |user| event_notice("event_promoted", user) })
+    expect(notification_inserts(queries).size).to eq(1)
+    expect do
+      Event.transaction(isolation: :read_committed) { described_class.promote!(Event.lock.find(@event.id)) }
+    end.not_to change(Notification, :count)
+    expect(EventParticipation.where(event: @event, status: "participating").count).to eq(2)
+  end
+
+  %w[apply cancel call_off].each do |operation|
+    it "#{operation} の通知保存が失敗したら、申し込み・取り消し・中止も元に戻る" do
+      seat(@people[0]) if operation == "cancel"
+      seat(@people[1]) if operation == "call_off"
+      before = EventParticipation.where(event: @event).map(&:attributes)
+      allow(Notification).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid, "通知保存失敗")
+      allow(Notification).to receive(:insert!).and_raise(ActiveRecord::StatementInvalid, "通知保存失敗")
+      arguments = operation == "call_off" ? { host: @host } : { user: @people[0] }
+      expect { described_class.public_send(operation, event_id: @event.id, **arguments) }
+        .to raise_error(ActiveRecord::StatementInvalid, "通知保存失敗")
+      expect(@event.reload.canceled_at).to be_nil
+      expect(EventParticipation.where(event: @event).map(&:attributes)).to eq(before)
+      expect_notices
+    end
+  end
+
+  it "#7 参加と待ちを開催者だけに知らせ、2回目は増やさず、取り消し後の申し込みは新しく知らせる" do
+    @people.first(3).each { |user| apply_notice(user) }
+    expected = @people.first(3).each_with_index.map do |user, i|
+      event_notice(i < 2 ? "event_applied" : "event_waitlisted", @host, actor: user)
+    end
+    expect_notices(*expected)
+    expect { @people.first(3).each { |user| apply_notice(user) } }.not_to change(Notification, :count)
+    cancel_notice(@people[2])
+    apply_notice(@people[2])
+    expect_notices(*expected, event_notice("event_waitlisted", @host, actor: @people[2]))
+  end
+
+  it "#8 を先に開催者へ、#9 は繰り上がった先頭だけへ知らせる" do
+    @people.first(2).each { |user| seat(user) }
+    seat(@people[2], status: "waiting", created_at: 2.minutes.ago)
+    seat(@people[3], status: "waiting", created_at: 1.minute.ago)
+    cancel_notice(@people[0])
+    expect_notices(event_notice("event_participation_canceled", @host, actor: @people[0]),
+                   event_notice("event_promoted", @people[2]))
+    expect(Notification.order(:id).pluck(:notification_type)).to eq(%w[event_participation_canceled event_promoted])
+    expect(EventParticipation.where(event: @event, status: "participating").pluck(:user_id))
+      .to match_array([ @people[1].id, @people[2].id ])
+    expect { cancel_notice(@people[0]) }.not_to change(Notification, :count)
+  end
+
+  it "待ちの取り消しと申し込んでいない取り消しでは何も知らせない" do
+    seat(@people[0], status: "waiting")
+    cancel_notice(@people[0])
+    cancel_notice(@people[1])
+    expect(EventParticipation.where(event: @event)).to be_empty
+    expect_notices
+  end
+
+  it "締め切りちょうどの取り消しは #8 だけで、待ちは繰り上がらない" do
+    seat(@people[0])
+    waiting = seat(@people[1], status: "waiting")
+    travel_to(@event.deadline_at) { cancel_notice(@people[0]) }
+    expect_notices(event_notice("event_participation_canceled", @host, actor: @people[0]))
+    expect(waiting.reload.status).to eq("waiting")
+  end
+
+  it "#12 は参加と待ちだけへ届き、2回目の中止では増えない" do
+    seat(@people[0])
+    seat(@people[1], status: "waiting")
+    described_class.call_off(event_id: @event.id, host: @host)
+    expect_notices(*@people.first(2).map { |user| event_notice("event_canceled", user) })
+    expect { described_class.call_off(event_id: @event.id, host: @host) }.not_to change(Notification, :count)
+  end
+
+  it "#13 は非メンバーの参加と待ちだけへ届き、#8 は作らず、メンバーを繰り上げる" do
+    create(:group_membership, group: @group, user: @people[2])
+    create(:group_membership, :pending, group: @group, user: @people[1])
+    seat(@people[0])
+    seat(@people[1], status: "waiting", created_at: 2.minutes.ago)
+    seat(@people[2], status: "waiting", created_at: 1.minute.ago)
+    edit_group(join_policy: "approval")
+    expect_notices(event_notice("event_application_revoked", @people[0], post_id: nil),
+                   event_notice("event_application_revoked", @people[1], post_id: nil),
+                   event_notice("event_promoted", @people[2]))
+    expect(EventParticipation.where(event: @event).pluck(:user_id, :status)).to eq([ [ @people[2].id, "participating" ] ])
+    expect { edit_group(join_policy: "approval") }.not_to change(Notification, :count)
+  end
+
+  %w[apply cancel call_off].each do |operation|
+    it "#{operation} は投稿の FOR SHARE をイベントの FOR UPDATE より先に取る" do
+      seat(@people[0]) if operation == "cancel"
+      arguments = operation == "call_off" ? { host: @host } : { user: @people[0] }
+      queries = recorded_sql { described_class.public_send(operation, event_id: @event.id, **arguments) }
+      post_lock = queries.index { |sql| sql.match?(/FROM `posts`.*FOR SHARE/) }
+      event_lock = queries.index { |sql| sql.match?(/FROM `events`.*FOR UPDATE/) }
+      expect([ post_lock, event_lock ]).to all(be_present)
+      expect(post_lock).to be < event_lock
+      # グループの可視性確認はロック前に許し、ロックで読んだ投稿はそのあと再読しない。
+      reads_after_lock = queries.drop(post_lock + 1).grep(/\ASELECT .*FROM `posts`/)
+      expect(reads_after_lock).to be_empty
+    end
+  end
+
+  %w[withdraw_all withdraw_non_members].each do |operation|
+    it "#{operation} は1件と3件で投稿をid順にまとめて共有ロックし、通知の INSERT は各1回" do
+      counts = [ 1, 3 ].map do |size|
+        target = create(:group, :approval, owner: @host)
+        events = size.times.map { group_event(group: target, title: "#{operation}-#{size}") }
+        events.each { |event| seat(@people[0], event: event) }
+        queries = recorded_sql do
+          Group.transaction(isolation: :read_committed) do
+            locked = Group.lock.find(target.id)
+            if operation == "withdraw_all"
+              described_class.withdraw_all(user: @people[0], events: Event.in_group(locked))
+            else
+              described_class.withdraw_non_members(group: locked)
+            end
+          end
+        end
+        post_locks = queries.grep(/\ASELECT .*FROM `posts`.*FOR SHARE/)
+        expect(post_locks.size).to eq(1)
+        expect(post_locks.sole).to match(/ORDER BY `posts`.`id` ASC/)
+        expect(queries.index(post_locks.sole)).to be < queries.index { |sql| sql.match?(/FROM `events`.*FOR UPDATE/) }
+        expect(queries.grep(/JOIN .*FOR (?:SHARE|UPDATE)/)).to be_empty
+        type = operation == "withdraw_all" ? "event_participation_canceled" : "event_application_revoked"
+        expected = events.map do |event|
+          event_notice(type, operation == "withdraw_all" ? @host : @people[0], event: event,
+                       actor: operation == "withdraw_all" ? @people[0] : nil,
+                       post_id: operation == "withdraw_all" ? event.post_id : nil)
+        end
+        expect_notices(*expected, scope: Notification.where(subject_text: "#{operation}-#{size}"))
+        notification_inserts(queries).size
+      end
+      expect(counts).to eq([ 1, 1 ])
+    end
+  end
+end
+
 # 申し込み・取り消し・繰り上げ（event.md 4.3〜4.5。確かめる順は detailed-design.md 2.5）
 RSpec.describe EventParticipationService do
   let(:host) { create(:user) }

@@ -1,5 +1,110 @@
 require "rails_helper"
 
+RSpec.describe EventChange, "通知（②）" do
+  include EventNotificationHelpers
+  before do
+    event_notification_fixture
+    seat(@people[0])
+    seat(@people[1], status: "waiting")
+  end
+
+  %w[starts_at ends_at location_type venue online_url].each do |field|
+    it "#{field} の変更を参加と待ちだけへ知らせる" do
+      if field == "online_url"
+        @event.update!(location_type: "online", venue: nil, online_url: "https://example.com/old-secret")
+      end
+      values = {
+        "starts_at" => { "starts_at" => (@event.starts_at + 30.minutes).iso8601 },
+        "ends_at" => { "ends_at" => (@event.ends_at + 1.hour).iso8601 },
+        "location_type" => { "location_type" => "online", "online_url" => "https://example.com/new-secret" },
+        "venue" => { "venue" => "別の会場" },
+        "online_url" => { "online_url" => "https://example.com/new-secret" }
+      }
+      # 定員に空きがあっても、この例では繰り上げを起こさない。
+      @event.update_columns(deadline_at: 1.minute.ago)
+      edit_event(values.fetch(field))
+      type = %w[starts_at ends_at].include?(field) ? "event_time_changed" : "event_place_changed"
+      expect_notices(*@people.first(2).map { |user| event_notice(type, user) })
+    end
+  end
+
+  it "日時2項目と場所と題名を一緒に変えると、新しい題名で1人に2件ずつ届く" do
+    @event.update_columns(deadline_at: 1.minute.ago)
+    edit_event({ "title" => "新しい題名", "starts_at" => (@event.starts_at + 1.hour).iso8601,
+                 "ends_at" => (@event.ends_at + 1.hour).iso8601, "venue" => "新しい会場" })
+    @event.reload
+    expect_notices(*@people.first(2).flat_map do |user|
+      %w[event_time_changed event_place_changed].map { |type| event_notice(type, user) }
+    end)
+  end
+
+  it "変更の通知は繰り上げより先で、待っていた人にも変更と繰り上げの両方が届く" do
+    edit_event({ "capacity" => 3, "venue" => "新しい会場" })
+    expect_notices(*@people.first(2).map { |user| event_notice("event_place_changed", user) },
+                   event_notice("event_promoted", @people[1]))
+    types = Notification.order(:id).pluck(:notification_type)
+    expect(types).to eq(%w[event_place_changed event_place_changed event_promoted])
+    expect(EventParticipation.where(event: @event, status: "participating").count).to eq(2)
+  end
+
+  it "開始・終了・会場の同じ値を送り直しても通知しない" do
+    @event.update_columns(deadline_at: 1.minute.ago)
+    edit_event({ "starts_at" => @event.starts_at.iso8601, "ends_at" => @event.ends_at.iso8601,
+                 "location_type" => "venue", "venue" => @event.venue })
+    expect_notices
+  end
+
+  it "オンラインの同じURLを送り直しても通知しない" do
+    @event.update!(location_type: "online", venue: nil, online_url: "https://example.com/same-secret")
+    @event.update_columns(deadline_at: 1.minute.ago)
+    edit_event({ "online_url" => @event.online_url })
+    expect_notices
+  end
+
+  %w[title capacity deadline_at content book media].each do |field|
+    it "#{field} だけの変更は日時・場所の通知を作らない" do
+      # 待ちが繰り上がる条件を除き、変更自体は実際に保存する。
+      EventParticipation.where(event: @event, status: "waiting").delete_all
+      values = { "title" => "題名だけ変更", "capacity" => 4,
+                 "deadline_at" => (@event.deadline_at + 1.hour).iso8601 }
+      case field
+      when "content" then edit_event(nil, content: "説明だけ変更")
+      when "book" then edit_event(nil, book_id: create(:book).id)
+      when "media" then edit_event(nil, media: [ tmp_image_key(@host) ])
+      else edit_event({ field => values.fetch(field) })
+      end
+      expect_notices
+      expect(Post.find(@event.post_id).edited_at).to be_present
+    end
+  end
+
+  it "定員だけを増やすと繰り上がった人だけに #9 が届く" do
+    edit_event({ "capacity" => 3 })
+    expect_notices(event_notice("event_promoted", @people[1]))
+  end
+
+  it "締め切りだけを延ばすと繰り上がった人だけに #9 が届く" do
+    @event.update_columns(deadline_at: 1.minute.ago)
+    edit_event({ "deadline_at" => @event.starts_at.iso8601 })
+    expect_notices(event_notice("event_promoted", @people[1]))
+  end
+
+  it "入力の誤りなら日時・場所の変更も通知も残らない" do
+    expect { edit_event({ "title" => "", "venue" => "保存されない会場" }) }
+      .to raise_error(ActiveRecord::RecordInvalid)
+    expect(@event.reload.venue).to eq("渋谷の会議室")
+    expect_notices
+  end
+
+  it "通知を作ったあとの保存に失敗しても、通知・繰り上げ・変更が全部戻る" do
+    allow(HashtagRecorder).to receive(:call).and_raise("保存の失敗")
+    expect { edit_event({ "venue" => "戻る会場" }, content: "#変更") }.to raise_error(RuntimeError, "保存の失敗")
+    expect(@event.reload.venue).to eq("渋谷の会議室")
+    expect(EventParticipation.where(event: @event, user: @people[1]).sole.status).to eq("waiting")
+    expect_notices
+  end
+end
+
 # イベントの変更（event.md 4.6・7.2）。PostEditor の中で行うので、PostEditor を呼んで確かめる
 RSpec.describe EventChange do
   let(:user) { create(:user) }
