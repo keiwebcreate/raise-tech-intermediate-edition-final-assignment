@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { mdiLockOutline } from '@mdi/js'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+import PlaceName from './PlaceName.vue'
 
 // 投稿の「出す場所」（post.md 3章）。null は自分のタイムライン。
 // 参加中のグループは、出すたびに読む（ためておかない）
@@ -121,24 +121,12 @@ const visible = computed(
       <template #item="{ item, props: itemProps }">
         <v-list-item v-bind="itemProps" role="option">
           <template #title>
-            <span class="name">
-              <span class="text">{{ item.name }}</span>
-              <template v-if="item.approval">
-                <v-icon :icon="mdiLockOutline" size="16" />
-                <span class="d-sr-only">（承認制）</span>
-              </template>
-            </span>
+            <PlaceName :name="item.name" :approval="item.approval" />
           </template>
         </v-list-item>
       </template>
       <template #selection="{ item }">
-        <span class="name">
-          <span class="text">{{ item.name }}</span>
-          <template v-if="item.approval">
-            <v-icon :icon="mdiLockOutline" size="16" />
-            <span class="d-sr-only">（承認制）</span>
-          </template>
-        </span>
+        <PlaceName :name="item.name" :approval="item.approval" />
       </template>
     </v-select>
     <!-- 読み上げに気づいてもらえるように、枠は先に置いておく -->
@@ -168,19 +156,6 @@ const visible = computed(
 <style scoped>
 .select {
   margin: 4px 0 8px;
-}
-/* 長い名前は「…」で切る。鍵のマークは残す */
-.name {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-}
-.text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .dropped {
   margin: 0;

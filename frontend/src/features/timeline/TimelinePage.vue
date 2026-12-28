@@ -72,21 +72,22 @@ async function groupsMessage() {
 }
 
 const empty = computed(() => status.value === 'ready' && items.value.length === 0 && !hasMore.value)
-const answer = ref<string | null>(null)
-const emptyMessage = computed(() => (tab.value === 'all' ? NO_POSTS : answer.value))
+const checkedMessage = ref<string | null>(null) // 調べて決めた文言（「すべて」以外）
+const emptyMessage = computed(() => (tab.value === 'all' ? NO_POSTS : checkedMessage.value))
 
-// 見張るのは「空のときのタブ」（空でなければ null）。タブが替わったら、前の答えは使わない。
-// 既定の flush のまま（タブの切り替えと読み直しの始まりを、まとめて1回で受ける）
+// 見張るのは「空のときのタブ」（空でなければ null）。空かどうかだけを見ると、「フォロー中」と
+// 「グループ」で前の答えを使い回してしまう。
+// flush は既定のまま（'sync' にすると、タブを替えてから読み直すまでの間に、余分に調べる）
 let asked = 0
 watch(
   () => (empty.value ? tab.value : null),
   async (emptyTab) => {
     asked += 1
     const current = asked
-    answer.value = null
+    checkedMessage.value = null
     if (emptyTab === null || emptyTab === 'all') return
     const message = await (emptyTab === 'following' ? followingMessage() : groupsMessage())
-    if (current === asked) answer.value = message
+    if (current === asked) checkedMessage.value = message
   },
 )
 

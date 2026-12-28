@@ -89,7 +89,8 @@ const picking = ref(false)
 const editingEvent =
   props.post?.event && 'participantsPreview' in props.post.event ? props.post.event : null
 // 出す場所（null は自分のタイムライン）。閉じる前の確認には数えない
-const place = shallowRef<GroupOption | null>(props.initialGroup ?? null)
+const initialPlace = props.initialGroup ?? null // 投稿できたら、ここへ戻す
+const place = shallowRef<GroupOption | null>(initialPlace)
 const placeField = useTemplateRef<InstanceType<typeof PostPlaceField>>('placeField')
 
 // 「ふつう」に戻しても、入れた項目は残す（送らないだけ）
@@ -133,7 +134,7 @@ function onSubmit() {
       content.value = ''
       book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
       attachments.reset()
-      place.value = props.initialGroup ?? null
+      place.value = initialPlace
       placeField.value?.clearDropped()
     }
     emit('done')
