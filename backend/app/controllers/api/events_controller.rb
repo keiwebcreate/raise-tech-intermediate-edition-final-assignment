@@ -1,5 +1,5 @@
 module Api
-  # イベントの中止・参加者の一覧・自分のイベント（event.md 7.2）。判断はサービスに書き、ここは受け渡しだけにする
+  # イベントの中止・参加者の一覧・複製の元・自分のイベント（event.md 7.2）。判断はサービスに書き、ここは受け渡しだけにする
   class EventsController < ApplicationController
     include PostRendering
     include EventRendering
@@ -26,6 +26,12 @@ module Api
       event = find_event
       EventParticipationService.call_off(event_id: event.id, host: current_user)
       render_event
+    end
+
+    # ★find_event は使わない（見てよい、ほかの人のイベントまで読むため）。本人のものかはサービスが確かめる
+    def copy
+      result = EventCopy.call(host: current_user, post_id: params[:id])
+      render json: EventCopyResource.new(result).serialize
     end
   end
 end
