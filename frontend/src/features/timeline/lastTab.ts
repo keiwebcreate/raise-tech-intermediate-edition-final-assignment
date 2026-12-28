@@ -6,7 +6,8 @@ const key = (userId: number) => `hontomo:timeline-tab:${userId}`
 
 export function readLastTab(userId: number): TimelineTab {
   try {
-    return localStorage.getItem(key(userId)) === 'following' ? 'following' : 'all'
+    const saved = localStorage.getItem(key(userId))
+    return saved === 'following' || saved === 'groups' ? saved : 'all'
   } catch {
     return 'all'
   }

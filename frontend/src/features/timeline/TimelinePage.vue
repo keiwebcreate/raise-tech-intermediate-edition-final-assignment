@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
+import { fetchPostableGroups } from '@/features/groups/groupsApi'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
@@ -14,7 +15,7 @@ import { readLastTab, saveLastTab } from './lastTab'
 import { fetchTimeline, type TimelineItem, type TimelineTab } from './timelineApi'
 import { useNewPostCount } from './useNewPostCount'
 
-// タイムライン（S-03）。「グループ」のタブは、グループの機能で足す
+// タイムライン（S-03）
 const { isDesktop } = useScreenWidth()
 const userId = useAuthStore().user?.id ?? 0
 
@@ -46,35 +47,51 @@ function select(next: TimelineTab) {
   void load()
 }
 
-// 「フォロー中」が空のときは、誰もフォローしていないかどうかで文言を分ける。
-// 数が分かるまでは何も出さない
+// 空のときの文言。「フォロー中」は誰もフォローしていないか、「グループ」は参加中のグループが
+// ないかで分ける。分かるまでは何も出さない
 const NO_POSTS = 'まだ投稿がありません'
 const NOBODY_FOLLOWED =
   'まだ誰もフォローしていません。『すべて』や検索から、気になる人を探してみましょう'
-const empty = computed(() => status.value === 'ready' && items.value.length === 0 && !hasMore.value)
-const followingEmpty = ref<string | null>(null)
-const emptyMessage = computed(() => (tab.value === 'all' ? NO_POSTS : followingEmpty.value))
+const NO_GROUP_POSTS = 'まだグループの投稿がありません'
+const NO_GROUPS = 'まだグループに参加していません'
 
+async function followingMessage() {
+  try {
+    return (await fetchProfile('me')).followingCount === 0 ? NOBODY_FOLLOWED : NO_POSTS
+  } catch {
+    return NO_POSTS // 数が読めないとき
+  }
+}
+
+async function groupsMessage() {
+  try {
+    return (await fetchPostableGroups()).length === 0 ? NO_GROUPS : NO_GROUP_POSTS
+  } catch {
+    return NO_GROUP_POSTS // 参加中のグループが読めないとき
+  }
+}
+
+const empty = computed(() => status.value === 'ready' && items.value.length === 0 && !hasMore.value)
+const answer = ref<string | null>(null)
+const emptyMessage = computed(() => (tab.value === 'all' ? NO_POSTS : answer.value))
+
+// 見張るのは「空のときのタブ」（空でなければ null）。タブが替わったら、前の答えは使わない。
+// 既定の flush のまま（タブの切り替えと読み直しの始まりを、まとめて1回で受ける）
 let asked = 0
 watch(
-  () => empty.value && tab.value === 'following',
-  async (needed) => {
+  () => (empty.value ? tab.value : null),
+  async (emptyTab) => {
     asked += 1
     const current = asked
-    followingEmpty.value = null
-    if (!needed) return
-    let message = NO_POSTS
-    try {
-      if ((await fetchProfile('me')).followingCount === 0) message = NOBODY_FOLLOWED
-    } catch {
-      // 数が読めなければ「まだ投稿がありません」
-    }
-    if (current === asked) followingEmpty.value = message
+    answer.value = null
+    if (emptyTab === null || emptyTab === 'all') return
+    const message = await (emptyTab === 'following' ? followingMessage() : groupsMessage())
+    if (current === asked) answer.value = message
   },
-  { flush: 'sync' },
 )
 
-// 作った投稿は一番上へ。headCursor は動かさない（間に入った他人の投稿を数え落とさないように）
+// 作った投稿は、今のタブに出るものだけを一番上へ。
+// headCursor は動かさない（間に入った他人の投稿を数え落とさないように）
 onPostEvent((event) => {
   if (event.type === 'deleted') {
     items.value = items.value.filter((item) => item.post.id !== event.id)
@@ -86,6 +103,8 @@ onPostEvent((event) => {
     )
     return
   }
+  // 「グループ」はグループの投稿だけ、ほかのタブはグループの外の投稿だけ
+  if ((tab.value === 'groups') !== (event.post.group !== null)) return
   if (status.value !== 'ready') {
     void load()
     return
@@ -123,6 +142,14 @@ function showNew() {
       >
         フォロー中
       </v-tab>
+      <v-tab
+        id="timeline-tab-groups"
+        value="groups"
+        aria-controls="timeline-tabpanel"
+        @click="select('groups')"
+      >
+        グループ
+      </v-tab>
     </v-tabs>
 
     <div v-if="isDesktop" class="composer">
@@ -152,6 +179,15 @@ function showNew() {
             data-test="find-users"
           >
             ユーザーを検索
+          </v-btn>
+          <v-btn
+            v-if="emptyMessage === NO_GROUPS"
+            class="mt-4"
+            color="primary"
+            to="/groups?tab=explore"
+            data-test="find-groups"
+          >
+            グループを探す
           </v-btn>
         </div>
       </template>
