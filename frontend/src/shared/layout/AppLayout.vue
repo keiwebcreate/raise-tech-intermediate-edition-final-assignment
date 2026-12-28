@@ -52,15 +52,17 @@ askUnread()
 watch(() => route.path, askUnread)
 useEveryMinute(askUnread)
 
-const unreadBadge = computed(() => (unread.count >= 100 ? '99+' : String(unread.count)))
+// ベルに出す数。0 なら出さない
+const unreadBadge = computed(() => {
+  if (unread.count === 0) return null
+  return unread.count >= 100 ? '99+' : String(unread.count)
+})
 
 // 読み上げる名前。数を出す項目は、どの幅でも付ける（数字だけが読まれないように）。
 // ほかの項目は、文字を出さないときだけ付ける
 function linkLabel(item: MenuItem, textShown: boolean) {
-  if (item.showsUnread && unread.count > 0) {
-    return `${item.label}（未読${countLabel(unread.count)}）`
-  }
-  return item.showsUnread || !textShown ? item.label : undefined
+  if (!item.showsUnread) return textShown ? undefined : item.label
+  return unreadBadge.value ? `${item.label}（未読${countLabel(unread.count)}）` : item.label
 }
 
 const drawer = ref(false) // M-08（スマホの引き出し）
@@ -131,7 +133,7 @@ async function logout() {
           <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
           <span v-if="isDesktop">{{ item.label }}</span>
           <span
-            v-if="item.showsUnread && unread.count > 0"
+            v-if="item.showsUnread && unreadBadge"
             class="count"
             data-test="unread-count"
             aria-hidden="true"
@@ -219,7 +221,7 @@ async function logout() {
       >
         <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
         <span
-          v-if="item.showsUnread && unread.count > 0"
+          v-if="item.showsUnread && unreadBadge"
           class="count"
           data-test="unread-count"
           aria-hidden="true"
