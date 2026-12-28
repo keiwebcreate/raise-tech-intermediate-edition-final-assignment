@@ -48,6 +48,11 @@ module Api
       render json: MeResource.new(current_user).serialize
     end
 
+    def withdrawal_preview
+      preview = AccountDeletionPreview.call(user: current_user)
+      render json: AccountDeletionPreviewResource.new(preview).serialize
+    end
+
     private
 
     # 足りない項目・文字列でない値は空の文字列にして、入力の決まりで断る
