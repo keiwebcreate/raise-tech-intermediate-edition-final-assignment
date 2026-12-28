@@ -3,6 +3,8 @@ import {
   mdiAccountGroup,
   mdiAccountGroupOutline,
   mdiAccountOutline,
+  mdiCalendar,
+  mdiCalendarOutline,
   mdiCog,
   mdiCogOutline,
   mdiHome,
@@ -51,6 +53,14 @@ export function menuItems(username: string): MenuItem[] {
       mobile: 'bottom',
       icon: mdiAccountGroupOutline,
       activeIcon: mdiAccountGroup,
+    },
+    {
+      label: 'イベント',
+      to: { path: '/events', query: { tab: 'upcoming' } },
+      path: '/events',
+      mobile: 'drawer',
+      icon: mdiCalendarOutline,
+      activeIcon: mdiCalendar,
     },
     {
       label: 'プロフィール',
