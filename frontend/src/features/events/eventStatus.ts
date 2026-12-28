@@ -31,12 +31,13 @@ export function countText(event: EventSummary): string {
   return event.status === 'open' ? `（${count}）` : count
 }
 
-export function roleText({ myRole, myWaitingNumber }: EventSummary): string {
+export function roleText({ myRole, myWaitingNumber, status }: EventSummary): string {
   switch (myRole) {
     case 'host':
       return '開催者'
     case 'participating':
-      return '参加予定'
+      // 終わった・中止になったイベントに「予定」は合わない
+      return status === 'ended' || status === 'canceled' ? '参加者' : '参加予定'
     case 'waiting':
       return `キャンセル待ち（${myWaitingNumber}番目）`
     case null:
