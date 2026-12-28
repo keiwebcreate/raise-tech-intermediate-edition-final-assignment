@@ -9,8 +9,11 @@ class EventCopy
     post = Post.includes(:event, :book, :group).find_by(id: post_id, user_id: host.id, post_type: "event")
     # 投稿を読んだあとに、同じ投稿が消されていることがある（event がない）
     raise ApiError.post_not_found unless post&.event
+    # 投稿とグループは別々の SQL で読むので、間にグループごと消えることがある。
+    # そのときは投稿ももうないので、「グループの外」と取り違えずに 404 にする
+    raise ApiError.post_not_found if post.group_id && !post.group
 
     # グループの外は、いつも投稿できる。グループは、投稿するときと同じ決まり（PostInput.find_group）
-    Result.new(post: post, group_postable: post.group.nil? || post.group.member?(host))
+    Result.new(post: post, group_postable: post.group_id.nil? || post.group.member?(host))
   end
 end
