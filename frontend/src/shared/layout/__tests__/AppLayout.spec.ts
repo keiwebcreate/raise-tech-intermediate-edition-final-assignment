@@ -137,8 +137,7 @@ describe('AppLayout', () => {
     expect(event + 1).toBe(profile)
     expect(links[event]!.attributes('href')).toBe('/events?tab=upcoming')
     await links[event]!.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/events?tab=upcoming')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/events?tab=upcoming'))
     expect(body().get('.v-navigation-drawer').classes()).not.toContain(
       'v-navigation-drawer--active',
     )

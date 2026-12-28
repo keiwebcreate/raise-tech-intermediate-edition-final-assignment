@@ -53,8 +53,7 @@ describe('MyEventCard', () => {
   it('カードの余白を押すと投稿の詳細へ移る', async () => {
     const { wrapper, router } = await mountPart(MyEventCard, { post: eventPost({ id: 99 }) })
     await wrapper.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/posts/99')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/99'))
   })
 
   it.each(['title', 'book', 'button', 'selection'] as const)(

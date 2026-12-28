@@ -289,6 +289,93 @@ describe('MyEventsPage（S-15）', () => {
     expect(titles()).toEqual(operation === 'remove' ? [] : ['1月の読書会'])
   })
 
+  describe('取り消し失敗後のフォーカス', () => {
+    const failures = [
+      [409, 'EVENT_CANCELED'],
+      [422, 'VALIDATION_ERROR'],
+      [500, 'INTERNAL_ERROR'],
+      [null, 'NETWORK_ERROR'],
+    ] as const
+
+    it.each(
+      failures.flatMap(([status, code]) =>
+        (['lost', 'elsewhere'] as const).map((position) => ({ status, code, position })),
+      ),
+    )(
+      '$code / $position：読み直しの返事より先にフォーカスを保つ',
+      async ({ status, code, position }) => {
+        const cancellation = deferred<eventsApi.EventDetail>()
+        const reload = deferred<CursorPage<Post>>()
+        vi.mocked(eventsApi.cancelParticipation).mockReturnValueOnce(cancellation.promise)
+        vi.mocked(eventsApi.fetchMyEvents)
+          .mockResolvedValueOnce(eventPage([mine]))
+          .mockReturnValueOnce(reload.promise)
+        await mountScreen('/events')
+        const panel = body().get<HTMLElement>('#events-tabpanel').element
+        const focus = vi.spyOn(panel, 'focus')
+        await click('[data-test="event-action"]')
+        body().get<HTMLButtonElement>('[data-test="confirm"]').element.focus()
+        await click('[data-test="confirm"]')
+        const other = document.createElement('button')
+        other.textContent = '別の操作'
+        document.body.append(other)
+        if (position === 'elsewhere') other.focus()
+
+        cancellation.reject(new ApiError(status, code, '取り消せません'))
+        await flushPromises()
+
+        expect(eventsApi.fetchMyEvents).toHaveBeenNthCalledWith(2, 'upcoming', null)
+        expect(body().find('[data-test="event-action"]').exists()).toBe(false)
+        expect(body().find('[aria-label="読み込み中"]').exists()).toBe(true)
+        expect(document.activeElement).toBe(position === 'lost' ? panel : other)
+        expect(focus.mock.calls).toEqual(position === 'lost' ? [[{ preventScroll: true }]] : [])
+
+        reload.resolve(eventPage())
+        await flushPromises()
+      },
+    )
+
+    it('USER_CHANGED は読み直さず、タブの中身にフォーカスを移さない', async () => {
+      vi.mocked(eventsApi.cancelParticipation).mockRejectedValueOnce(
+        new ApiError(409, 'USER_CHANGED', '別のアカウントに切り替わっています'),
+      )
+      await mountScreen('/events')
+      const panel = body().get<HTMLElement>('#events-tabpanel').element
+      const focus = vi.spyOn(panel, 'focus')
+      await click('[data-test="event-action"]')
+      body().get<HTMLButtonElement>('[data-test="confirm"]').element.focus()
+      await click('[data-test="confirm"]')
+      expect(eventsApi.fetchMyEvents).toHaveBeenCalledExactlyOnceWith('upcoming', null)
+      expect(titles()).toEqual(['1月の読書会'])
+      expect(focus).not.toHaveBeenCalled()
+      expect(document.activeElement).not.toBe(panel)
+    })
+
+    it.each(['card', 'elsewhere'] as const)(
+      '404 で消えたあとのフォーカス（%s）',
+      async (position) => {
+        const cancellation = deferred<eventsApi.EventDetail>()
+        vi.mocked(eventsApi.cancelParticipation).mockReturnValueOnce(cancellation.promise)
+        await mountScreen('/events')
+        const panel = body().get<HTMLElement>('#events-tabpanel').element
+        const focus = vi.spyOn(panel, 'focus')
+        await click('[data-test="event-action"]')
+        body().get<HTMLButtonElement>('[data-test="confirm"]').element.focus()
+        await click('[data-test="confirm"]')
+        const other = document.createElement('button')
+        other.textContent = '別の操作'
+        document.body.append(other)
+        if (position === 'elsewhere') other.focus()
+        cancellation.reject(new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'))
+        await flushPromises()
+        expect(titles()).toEqual([])
+        expect(eventsApi.fetchMyEvents).toHaveBeenCalledTimes(1)
+        expect(document.activeElement).toBe(position === 'card' ? panel : other)
+        expect(focus.mock.calls).toEqual(position === 'card' ? [[{ preventScroll: true }]] : [])
+      },
+    )
+  })
+
   it.each(tabs)('%s の created は開いたイベントのときだけ読み直す', async (tab) => {
     await mountScreen(`/events?tab=${tab}`)
     await emit({ type: 'created', post: eventPost({ id: 100 }) })
