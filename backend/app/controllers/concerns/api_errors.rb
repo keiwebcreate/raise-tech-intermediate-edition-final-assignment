@@ -10,6 +10,7 @@ module ApiErrors
     rescue_from ActionController::ParameterMissing, ActionController::BadRequest,
                 ActionDispatch::Http::Parameters::ParseError,
                 ActionDispatch::Http::MimeNegotiation::InvalidType, with: :render_bad_request
+    rescue_from ActiveRecord::InvalidForeignKey, with: :render_foreign_key_error
     rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
     rescue_from ActiveRecord::RecordInvalid, with: :render_validation_error
     rescue_from ApiError, with: :render_api_error
@@ -31,6 +32,14 @@ module ApiErrors
 
   def render_bad_request
     render_api_error(ApiError.bad_request)
+  end
+
+  # 保存の直前に退会した人の、別のタブからの操作は、本人の行を指せずに失敗する。そのときは 401。
+  # ログインしていた人がまだいれば、ほかの原因なので 500
+  def render_foreign_key_error(error)
+    # クエリキャッシュには、退会の前の「本人がいる」が残っていることがある
+    gone = current_user && User.uncached { !User.exists?(current_user.id) }
+    gone ? render_api_error(ApiError.unauthenticated) : render_internal_error(error)
   end
 
   # 入力の誤りは 422。項目の名前は画面と同じ camelCase、1項目に文言は1つ
