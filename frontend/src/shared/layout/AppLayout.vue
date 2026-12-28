@@ -358,6 +358,7 @@ async function logout() {
   font-weight: 700;
   line-height: 18px;
   text-align: center;
+  white-space: nowrap; /* タブレットの細いメニューで、「99+」が2行に折れないように */
 }
 .desktop .count {
   position: static;

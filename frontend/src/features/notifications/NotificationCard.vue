@@ -97,7 +97,6 @@ function open(event: MouseEvent) {
   margin: 0;
 }
 .link {
-  color: inherit;
   text-decoration: none;
 }
 .link::after {
