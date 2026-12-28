@@ -1,8 +1,7 @@
 import { onScopeDispose, ref, watch } from 'vue'
 
+import { useEveryMinute } from '@/shared/useEveryMinute'
 import { fetchNewCount, type TimelineTab } from './timelineApi'
-
-const INTERVAL = 60_000
 
 // 新しい投稿の数を、60秒ごとに聞く（timeline.md 3.2）
 // ready は一覧が読み込めているか（読み込み中・失敗のときは目印がなく、全部を数えてしまうので聞かない）
@@ -15,7 +14,7 @@ export function useNewPostCount(
   let generation = 0 // 読み直しを始めるたびに増やし、古い返事は捨てる
 
   async function ask() {
-    if (document.hidden || !ready()) return
+    if (!ready()) return
     const current = generation
     try {
       const found = await fetchNewCount(tab(), since())
@@ -32,14 +31,8 @@ export function useNewPostCount(
 
   watch(ready, (value) => !value && reset(), { flush: 'sync' })
 
-  const timer = setInterval(() => void ask(), INTERVAL)
-  const onVisible = () => void ask() // 隠れているときは ask の中で何もしない
-  document.addEventListener('visibilitychange', onVisible)
-  onScopeDispose(() => {
-    clearInterval(timer)
-    document.removeEventListener('visibilitychange', onVisible)
-    reset()
-  })
+  useEveryMinute(() => void ask())
+  onScopeDispose(reset)
 
   return { count }
 }
