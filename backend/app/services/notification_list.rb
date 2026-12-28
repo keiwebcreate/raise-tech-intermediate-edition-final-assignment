@@ -5,7 +5,7 @@ class NotificationList
   def self.call(user:, cursor:)
     position = PageCursor.decode(cursor, i: :id)
 
-    scope = Notification.where(recipient_id: user.id).recent(Time.current)
+    scope = Notification.addressed_to(user).recent(Time.current)
     scope = scope.where(id: ...position[:i]) if position
     rows = scope.includes(:actor).order(id: :desc).limit(PageCursor::FETCH_SIZE).to_a
 

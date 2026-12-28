@@ -9,7 +9,7 @@ class NotificationReader
     Notification.transaction(isolation: :read_committed) do
       # ほかの処理が触っている行は、待たずに飛ばす（コメントの連鎖削除と待ち合わないように）。
       # 飛ばした行は未読のまま残り、次に開いたときに既読になる
-      ids = Notification.where(recipient_id: user.id, read_at: nil, id: ..until_id)
+      ids = Notification.addressed_to(user).where(read_at: nil, id: ..until_id)
                         .lock("FOR UPDATE SKIP LOCKED").pluck(:id)
       Notification.where(id: ids).update_all(read_at: read_at)
     end

@@ -13,7 +13,7 @@ module Api
     end
 
     def unread_count
-      unread = Notification.where(recipient_id: current_user.id, read_at: nil).recent(Time.current)
+      unread = Notification.addressed_to(current_user).where(read_at: nil).recent(Time.current)
       render json: { count: unread.limit(UNREAD_COUNT_LIMIT).count }
     end
 

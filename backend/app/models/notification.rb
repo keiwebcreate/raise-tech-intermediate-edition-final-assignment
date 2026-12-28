@@ -1,5 +1,4 @@
-# アプリ内の通知（notification.md、database-design.md 3.20）。何を誰に知らせるかは NotificationCreator。
-# 読むときは、必ず recipient_id（自分あて）で絞る
+# アプリ内の通知（notification.md、database-design.md 3.20）。何を誰に知らせるかは NotificationCreator
 class Notification < ApplicationRecord
   TYPES = %w[
     post_liked comment_liked post_commented comment_replied followed post_reposted
@@ -16,6 +15,11 @@ class Notification < ApplicationRecord
   belongs_to :actor, class_name: "User", optional: true
 
   enum :notification_type, TYPES.index_with(&:itself), scopes: false, instance_methods: false, validate: true
+
+  # 自分あてのもの。利用者に返す・変える所は、必ずここから始める
+  def self.addressed_to(user)
+    where(recipient_id: user.id)
+  end
 
   # 90日前ちょうどまで（それより1秒でも古いものは入らない）
   def self.recent(now)
