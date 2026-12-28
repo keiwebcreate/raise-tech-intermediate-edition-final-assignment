@@ -58,11 +58,16 @@ const unreadBadge = computed(() => {
   return unread.count >= 100 ? '99+' : String(unread.count)
 })
 
-// 読み上げる名前。数を出す項目は、どの幅でも付ける（数字だけが読まれないように）。
-// ほかの項目は、文字を出さないときだけ付ける
+// 数の印を出す項目か。出すときは、見える文字と数を読み上げから外し、読み上げだけの文字を名前にする
+// （aria-label で付けると、axe の label-content-name-mismatch が、見えている「通知 3」と合わず落ちる）
+const showsBadge = (item: MenuItem) => !!item.showsUnread && unreadBadge.value !== null
+// 1つの文字にする（要素を分けると、名前の間に空白が入る）
+const unreadName = (item: MenuItem) => `${item.label}（未読${countLabel(unread.count)}）`
+
+// aria-label。文字を出さないときと、ベル（パソコンの幅でも「通知」と読む）に付ける。数があるときは付けない
 function linkLabel(item: MenuItem, textShown: boolean) {
-  if (!item.showsUnread) return textShown ? undefined : item.label
-  return unreadBadge.value ? `${item.label}（未読${countLabel(unread.count)}）` : item.label
+  if (showsBadge(item)) return undefined
+  return item.showsUnread || !textShown ? item.label : undefined
 }
 
 const drawer = ref(false) // M-08（スマホの引き出し）
@@ -131,15 +136,13 @@ async function logout() {
           :aria-label="linkLabel(item, isDesktop)"
         >
           <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
-          <span v-if="isDesktop">{{ item.label }}</span>
-          <span
-            v-if="item.showsUnread && unreadBadge"
-            class="count"
-            data-test="unread-count"
-            aria-hidden="true"
-          >
-            {{ unreadBadge }}
+          <span v-if="isDesktop" :aria-hidden="showsBadge(item) || undefined">
+            {{ item.label }}
           </span>
+          <template v-if="showsBadge(item)">
+            <span class="d-sr-only">{{ unreadName(item) }}</span>
+            <span class="count" data-test="unread-count" aria-hidden="true">{{ unreadBadge }}</span>
+          </template>
         </RouterLink>
       </nav>
       <v-btn
@@ -220,14 +223,10 @@ async function logout() {
         :aria-label="linkLabel(item, false)"
       >
         <v-icon :icon="route.path === item.path ? item.activeIcon : item.icon" />
-        <span
-          v-if="item.showsUnread && unreadBadge"
-          class="count"
-          data-test="unread-count"
-          aria-hidden="true"
-        >
-          {{ unreadBadge }}
-        </span>
+        <template v-if="showsBadge(item)">
+          <span class="d-sr-only">{{ unreadName(item) }}</span>
+          <span class="count" data-test="unread-count" aria-hidden="true">{{ unreadBadge }}</span>
+        </template>
       </RouterLink>
     </nav>
 
