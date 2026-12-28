@@ -13,6 +13,8 @@ import {
   validateEvent,
 } from '@/features/events/eventForm'
 import EventFields from '@/features/events/EventFields.vue'
+import type { GroupOption } from '@/features/groups/groupsApi'
+import { toApiError } from '@/shared/api/errors'
 import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import RemainingCount from '@/shared/RemainingCount.vue'
@@ -21,18 +23,21 @@ import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
 import { emitPostEvent } from './postEvents'
 import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
+import PostPlaceField from './PostPlaceField.vue'
 import { createPost, updatePost, type Post, type PostDetail } from './postsApi'
 import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
-// initialBook・initialContent は、新しい投稿にはじめから入れておくもの。notice は入力の上に出す注意。
+// initialBook・initialContent・initialGroup は、新しい投稿にはじめから入れておくもの。
+// notice は入力の上に出す注意。出す場所は新しい投稿だけで選べる（あとから変えられない）。
 // 新しい投稿で kind が event か、イベントの投稿を直すときは、本文は「説明」になり、イベントの欄を出す。
 // イベントの項目を直せるのは、詳細の形の post だけ（一覧の event には URL がないので、空で上書きしない）
 const props = defineProps<{
   post?: Post | PostDetail
   initialBook?: AttachedBook
   initialContent?: string
+  initialGroup?: GroupOption
   notice?: string
   kind?: 'normal' | 'event'
 }>()
@@ -83,6 +88,10 @@ const picking = ref(false)
 
 const editingEvent =
   props.post?.event && 'participantsPreview' in props.post.event ? props.post.event : null
+// 出す場所（null は自分のタイムライン）。閉じる前の確認には数えない
+const place = shallowRef<GroupOption | null>(props.initialGroup ?? null)
+const placeField = useTemplateRef<InstanceType<typeof PostPlaceField>>('placeField')
+
 // 「ふつう」に戻しても、入れた項目は残す（送らないだけ）
 const isEvent = computed(() => (props.post ? editingEvent !== null : props.kind === 'event'))
 // はじめの欄。入力のたびに欄は丸ごと入れ替わるので、書き換わらない
@@ -114,18 +123,32 @@ function onSubmit() {
         bookId: book.value?.id,
         media: keys.length > 0 ? keys : undefined,
         ...(isEvent.value && { event: toEventInput(eventFields.value) }),
+        groupId: place.value?.id,
       }
       // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
-      const created = await createPost({ ...input, requestKey: requestKey.keyFor(input) })
+      const created = await create({ ...input, requestKey: requestKey.keyFor(input) })
       requestKey.clear()
       emitPostEvent({ type: 'created', post: created })
-      snackbar.show('投稿しました')
+      snackbar.show(created.group ? `${created.group.name}に投稿しました` : '投稿しました')
       content.value = ''
       book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
       attachments.reset()
+      place.value = props.initialGroup ?? null
+      placeField.value?.clearDropped()
     }
     emit('done')
   })
+}
+
+// グループを抜けていて断られたら、選べる場所を読み直してから、失敗を出す。
+// 自動では送り直さない（グループの人だけに見せる文が、全員に公開されてしまう）
+async function create(input: Parameters<typeof createPost>[0]) {
+  try {
+    return await createPost(input)
+  } catch (error) {
+    if (toApiError(error).code === 'NOT_GROUP_MEMBER') await placeField.value?.reload()
+    throw error
+  }
 }
 
 // 閉じる前の確認に使う
@@ -146,6 +169,7 @@ defineExpose({
   <form ref="form" novalidate @submit.prevent="onSubmit" @keydown.enter="ignoreComposingEnter">
     <v-alert v-if="message" type="error" variant="tonal" class="mb-3">{{ message }}</v-alert>
     <p v-if="notice" class="notice" data-test="notice">{{ notice }}</p>
+    <PostPlaceField v-if="!post" ref="placeField" v-model="place" :disabled="submitting" />
     <v-textarea
       v-model="content"
       name="content"

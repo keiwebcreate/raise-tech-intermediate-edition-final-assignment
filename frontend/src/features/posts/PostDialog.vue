@@ -87,6 +87,7 @@ function discard() {
           :post="editing"
           :initial-book="draft?.book"
           :initial-content="draft?.content"
+          :initial-group="draft?.group"
           :notice="draft?.notice"
           :kind="kind"
           @done="composer.close()"
