@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import {
+  mdiAccountGroup,
   mdiCalendarRemoveOutline,
   mdiCommentOutline,
   mdiDeleteOutline,
   mdiDotsHorizontal,
+  mdiLockOutline,
   mdiPencilOutline,
 } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
@@ -62,12 +64,19 @@ const callable = computed(() => {
   const { mine, event } = props.post
   return mine && !!event && canCallOff(event)
 })
-// 終わっていない・中止していないイベントを消すと、申し込みも消える
-const deleteMessage = computed(() =>
-  props.post.event && canCallOff(props.post.event)
-    ? 'この投稿を削除しますか？ コメントといいね、参加の申し込みも消えます'
-    : 'この投稿を削除しますか？ コメントといいねも消えます',
-)
+// 終わっていない・中止していないイベントを消すと、申し込みも消え、中止として通知される。
+// ほかの人の投稿を消せるのはグループの管理者だけなので、誰の投稿かと、管理者として消すことを出す
+const deleteMessage = computed(() => {
+  const { mine, author, event } = props.post
+  const losesApplications = !!event && canCallOff(event)
+  const notice = losesApplications ? '。参加者とキャンセル待ちの人には、中止として通知します' : ''
+  if (!mine) {
+    const applications = losesApplications ? ' 参加の申し込みも消えます' : ''
+    return `${author.displayName}さんの投稿を削除しますか？${applications}（グループの管理者として削除します）${notice}`
+  }
+  const lost = losesApplications ? 'コメントといいね、参加の申し込み' : 'コメントといいね'
+  return `この投稿を削除しますか？ ${lost}も消えます${notice}`
+})
 
 let opening = false // 詳細を読んでいる間は、もう一度読まない
 let editingEvent = false // このカードから、イベントの編集を開いている
@@ -215,6 +224,20 @@ async function remove() {
     </RouterLink>
 
     <div class="body">
+      <RouterLink
+        v-if="post.group"
+        :to="`/groups/${post.group.id}`"
+        class="group muted"
+        data-test="post-group"
+        :aria-label="
+          post.group.joinPolicy === 'approval' ? `${post.group.name}（承認制）` : undefined
+        "
+      >
+        <v-icon :icon="mdiAccountGroup" size="16" />
+        <span class="group-name">{{ post.group.name }}</span>
+        <v-icon v-if="post.group.joinPolicy === 'approval'" :icon="mdiLockOutline" size="14" />
+      </RouterLink>
+
       <div class="head">
         <div class="by">
           <RouterLink :to="`/users/${post.author.username}`" class="name" data-test="author">
@@ -330,7 +353,7 @@ async function remove() {
     <ConfirmDialog
       v-if="post.mine && post.event"
       v-model="confirmingCallOff"
-      message="このイベントを中止しますか？ 中止は取り消せません"
+      message="このイベントを中止しますか？ 中止は取り消せません。参加者とキャンセル待ちの人に通知します"
       confirm-label="中止する"
       cancel-label="戻る"
       danger
@@ -362,6 +385,29 @@ async function remove() {
 .body {
   flex: 1;
   min-width: 0;
+}
+/* 長いグループ名は折り返す */
+.group {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 24px; /* 押せる広さ */
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.group:hover .group-name {
+  text-decoration: underline;
+}
+.group .v-icon {
+  flex: none;
+  margin-top: 2px;
+}
+.group-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .head {
   display: flex;

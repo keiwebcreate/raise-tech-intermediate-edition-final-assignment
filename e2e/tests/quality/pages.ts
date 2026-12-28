@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { test, type Page } from '@playwright/test'
 
 import {
   addManualBook,
@@ -29,6 +29,11 @@ import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts
 import { newUser, signUp } from '../../fixtures/user.ts'
 import { writeBookEvent } from '../../fixtures/my-events.ts'
 import {
+  openEmptyNotifications,
+  openLongNotifications,
+  openMaximumBadge,
+} from '../../fixtures/notifications.ts'
+import {
   apply,
   eventDialog,
   eventValues,
@@ -40,6 +45,7 @@ import {
   writeEvent,
 } from '../../fixtures/events.ts'
 import {
+  choosePostPlace,
   createGroup,
   fillGroup,
   groupAction,
@@ -49,6 +55,7 @@ import {
   pressGroupAction,
   requestRows,
   searchGroups,
+  writeGroupPost,
 } from '../../fixtures/groups.ts'
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
@@ -197,6 +204,62 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '通知（50文字の英字の名前と題名・未読・押せない中止通知）',
+    open: async (page) => {
+      test.slow()
+      await openLongNotifications(page)
+    },
+  },
+  {
+    name: '通知（0件）',
+    open: openEmptyNotifications,
+  },
+  {
+    name: 'ホーム（通知のベルが99+）',
+    open: openMaximumBadge,
+  },
+  {
+    name: '投稿のモーダル（50文字の英字の承認制グループを選択）',
+    open: async (page) => {
+      await signUp(page)
+      const name = longGroupName().replace(/\d/g, (digit) =>
+        String.fromCharCode(65 + Number(digit)),
+      )
+      await createGroup(page, { name, policy: 'approval' })
+      await page.goto('/')
+      await openCompose(page)
+      await choosePostPlace(page, composeDialog(page), name)
+      await composeDialog(page).getByRole('textbox', { name: '本文', exact: true }).fill(longText())
+      await composeDialog(page)
+        .getByText('このグループのメンバーだけが見られます', { exact: true })
+        .waitFor()
+    },
+  },
+  {
+    name: 'ホームの「グループ」（投稿あり・長いグループ名）',
+    open: async (page) => {
+      await signUp(page)
+      const name = longGroupName().replace(/\d/g, (digit) =>
+        String.fromCharCode(65 + Number(digit)),
+      )
+      await createGroup(page, { name, policy: 'approval' })
+      await page.goto('/')
+      const text = longText()
+      await writeGroupPost(page, name, text)
+      await page.locator('#timeline-tab-groups').click()
+      await postCard(page, text).locator('[data-test="post-group"]').waitFor()
+    },
+  },
+  {
+    name: 'ホームの「グループ」（参加なし）',
+    open: async (page) => {
+      await signUp(page)
+      await page.locator('#timeline-tab-groups').click()
+      await page.getByText('まだグループに参加していません', { exact: true }).waitFor()
+      await page.locator('[data-test="find-groups"]').waitFor()
+    },
+  },
   {
     name: '自分のイベント（長い題名と会場・参加予定）',
     open: async (page) => {

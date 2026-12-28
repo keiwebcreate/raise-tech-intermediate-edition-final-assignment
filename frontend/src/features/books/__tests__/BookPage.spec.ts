@@ -1,5 +1,11 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+
+vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/groups/groupsApi')>()),
+  fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
+}))
 
 import * as booksApi from '@/features/books/booksApi'
 import * as bookshelfApi from '@/features/bookshelf/bookshelfApi'
@@ -34,6 +40,7 @@ const review = {
 describe('本のページ（S-09）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     vi.mocked(booksApi.fetchBook).mockResolvedValue(
       bookDetail({

@@ -1,5 +1,6 @@
 import type { Book } from '@/features/books/booksApi'
 import type { EventDetail, EventInput, EventSummary } from '@/features/events/eventsApi'
+import type { GroupOption } from '@/features/groups/groupsApi'
 import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
@@ -15,6 +16,7 @@ export type Post = {
   content: string
   author: { id: number; username: string; displayName: string; iconUrl: string | null }
   book: Book | null
+  group: GroupOption | null // グループの中の投稿だけ
   event: EventSummary | null // イベントの投稿だけ。オンラインの URL は入らない
   media: Media[]
   createdAt: string
@@ -49,6 +51,7 @@ export async function createPost(input: {
   media?: string[]
   requestKey?: string
   event?: EventInput
+  groupId?: number // グループの外なら undefined。あとから変えられないので、updatePost にはない
 }): Promise<Post> {
   const type = input.event ? 'event' : 'normal'
   const { data } = await api.post<Post>('/posts', { type, ...input })

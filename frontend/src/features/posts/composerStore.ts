@@ -3,10 +3,16 @@ import { shallowRef, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import type { AttachedBook } from '@/features/books/booksApi'
+import type { GroupOption } from '@/features/groups/groupsApi'
 import type { Post, PostDetail } from './postsApi'
 
 // 新しい投稿に、はじめから入れておくもの（本のページから開いたときの本など）
-export type ComposerDraft = { book?: AttachedBook; content?: string; notice?: string }
+export type ComposerDraft = {
+  book?: AttachedBook
+  content?: string
+  notice?: string
+  group?: GroupOption // はじめの出す場所。なければ自分のタイムライン
+}
 
 // M-01（投稿・編集）の開け閉め。target があるあいだ開く。
 // イベントを直すときは、URL の入っている詳細の形（PostDetail）で開く

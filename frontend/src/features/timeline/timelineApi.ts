@@ -2,8 +2,8 @@ import type { Post } from '@/features/posts/postsApi'
 import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
 
-// タイムラインの API（docs/features/timeline.md 7章）。「グループ」のタブは、グループの機能で足す
-export type TimelineTab = 'all' | 'following'
+// タイムラインの API（docs/features/timeline.md 7章）
+export type TimelineTab = 'all' | 'following' | 'groups'
 export type TimelineItem = { kind: 'post'; post: Post }
 
 export async function fetchTimeline(

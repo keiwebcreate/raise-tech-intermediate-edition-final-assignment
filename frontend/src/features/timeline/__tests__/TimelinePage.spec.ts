@@ -1,5 +1,11 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+
+vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/groups/groupsApi')>()),
+  fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
+}))
 
 import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
@@ -13,6 +19,7 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { profile } from '../../follows/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
+import { deferred, openGroup } from '../../posts/__tests__/postPlaceHelpers'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -36,6 +43,7 @@ const failure = new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE)
 describe('TimelinePage（S-03）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     fetchTimeline.mockResolvedValue(page([item(2), item(1)]))
@@ -55,6 +63,197 @@ describe('TimelinePage（S-03）', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     await flushPromises()
   }
+
+  describe('「グループ」タブ（#103）', () => {
+    beforeEach(() => {
+      // 候補の読み込みは、ホーム上の投稿欄と混ぜずに見る。
+      vi.stubGlobal('innerWidth', 375)
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup])
+    })
+
+    it('3つのタブを出し、グループを押すと一覧が変わり、開き直してもグループ', async () => {
+      fetchTimeline.mockImplementation(async (tab) => page([item(tab === 'groups' ? 8 : 1)]))
+      const first = await mountScreen('/')
+      expect(first.wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+        'すべて',
+        'フォロー中',
+        'グループ',
+      ])
+      await click('#timeline-tab-groups')
+      expect(fetchTimeline).toHaveBeenLastCalledWith('groups', null)
+      expect(contents(first.wrapper)).toEqual(['投稿8'])
+      expect(first.wrapper.get('#timeline-tabpanel').attributes('aria-labelledby')).toBe(
+        'timeline-tab-groups',
+      )
+      first.wrapper.unmount()
+      const again = await mountScreen('/')
+      expect(again.wrapper.get('#timeline-tab-groups').attributes('aria-selected')).toBe('true')
+      expect(fetchTimeline).toHaveBeenLastCalledWith('groups', null)
+      expect(contents(again.wrapper)).toEqual(['投稿8'])
+    })
+
+    it.each([
+      { label: '参加なし', groups: [], failed: false, message: 'まだグループに参加していません' },
+      {
+        label: '参加あり',
+        groups: [openGroup],
+        failed: false,
+        message: 'まだグループの投稿がありません',
+      },
+      {
+        label: '候補が読めない',
+        groups: [],
+        failed: true,
+        message: 'まだグループの投稿がありません',
+      },
+    ])('空のとき：$label', async ({ groups, failed, message }) => {
+      if (failed) vi.mocked(fetchPostableGroups).mockRejectedValueOnce(failure)
+      else vi.mocked(fetchPostableGroups).mockResolvedValueOnce(groups)
+      fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+      const { wrapper } = await mountScreen('/')
+      await click('#timeline-tab-groups')
+      expect(fetchPostableGroups).toHaveBeenCalledExactlyOnceWith()
+      expect(wrapper.get('[data-test="empty"]').text()).toBe(message)
+      const link = wrapper.find('[data-test="find-groups"]')
+      expect(link.exists()).toBe(!failed && groups.length === 0)
+      expect(
+        wrapper.findAll('[data-test="find-groups"]').map((item) => ({
+          text: item.text(),
+          href: item.attributes('href'),
+        })),
+      ).toEqual(
+        !failed && groups.length === 0
+          ? [{ text: 'グループを探す', href: '/groups?tab=explore' }]
+          : [],
+      )
+    })
+
+    it('候補の返事まで空の文を出さない', async () => {
+      const pending = deferred<GroupOption[]>()
+      vi.mocked(fetchPostableGroups).mockReturnValueOnce(pending.promise)
+      fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+      const { wrapper } = await mountScreen('/')
+      await click('#timeline-tab-groups')
+      expect(wrapper.find('[data-test="empty"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="find-groups"]').exists()).toBe(false)
+      pending.resolve([])
+      await flushPromises()
+      expect(wrapper.get('[data-test="empty"]').text()).toBe('まだグループに参加していません')
+    })
+
+    it.each(['following-first', 'groups-first'] as const)(
+      '速い往復で前の空の判定を使わない：%s',
+      async (order) => {
+        const oldProfile = deferred<ReturnType<typeof profile>>()
+        const oldGroups = deferred<GroupOption[]>()
+        const newProfile = deferred<ReturnType<typeof profile>>()
+        const newGroups = deferred<GroupOption[]>()
+        vi.mocked(usersApi.fetchProfile)
+          .mockReturnValueOnce(oldProfile.promise)
+          .mockReturnValueOnce(newProfile.promise)
+        vi.mocked(fetchPostableGroups)
+          .mockReturnValueOnce(oldGroups.promise)
+          .mockReturnValueOnce(newGroups.promise)
+        fetchTimeline.mockResolvedValue(page([], { headCursor: null }))
+        const { wrapper } = await mountScreen('/')
+        const first = order === 'following-first' ? 'following' : 'groups'
+        const second = first === 'following' ? 'groups' : 'following'
+        await click(`#timeline-tab-${first}`)
+        await click(`#timeline-tab-${second}`)
+        await click(`#timeline-tab-${first}`)
+        expect(wrapper.find('[data-test="empty"]').exists()).toBe(false)
+        oldProfile.resolve(profile({ followingCount: 0 }))
+        oldGroups.resolve([])
+        await flushPromises()
+        expect(wrapper.find('[data-test="empty"]').exists()).toBe(false)
+        newProfile.resolve(profile({ followingCount: 1 }))
+        newGroups.resolve([openGroup])
+        await flushPromises()
+        expect(wrapper.get('[data-test="empty"]').text()).toBe(
+          first === 'groups' ? 'まだグループの投稿がありません' : 'まだ投稿がありません',
+        )
+        expect(wrapper.find('[data-test="find-groups"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="find-users"]').exists()).toBe(false)
+      },
+    )
+
+    it('タブを替えたあとに届いた古い一覧は使わない', async () => {
+      const old = deferred<CursorPage<TimelineItem>>()
+      fetchTimeline.mockReturnValueOnce(old.promise).mockResolvedValue(page([item(8)]))
+      const { wrapper } = await mountScreen('/')
+      await click('#timeline-tab-groups')
+      old.resolve(page([item(99, '遅れた外の投稿')]))
+      await flushPromises()
+      expect(contents(wrapper)).toEqual(['投稿8'])
+      expect(fetchTimeline).toHaveBeenLastCalledWith('groups', null)
+    })
+
+    const createdCases = (['all', 'following', 'groups'] as const).flatMap((tab) =>
+      [false, true].flatMap((inGroup) =>
+        (['ready', 'loading', 'failed'] as const).map((status) => ({ tab, inGroup, status })),
+      ),
+    )
+    it.each(createdCases)(
+      'created：$tab、グループ=$inGroup、一覧=$status',
+      async ({ tab, inGroup, status }) => {
+        localStorage.setItem('hontomo:timeline-tab:1', tab)
+        const old = deferred<CursorPage<TimelineItem>>()
+        if (status === 'loading') fetchTimeline.mockReturnValueOnce(old.promise)
+        if (status === 'failed') fetchTimeline.mockRejectedValueOnce(failure)
+        const { wrapper } = await mountScreen('/')
+        expect(wrapper.get(`#timeline-tab-${tab}`).attributes('aria-selected')).toBe('true')
+        const allowed = (tab === 'groups') === inGroup
+        const fresh = post({ id: 9, content: '新しい投稿', group: inGroup ? openGroup : null })
+        emitPostEvent({ type: 'created', post: fresh })
+        if (status === 'ready') emitPostEvent({ type: 'created', post: fresh })
+        await flushPromises()
+        if (status === 'loading') {
+          old.resolve(page([item(1, '古い一覧')]))
+          await flushPromises()
+        }
+        // 読み込み・失敗のときも、今のタブに出ない投稿なら読み直しさえしない。
+        expect(fetchTimeline).toHaveBeenCalledTimes(status === 'ready' || !allowed ? 1 : 2)
+        const expected =
+          status === 'ready'
+            ? allowed
+              ? ['新しい投稿', '投稿2', '投稿1']
+              : ['投稿2', '投稿1']
+            : allowed
+              ? ['投稿2', '投稿1']
+              : status === 'loading'
+                ? ['古い一覧']
+                : []
+        expect(contents(wrapper)).toEqual(expected)
+        expect(wrapper.text().includes('読み込みに失敗しました')).toBe(
+          status === 'failed' && !allowed,
+        )
+      },
+    )
+
+    it('グループでも updated は差し替え、deleted は外す', async () => {
+      const { wrapper } = await mountScreen('/')
+      await click('#timeline-tab-groups')
+      emitPostEvent({ type: 'updated', post: post({ id: 1, content: '直した', group: openGroup }) })
+      emitPostEvent({ type: 'deleted', id: 2 })
+      await flushPromises()
+      expect(contents(wrapper)).toEqual(['直した'])
+    })
+
+    it('グループの新着数を聞き、押すと一覧を読み直す', async () => {
+      const scroll = vi.fn<(options: ScrollToOptions) => void>()
+      vi.stubGlobal('scrollTo', scroll)
+      const { wrapper } = await mountScreen('/')
+      await click('#timeline-tab-groups')
+      fetchCount.mockResolvedValue(3)
+      await minute()
+      expect(fetchCount).toHaveBeenLastCalledWith('groups', 'head')
+      expect(wrapper.get('[data-test="new-posts"]').text()).toContain('新しい投稿 3件')
+      await click('[data-test="new-posts"]')
+      expect(fetchTimeline).toHaveBeenLastCalledWith('groups', null)
+      expect(wrapper.find('[data-test="new-posts"]').exists()).toBe(false)
+      expect(scroll).toHaveBeenCalledWith({ top: 0 })
+    })
+  })
 
   it('投稿を新しい順に出し、空の文言は出さない', async () => {
     const { wrapper } = await mountScreen('/')

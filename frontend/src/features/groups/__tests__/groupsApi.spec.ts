@@ -7,6 +7,7 @@ import {
   createGroup,
   exploreGroups,
   fetchGroup,
+  fetchPostableGroups,
   fetchGroupMembers,
   fetchJoinedGroups,
   fetchJoinRequests,
@@ -47,6 +48,15 @@ describe('グループの API（group.md 7章）', () => {
     query,
     body: undefined,
   })
+
+  it.each([{ items: [] }, { items: [{ id: 5, name: 'SF 読書会', joinPolicy: 'open' }] }])(
+    'fetchPostableGroups は GET /groups/postable の items を返す（$items）',
+    async ({ items }) => {
+      reply = { items }
+      await expect(fetchPostableGroups()).resolves.toEqual(items)
+      expect(sent).toEqual([request('get', '/api/groups/postable')])
+    },
+  )
 
   it.each([
     ['cursor がなければ tab だけ', null, { tab: 'joined' }],

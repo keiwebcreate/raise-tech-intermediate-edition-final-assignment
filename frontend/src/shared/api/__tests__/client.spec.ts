@@ -102,6 +102,33 @@ describe('api', () => {
   })
 
   describe('アカウントの切り替え', () => {
+    it('verifyUser の GET だけに X-User-Id を付け、指定なし・false の GET は変えない', async () => {
+      userId = 7
+      await api.get('/notifications', { verifyUser: true })
+      await api.get('/notifications/unread_count', { verifyUser: true })
+      await api.get('/posts')
+      await api.get('/posts', { verifyUser: false })
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
+        '7',
+        '7',
+        undefined,
+        undefined,
+      ])
+    })
+
+    it('ログインしていなければ verifyUser の GET にもヘッダーを付けない', async () => {
+      await api.get('/notifications', { verifyUser: true })
+      expect(sent[0]?.headers['x-user-id']).toBeUndefined()
+    })
+
+    it('verifyUser の GET は401のあとも最初の人のIDで1回だけ送り直す', async () => {
+      userId = 7
+      expiredAccessToken()
+      await api.get('/notifications', { verifyUser: true })
+      expect(urls()).toEqual(['/api/notifications', '/api/auth/refresh', '/api/notifications'])
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual(['7', undefined, '7'])
+    })
+
     it('ログイン中の書き込みだけに X-User-Id を付ける', async () => {
       await api.post('/posts')
       userId = 1

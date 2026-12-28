@@ -1,5 +1,11 @@
 import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+
+vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/groups/groupsApi')>()),
+  fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
+}))
 
 import * as commentsApi from '@/features/comments/commentsApi'
 import { comment, myComment } from '@/features/comments/__tests__/fixtures'
@@ -27,6 +33,7 @@ vi.mock('@/features/posts/postsApi')
 describe('PostPage（S-04）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     vi.mocked(postsApi.fetchPost).mockImplementation(async (id) =>
       postDetail({ id, content: `投稿${id}` }),
