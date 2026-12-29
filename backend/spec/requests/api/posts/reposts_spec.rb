@@ -2,6 +2,8 @@ require "rails_helper"
 
 # リポストした人の一覧（repost.md 4.3・7章）
 RSpec.describe "投稿の API：リポストした人の一覧", type: :request do
+  include AccountDeletionHelpers
+
   let(:user) { create(:user, username: "myself") }
   let!(:target) { create(:post) }
 
@@ -20,6 +22,24 @@ RSpec.describe "投稿の API：リポストした人の一覧", type: :request 
   end
 
   describe "GET /api/posts/{id}/reposts" do
+    it "リポストの行を読んだ直後に1人が退会しても200で残りの人だけを返す", openapi: false do
+      others = create_list(:user, 3)
+      others.each { |other| like(other) }
+      hook = sql_hook(/\ASELECT `reposts`\.\* FROM `reposts`.*LIMIT/m, on: :finish) do
+        User.where(id: others[1].id).delete_all
+      end
+
+      begin
+        with_sql_hook(hook) { likers }
+      ensure
+        expect(hook.count).to eq(1)
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(names).to eq([ others.last.username, others.first.username ])
+      expect(response.parsed_body.fetch("nextCursor")).to be_nil
+    end
+
     it "新しくリポストした順に返す（登録の順や id の順ではない）。ほかの投稿のリポストは混ざらない" do
       first, second, third = %w[aaa bbb ccc].map { |name| create(:user, username: name) }
       [ second, third, first ].each { |other| like(other) }

@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Post のリポスト項目（#112 受け渡し5）", type: :request, openapi: false do
+  include AccountDeletionHelpers
+
   let(:viewer) { create(:user) }
   let(:book) { create(:book) }
   let(:target) { create(:post, user: viewer, book: book) }
@@ -91,6 +93,27 @@ RSpec.describe "Post のリポスト項目（#112 受け渡し5）", type: :requ
     items = response.parsed_body.fetch("items")
     expect(items.sole["kind"]).to eq("post")
     expect_fields(items.sole.fetch("post"))
+  end
+
+  it "投稿の中身を読んだ直後にグループが消えても、行を残し canRepost は false、group は null" do
+    group = create(:group)
+    create(:group_membership, group: group, user: viewer)
+    post = create(:post, group: group)
+    # 候補の id・日時だけを読む SQL ではなく、中身を読んだあと、関連の group を読む前に消す。
+    hook = sql_hook(/\ASELECT `posts`\.\* FROM `posts`/m, on: :finish) do
+      Group.where(id: group.id).delete_all
+    end
+
+    begin
+      with_sql_hook(hook) { get "/api/timeline", params: { tab: "groups" } }
+    ensure
+      expect(hook.count).to eq(1)
+    end
+
+    expect(response).to have_http_status(:ok)
+    item = response.parsed_body.fetch("items").sole
+    expect(item.fetch("kind")).to eq("post")
+    expect(item.fetch("post")).to include("id" => post.id, "canRepost" => false, "group" => nil)
   end
 
   %w[open approval].each do |policy|
