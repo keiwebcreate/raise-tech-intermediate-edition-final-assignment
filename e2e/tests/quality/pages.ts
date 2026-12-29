@@ -51,6 +51,7 @@ import {
   groupAction,
   groupCard,
   longGroupName,
+  memberRows,
   newWord,
   pressGroupAction,
   requestRows,
@@ -204,6 +205,30 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  ...(['posts', 'events', 'members'] as const).map((tab): TargetPage => ({
+    name: `グループのページ（管理者・${tab}タブ・50文字の英字名）`,
+    open: async (page) => {
+      test.slow()
+      await signUp(page, { ...newUser(), displayName: LONG_NAME })
+      const name = longGroupName().replace(/\d/g, (digit) =>
+        String.fromCharCode(65 + Number(digit)),
+      )
+      const { path } = await createGroup(page, { name, policy: 'approval' })
+      await page.goto(`${path}?tab=${tab}`)
+      await page.locator(`#group-tab-${tab}[aria-selected="true"]`).waitFor()
+      if (tab === 'members') await memberRows(page).waitFor()
+      else
+        await page
+          .getByText(tab === 'posts' ? 'まだ投稿がありません' : 'まだイベントはありません', {
+            exact: true,
+          })
+          .waitFor()
+      const composer = page.locator('[data-test="group-composer"]')
+      if (await composer.count())
+        await composer.getByRole('textbox', { name: '本文', exact: true }).fill(longText())
+      else await page.locator('[data-test="compose-fab"]').waitFor()
+    },
+  })),
   {
     name: '通知（50文字の英字の名前と題名・未読・押せない中止通知）',
     open: async (page) => {
@@ -376,7 +401,7 @@ export const TARGET_PAGES: TargetPage[] = [
       await page.goto(`${path}/settings`)
       await page.getByRole('button', { name: `承認する（@${applicant.username}）` }).click()
       await requestRows(page).waitFor({ state: 'detached' })
-      await page.goto(path)
+      await page.goto(`${path}?tab=members`)
       await followButton(page, 'フォローする', applicant.username).waitFor()
       await groupAction(page).waitFor()
     },
