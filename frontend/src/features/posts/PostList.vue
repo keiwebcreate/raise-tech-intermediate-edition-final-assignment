@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import PostCard from '@/features/posts/PostCard.vue'
-import type { Post } from '@/features/posts/postsApi'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
+import PostCard from './PostCard.vue'
+import type { Post } from './postsApi'
 
-// 本のページの投稿の一覧の中身。「投稿」と「イベント」で同じ出し分けをする
+// 投稿の一覧の中身（本のページとグループのページで共用）。「投稿」と「イベント」で同じ出し分けをする
 defineProps<{
   status: 'idle' | 'loading' | 'ready' | 'failed'
   items: Post[]
