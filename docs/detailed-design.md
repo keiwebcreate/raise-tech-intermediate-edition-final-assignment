@@ -757,6 +757,7 @@ end
 - 値は `:me` のように**名前で渡す**（`Post.sanitize_sql_array`）
 - 「グループ」タブは、`posts` だけを、自分が `member` のグループ（`JOIN group_memberships`）で読む。グループのページは `TimelineQuery.by_group(viewer:, group:, position:)`。プロフィールは `TimelineQuery.by_author(viewer:, author:, position:)`
 - 新しい数は、投稿とリポストをそれぞれ100件で止めて数え、足して100で止める
+- **実装した形の速さ**（版1.29。テスト用の DB。投稿10,000件・リポスト32,000件・400人・フォロー200件、7回の中央値）：「すべて」「フォロー中」とも、1ページ目も真ん中も、JSON を作るまで約7ms（20件）。新しい数は1ms 未満。EXPLAIN は、「すべて」が投稿 `(group_id, created_at, id)`・リポスト `(created_at, id)`。「フォロー中」は `follows` から始まり、リポストは `(user_id, created_at, id)`、投稿は `(user_id, request_key)` を `user_id` で使って並べ直した（1人25件ずつの件数では、この形が選ばれた）
 
 ### 5.5 消すときと S3 のファイル（[database-design.md](database-design.md) 7章の持ち越し）
 
