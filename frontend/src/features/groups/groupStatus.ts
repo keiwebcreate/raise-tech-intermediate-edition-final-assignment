@@ -1,5 +1,5 @@
 // 立場（myStatus）と参加方法で変わること（screen-design.md 4.5）
-import type { Group } from './groupsApi'
+import type { Group, GroupOption } from './groupsApi'
 
 export type GroupAction = 'join' | 'request' | 'withdraw' | 'leave' | 'settings'
 
@@ -11,8 +11,19 @@ export function groupAction(group: Group): GroupAction | null {
   return group.joinPolicy === 'approval' ? 'settings' : null
 }
 
+// 管理者も、メンバーの1人。投稿できる人
+export function isMember(group: Group): boolean {
+  return group.myStatus === 'owner' || group.myStatus === 'member'
+}
+
+// グループの中身（投稿・イベント・メンバー）を見られるか
 export function canSeeMembers(group: Group): boolean {
-  return group.joinPolicy === 'open' || group.myStatus === 'owner' || group.myStatus === 'member'
+  return group.joinPolicy === 'open' || isMember(group)
+}
+
+// 投稿の「出す場所」の形
+export function toOption({ id, name, joinPolicy }: Group): GroupOption {
+  return { id, name, joinPolicy }
 }
 
 const STATUS_LABELS = { owner: '管理者', member: 'メンバー', pending: '承認待ち' }
