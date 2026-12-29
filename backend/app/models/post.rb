@@ -53,8 +53,9 @@ class Post < ApplicationRecord
   end
 
   # repostable と同じ決まりを、読み込んだ投稿で見る（返事の canRepost）
+  # 投稿とグループは別の SQL で読むので、間にグループが消えることがある（そのときは false）
   def repostable?
-    group_id.nil? || !group.approval?
+    group_id.nil? || group&.join_policy == "open"
   end
 
   # 消せる人：本人と、グループの中の投稿ならそのグループの管理者（post.md 4.5）。直せるのは本人だけ

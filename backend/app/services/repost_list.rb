@@ -9,6 +9,7 @@ class RepostList
     rows = scope.includes(:user).order(id: :desc).limit(PageCursor::FETCH_SIZE).to_a
     reposts, next_cursor = PageCursor.paginate(rows) { |last| { i: last.id } }
 
-    [ reposts.map(&:user), next_cursor ]
+    # リポストと人は別の SQL で読むので、間に退会した人は nil になる。目印は、捨てる前の行から作ってある
+    [ reposts.filter_map(&:user), next_cursor ]
   end
 end
