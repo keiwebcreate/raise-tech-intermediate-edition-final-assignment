@@ -105,6 +105,76 @@ RSpec.describe "タイムラインの API：一覧", type: :request do
   end
 end
 
+RSpec.describe "タイムラインAPIのリポスト（#112）", type: :request, openapi: false do
+  include RepostHelpers
+  let(:viewer) { create(:user) }
+  let(:author) { create(:user) }
+  before { sign_in(viewer) }
+
+  %w[all following].each do |tab|
+    it "#{tab} の混在50件を目印だけで最後まで読む" do
+      create(:follow, follower: viewer, following: author)
+      expected = mixed_reposts(author)
+      read = []
+      cursor = nil
+      Prosopite.pause do
+        4.times do
+          get "/api/timeline", params: { tab: tab, cursor: cursor }.compact
+          expect(response).to have_http_status(:ok)
+          read.concat(json_entry_keys(response.parsed_body.fetch("items")))
+          cursor = response.parsed_body.fetch("nextCursor")
+          break unless cursor
+        end
+      end
+      expect(cursor).to be_nil
+      expect(read).to eq(expected)
+      expect(read.uniq).to eq(read)
+    end
+  end
+
+  it "リポストだけに repostedBy と repostedAt があり、headCursor はリポストのid・日時・種類" do
+    post = create(:post, user: author, created_at: 2.days.ago)
+    row = create(:repost, user: viewer, post: post, created_at: 1.day.ago)
+    get "/api/timeline"
+    items = response.parsed_body.fetch("items")
+    expect(items.map { |item| item["kind"] }).to eq(%w[repost post])
+    expect(items.first.keys).to contain_exactly("kind", "post", "repostedBy", "repostedAt")
+    expect(items.first["repostedBy"]).to eq(
+      "id" => viewer.id, "username" => viewer.username, "displayName" => viewer.display_name, "iconUrl" => nil
+    )
+    expect(items.first.fetch("repostedAt")).to eq(row.created_at.utc.iso8601(3))
+    expect(items.last.keys).to contain_exactly("kind", "post")
+    expect(response.parsed_body.fetch("headCursor")).to eq(PageCursor.encode(t: row.created_at, k: 1, i: row.id))
+    expect(response.body).not_to include(viewer.email, author.email, "password_digest")
+  end
+
+  %w[stranger member author].product(%w[all following]).each do |role, tab|
+    it "#{tab} で承認制のリポストを #{role} に見せず、公開の投稿とリポストは残る" do
+      private_repost_fixture(role)
+      sign_in(@private_viewer)
+      get "/api/timeline", params: { tab: tab }
+      expect(response).to have_http_status(:ok)
+      expect(json_entry_keys(response.parsed_body.fetch("items")))
+        .to contain_exactly([ "post", @public_post.id ], [ "repost", @public_post.id ])
+    end
+  end
+
+  it "複数のリポストの人・元投稿・本・画像・数はN+1なくまとめて返す" do
+    3.times do
+      post = create(:post, book: create(:book))
+      create(:post_medium, post: post)
+      create(:repost, post: post)
+    end
+    # この1リクエストは Prosopite を止めない。
+    get "/api/timeline"
+    expect(response).to have_http_status(:ok)
+    items = response.parsed_body.fetch("items")
+    expect(items.count { |item| item["kind"] == "repost" }).to eq(3)
+    expect(items.map { |item| item.dig("post", "media").size }).to eq([ 1 ] * 6)
+    expect(items.map { |item| item.dig("post", "repostCount") }).to eq([ 1 ] * 6)
+  end
+end
+
 RSpec.describe "タイムラインの API：グループタブ", type: :request do
   include GroupPostsHelpers
   it "参加中だけを Post を包んだ形で返す", openapi: { description: "tab=following は、自分とフォローしている人の投稿だけ。tab=groups は、参加中のグループの投稿だけ" } do

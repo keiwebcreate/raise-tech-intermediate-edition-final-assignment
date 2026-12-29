@@ -86,6 +86,10 @@ RSpec.describe PostDeletionService, "通知（②）" do
   end
 end
 
+RSpec.describe "投稿削除のリポスト（#112）" do
+  include_examples "リポストの連鎖削除と原子性", :post
+end
+
 # 投稿を消す（post.md 4.5・7.2）。本人と、グループの中の投稿ならそのグループの管理者
 RSpec.describe PostDeletionService do
   let(:user) { create(:user) }
