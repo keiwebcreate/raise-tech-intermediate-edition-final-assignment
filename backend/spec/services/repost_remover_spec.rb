@@ -24,6 +24,25 @@ RSpec.describe "RepostRemover（#112 受け渡し3）" do
     expect_api_error("POST_NOT_FOUND") { RepostRemover.call(user: actor, post_id: 0) }
   end
 
+  it "見えることを確かめたあとに投稿が消えたら404で、ほかの行と通知は変わらない" do
+    create(:repost, post: target, user: actor)
+    kept = create(:repost, user: actor)
+    notice = create(:notification, recipient: actor)
+    allow(Post).to receive(:visible_to).with(actor).and_wrap_original do |original, *args|
+      scope = original.call(*args)
+      allow(scope).to receive(:find_by).and_wrap_original do |find, **attributes|
+        found = find.call(**attributes)
+        Post.where(id: target.id).delete_all
+        found
+      end
+      scope
+    end
+
+    expect_api_error("POST_NOT_FOUND") { RepostRemover.call(user: actor, post_id: target.id) }
+    expect(Repost.ids).to eq([ kept.id ])
+    expect(Notification.ids).to eq([ notice.id ])
+  end
+
   %w[outside open].product(%w[author member stranger]).each do |place, role|
     it "#{place} の #{role} は自分の行だけを消せる" do
       author = create(:user)
@@ -57,7 +76,10 @@ RSpec.describe "RepostRemover（#112 受け渡し3）" do
   end
 
   it "投稿を先に共有ロックし、リポストはロックなしで読み、id で消す" do
-    row = create(:repost, post: target, user: actor)
+    target
+    actor
+    distinct_id = [ Post.maximum(:id), User.maximum(:id), Repost.maximum(:id) ].compact.max + 1000
+    row = create(:repost, id: distinct_id, post: target, user: actor)
     queries = recorded_sql { RepostRemover.call(user: actor, post_id: target.id) }
     lock = queries.index { |sql| sql.match?(/FROM `posts`.*FOR SHARE/) }
     read = queries.index { |sql| sql.match?(/SELECT .*FROM `reposts`/) }

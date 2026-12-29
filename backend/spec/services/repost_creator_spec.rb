@@ -25,12 +25,12 @@ RSpec.describe "RepostCreator（#112 受け渡し2）" do
       repost
       before = Repost.sole.attributes
       notice = Notification.sole.attributes
-      travel 1.hour do
-        expect(repost).to be(false)
-        expect(Repost.sole.attributes).to eq(before)
-        expect(Notification.sole.attributes).to eq(notice)
-      end
+      travel 1.hour
+      expect(repost).to be(false)
+      expect(Repost.sole.attributes).to eq(before)
+      expect(Notification.sole.attributes).to eq(notice)
     end
+    expect(Time.current.to_f).to be_within(1).of(Process.clock_gettime(Process::CLOCK_REALTIME))
   end
 
   it "取り消してやり直すと id・日時が新しくなり、元の通知だけ残る" do
@@ -41,13 +41,13 @@ RSpec.describe "RepostCreator（#112 受け渡し2）" do
       RepostRemover.call(user: actor, post_id: target.id)
       expect(Repost.count).to eq(0)
       expect(Notification.sole.attributes).to eq(notice)
-      travel 1.hour do
-        expect(repost).to be(true)
-        expect(Repost.sole.id).to be > original.id
-        expect(Repost.sole.created_at).to eq(Time.current)
-        expect(Notification.sole.attributes).to eq(notice)
-      end
+      travel 1.hour
+      expect(repost).to be(true)
+      expect(Repost.sole.id).to be > original.id
+      expect(Repost.sole.created_at).to eq(Time.current)
+      expect(Notification.sole.attributes).to eq(notice)
     end
+    expect(Time.current.to_f).to be_within(1).of(Process.clock_gettime(Process::CLOCK_REALTIME))
   end
 
   %w[outside open approval].product(%w[author member stranger]).each do |place, role|

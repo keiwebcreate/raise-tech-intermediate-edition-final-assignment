@@ -107,6 +107,7 @@ end
 
 RSpec.describe "タイムラインAPIのリポスト（#112）", type: :request, openapi: false do
   include RepostHelpers
+  include AccountDeletionHelpers
   let(:viewer) { create(:user) }
   let(:author) { create(:user) }
   before { sign_in(viewer) }
@@ -132,7 +133,7 @@ RSpec.describe "タイムラインAPIのリポスト（#112）", type: :request,
     end
   end
 
-  it "リポストだけに repostedBy と repostedAt があり、headCursor はリポストのid・日時・種類" do
+  it "リポストだけに repostedBy と repostedAt があり、headCursor はリポストのid・日時・種類", openapi: true do
     post = create(:post, user: author, created_at: 2.days.ago)
     row = create(:repost, user: viewer, post: post, created_at: 1.day.ago)
     get "/api/timeline"
@@ -146,6 +147,38 @@ RSpec.describe "タイムラインAPIのリポスト（#112）", type: :request,
     expect(items.last.keys).to contain_exactly("kind", "post")
     expect(response.parsed_body.fetch("headCursor")).to eq(PageCursor.encode(t: row.created_at, k: 1, i: row.id))
     expect(response.body).not_to include(viewer.email, author.email, "password_digest")
+  end
+
+  it "候補20件が全部間に消えても空の成功を返し、nextCursorで残った次の行を読める" do
+    group = create(:group, owner: viewer)
+    posts = create_list(:post, 21, user: viewer, group: group)
+    survivor = create(:user)
+    at = Time.utc(2026, 12, 1)
+    rows = posts.each_with_index.map do |post, i|
+      create(:repost, post: post, user: i.zero? ? survivor : author, created_at: at + i)
+    end
+    anchor = rows[1]
+    fired = false
+    hook = sql_hook(/\ASELECT .*`reposts`.*LIMIT/m, on: :finish) do
+      next if fired
+      fired = true
+      User.where(id: author.id).delete_all
+    end
+
+    Prosopite.pause do
+      with_sql_hook(hook) { get "/api/timeline" }
+      expect(fired).to be(true)
+      expect(response).to have_http_status(:ok)
+      first = response.parsed_body
+      expect(first.fetch("items")).to eq([])
+      expect(first.fetch("headCursor")).to eq(PageCursor.encode(t: rows.last.created_at, k: 1, i: rows.last.id))
+      expect(first.fetch("nextCursor")).to eq(PageCursor.encode(t: anchor.created_at, k: 1, i: anchor.id))
+
+      get "/api/timeline", params: { cursor: first.fetch("nextCursor") }
+      expect(response).to have_http_status(:ok)
+      expect(json_entry_keys(response.parsed_body.fetch("items"))).to eq([ [ "repost", posts.first.id ] ])
+      expect(response.parsed_body.fetch("nextCursor")).to be_nil
+    end
   end
 
   %w[stranger member author].product(%w[all following]).each do |role, tab|

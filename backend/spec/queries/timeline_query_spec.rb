@@ -267,6 +267,51 @@ RSpec.describe "TimelineQuery のリポスト（#112 受け渡し6）" do
   let(:author) { create(:user) }
 
   %w[all following profile].each do |mode|
+    it "#{mode} は同じ日時・同じ番号の投稿とリポスト50件を種類で区別し、最後まで抜けず重ならない" do
+      create(:follow, follower: viewer, following: author)
+      at = Time.utc(2026, 12, 1)
+      first_id = [ Post.maximum(:id), Repost.maximum(:id), User.maximum(:id) ].compact.max + 1000
+      posts = 25.times.map { |i| create(:post, id: first_id + i, user: author, created_at: at) }
+      rows = posts.map { |post| create(:repost, id: post.id, post: post, user: author, created_at: at) }
+      expect(rows.map(&:id)).to eq(posts.map(&:id))
+      expected = rows.reverse.map { |row| [ "repost", row.post_id ] } +
+                 posts.reverse.map { |post| [ "post", post.id ] }
+      read = []
+      sizes = []
+      cursor = nil
+      4.times do
+        if mode == "profile"
+          items, cursor = TimelineQuery.by_author(viewer: viewer, author: author, position: repost_position(cursor))
+        else
+          page = TimelineQuery.page(user: viewer, tab: mode, position: repost_position(cursor))
+          items, cursor = page.items, page.next_cursor
+        end
+        read.concat(entry_keys(items))
+        sizes << items.size
+        break unless cursor
+        expect(cursor).to be_a(String)
+      end
+      expect(sizes).to eq([ 20, 20, 10 ])
+      expect(cursor).to be_nil
+      expect(read).to eq(expected)
+      expect(read.uniq).to eq(read)
+    end
+  end
+
+  %w[all following].each do |tab|
+    it "#{tab} のnew_countも日時とidが同じとき種類だけで新旧を区別する" do
+      create(:follow, follower: viewer, following: author)
+      at = Time.utc(2026, 12, 1)
+      post = create(:post, user: author, created_at: at)
+      row = create(:repost, id: post.id, post: post, user: author, created_at: at)
+      expect(TimelineQuery.new_count(user: viewer, tab: tab,
+                                     position: repost_position(PageCursor.encode(t: at, i: post.id)))).to eq(1)
+      expect(TimelineQuery.new_count(user: viewer, tab: tab,
+                                     position: repost_position(PageCursor.encode(t: at, k: 1, i: row.id)))).to eq(0)
+    end
+  end
+
+  %w[all following profile].each do |mode|
     it "#{mode} の混在50件を文字列の目印だけで最後まで読み、抜けも重なりもない" do
       create(:follow, follower: viewer, following: author)
       expected = mixed_reposts(author)
