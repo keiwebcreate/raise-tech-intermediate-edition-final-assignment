@@ -1,7 +1,7 @@
 import type { InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { api } from '@/shared/api/client'
+import { api, identifyUser } from '@/shared/api/client'
 import {
   approveRequest,
   createGroup,
@@ -40,7 +40,22 @@ describe('グループの API（group.md 7章）', () => {
   })
   afterEach(() => {
     api.defaults.adapter = originalAdapter
+    identifyUser(() => null)
   })
+
+  it.each([true, false, undefined])(
+    'fetchGroup の verifyUser=%s を通信に渡す',
+    async (verifyUser) => {
+      identifyUser(() => 7)
+      let header: unknown
+      api.defaults.adapter = async (config) => {
+        header = config.headers.get('X-User-Id')
+        return { data: group(), status: 200, statusText: 'OK', headers: {}, config }
+      }
+      await expect(fetchGroup(5, { verifyUser })).resolves.toEqual(group())
+      expect(header).toBe(verifyUser ? '7' : undefined)
+    },
+  )
 
   const request = (method: string, path: string, query: Record<string, string> = {}) => ({
     method,

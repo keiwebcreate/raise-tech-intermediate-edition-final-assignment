@@ -16,6 +16,49 @@ import {
 import { deletePost, newText, openPost, writePost } from '../../fixtures/posts.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
 
+test('ベルの読み直しは前の文書の遅い返事を使わず、新しい文書の本物の0件を確かめる', async ({
+  page,
+}) => {
+  await signUp(page)
+  // 前の画面の要求を先に始め、refreshBell が待ち始めた後、goto の直前に返す。
+  let release!: () => void
+  let intercepted!: () => void
+  const held = new Promise<void>((resolve) => {
+    intercepted = resolve
+  })
+  const send = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/notifications/unread_count?previous-document=1', async (route) => {
+    intercepted()
+    await send
+    await route.fulfill({ json: { count: 77 } })
+  })
+  await page.evaluate(() => {
+    void fetch('/api/notifications/unread_count?previous-document=1')
+  })
+  await held
+  const goto = page.goto.bind(page)
+  const previous = page.waitForResponse((response) =>
+    new URL(response.url()).searchParams.has('previous-document'),
+  )
+  page.goto = async (...args) => {
+    release()
+    const old = await previous
+    expect(await old.json()).toEqual({ count: 77 })
+    return goto(...args)
+  }
+  try {
+    await refreshBell(page, 0)
+    await expect(notificationBell(page)).toHaveAccessibleName('通知')
+    await expect(notificationBell(page).locator('[data-test="unread-count"]')).toHaveCount(0)
+  } finally {
+    page.goto = goto
+    release()
+    await page.unroute('**/api/notifications/unread_count?previous-document=1')
+  }
+})
+
 test('いいね・コメント・フォローの3件を未読で読み、開き直すと既読になり、投稿へ移れる', async ({
   page,
 }) => {

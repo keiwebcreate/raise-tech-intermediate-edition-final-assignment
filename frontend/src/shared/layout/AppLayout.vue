@@ -14,6 +14,7 @@ import { fetchProfile, type UserProfile } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useEveryMinute } from '@/shared/useEveryMinute'
+import { useFabGroupStore } from './fabGroupStore'
 import { menuItems, type MenuItem } from './menuItems'
 import { usePageTitleStore } from './pageTitleStore'
 import { useGoBack } from './useGoBack'
@@ -68,6 +69,17 @@ const unreadName = (item: MenuItem) => `${item.label}（未読${countLabel(unrea
 function linkLabel(item: MenuItem, textShown: boolean) {
   if (showsBadge(item)) return undefined
   return item.showsUnread || !textShown ? item.label : undefined
+}
+
+// スマホの「＋」。出さない画面（meta.hideFab）でも、その画面が投稿先を入れていれば出し、
+// そのグループに出す形で開く
+const fabGroup = useFabGroupStore()
+const fabTarget = computed(() =>
+  fabGroup.current?.path === route.path ? fabGroup.current.group : undefined,
+)
+
+function composeFromFab() {
+  composer.openNew(fabTarget.value && { group: fabTarget.value })
 }
 
 const drawer = ref(false) // M-08（スマホの引き出し）
@@ -231,14 +243,14 @@ async function logout() {
     </nav>
 
     <v-btn
-      v-if="isMobile && !route.meta.hideFab"
+      v-if="isMobile && (!route.meta.hideFab || fabTarget)"
       class="fab"
       color="primary"
       size="large"
       :icon="mdiPlus"
       aria-label="投稿する"
       data-test="compose-fab"
-      @click="composer.openNew()"
+      @click="composeFromFab"
     />
 
     <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary aria-label="アカウント">

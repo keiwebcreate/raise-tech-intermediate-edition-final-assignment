@@ -9,6 +9,23 @@ import { openGroup } from './postPlaceHelpers'
 const me = { id: 1, email: 'a@example.com', username: 'taro', displayName: 'T', iconUrl: null }
 
 describe('composerStore（M-01 の開け閉め）', () => {
+  it.each(['normal', 'event'] as const)(
+    'kind=%s と group を一緒に渡し、次に開くと両方消える',
+    (kind) => {
+      const composer = useComposerStore()
+      composer.openNew({ kind, group: openGroup })
+      expect(composer.target).toEqual({ mode: 'create', kind, group: openGroup })
+      composer.close()
+      composer.openNew()
+      expect(composer.target).toEqual({ mode: 'create' })
+    },
+  )
+  it.each([null, 2])('kind と group 付きの下書きも、人が %s に替われば消える', (id) => {
+    const composer = useComposerStore()
+    composer.openNew({ kind: 'event', group: openGroup })
+    useAuthStore().user = id === null ? null : { ...me, id }
+    expect(composer.target).toBeNull()
+  })
   beforeEach(() => {
     setActivePinia(createPinia())
     useAuthStore().user = me

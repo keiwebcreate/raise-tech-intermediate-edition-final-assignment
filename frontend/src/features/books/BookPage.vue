@@ -9,6 +9,7 @@ import { statusLabel } from '@/features/bookshelf/status'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import { onPostEvent } from '@/features/posts/postEvents'
+import PostList from '@/features/posts/PostList.vue'
 import { fetchBookEvents, fetchBookPosts, type Post } from '@/features/posts/postsApi'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
@@ -16,7 +17,6 @@ import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import BookCover from './BookCover.vue'
 import BookCredit from './BookCredit.vue'
-import BookPostList from './BookPostList.vue'
 import { fetchBook, fetchReviews, type BookDetail, type Review } from './booksApi'
 import StarRating from './StarRating.vue'
 
@@ -285,7 +285,7 @@ const publication = computed(() =>
         role="tabpanel"
         aria-labelledby="book-tab-posts"
       >
-        <BookPostList
+        <PostList
           :status="postStatus"
           :items="posts"
           empty-text="まだ投稿はありません"
@@ -299,7 +299,7 @@ const publication = computed(() =>
       </section>
 
       <section v-else id="book-tabpanel" role="tabpanel" aria-labelledby="book-tab-events">
-        <BookPostList
+        <PostList
           :status="eventStatus"
           :items="events"
           empty-text="まだイベントはありません"
