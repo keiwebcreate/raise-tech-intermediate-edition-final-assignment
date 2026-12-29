@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
+import LoadFailed from '@/shared/LoadFailed.vue'
 import PostCard from './PostCard.vue'
 import type { Post } from './postsApi'
 
@@ -12,25 +13,25 @@ defineProps<{
   hasMore: boolean
   loadingMore: boolean
   moreFailed: boolean
+  // 続きを「メンバーだけ」と断られた。自動では続きを読まず、押したときだけ読み直す
+  moreRefused?: boolean
+  hideGroup?: boolean // 各投稿の「グループ名」を出さない
 }>()
 const emit = defineEmits<{ reload: []; more: [] }>()
 </script>
 
 <template>
   <v-skeleton-loader v-if="status === 'loading'" type="list-item-avatar-three-line" />
-  <div v-else-if="status === 'failed'" class="text-center pa-4">
-    <p role="alert" class="mb-2">読み込みに失敗しました</p>
-    <v-btn variant="outlined" color="primary" :data-test="reloadTestId" @click="emit('reload')">
-      もう一度読み込む
-    </v-btn>
-  </div>
+  <LoadFailed v-else-if="status === 'failed'" :test-id="reloadTestId" @reload="emit('reload')" />
   <p v-else-if="items.length === 0 && !hasMore" class="text-center text-medium-emphasis pa-6">
     {{ emptyText }}
   </p>
   <template v-else>
-    <PostCard v-for="item in items" :key="item.id" :post="item" />
+    <PostCard v-for="item in items" :key="item.id" :post="item" :hide-group="hideGroup" />
   </template>
+  <LoadFailed v-if="moreRefused" :test-id="reloadTestId" @reload="emit('more')" />
   <InfiniteScroll
+    v-else
     :has-more="hasMore"
     :loading="loadingMore"
     :failed="moreFailed"
