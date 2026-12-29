@@ -23,7 +23,12 @@ module PageCursor
     data = JSON.parse(Base64.urlsafe_decode64(cursor))
     raise ApiError.bad_request unless data.is_a?(Hash)
 
-    fields.to_h { |name, type| [ name, read(data[name.to_s], type) ] }
+    fields.to_h do |name, type|
+      # 種類（k）のない目印は、投稿だけだったころの形なので、投稿（0）とみなす
+      next [ name, 0 ] if type == :kind && !data.key?(name.to_s)
+
+      [ name, read(data[name.to_s], type) ]
+    end
   rescue ArgumentError, EncodingError, JSON::ParserError
     raise ApiError.bad_request
   end
@@ -47,6 +52,9 @@ module PageCursor
         time = Time.iso8601(value)
         return time if time.iso8601(6) == value
       end
+    when :kind
+      # タイムラインの行の種類（0 は投稿、1 はリポスト）
+      return value if value.is_a?(Integer) && value.between?(0, 1)
     when :section
       # 2つの区切りがある一覧の、どちらの区切りか（detailed-design.md 2.6）
       return value if value.is_a?(Integer) && value.between?(1, 2)
