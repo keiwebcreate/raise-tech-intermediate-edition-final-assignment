@@ -4,6 +4,8 @@ import {
   createPost,
   fetchBookPosts,
   fetchBookEvents,
+  fetchGroupPosts,
+  fetchGroupEvents,
   fetchHashtagPosts,
   updatePost,
   uploadImage,
@@ -23,6 +25,19 @@ vi.mock('@/shared/api/client', () => ({
 const sent = (send: typeof api.post) => JSON.stringify(vi.mocked(send).mock.calls[0]?.[1])
 
 describe('投稿の API で送る項目', () => {
+  it.each([
+    ['posts', fetchGroupPosts],
+    ['events', fetchGroupEvents],
+  ] as const)('グループの %s は cursor と本人確認を付ける', async (kind, read) => {
+    const result = { items: [], nextCursor: 'next' }
+    vi.mocked(api.get).mockResolvedValue({ data: result })
+    await expect(read(5, null)).resolves.toEqual(result)
+    await expect(read(5, 'next')).resolves.toEqual(result)
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      [`/groups/5/${kind}`, { params: {}, verifyUser: true }],
+      [`/groups/5/${kind}`, { params: { cursor: 'next' }, verifyUser: true }],
+    ])
+  })
   it.each([false, true])('グループの投稿は groupId を送る（イベント=%s）', async (isEvent) => {
     const input = { content: '本文', groupId: 5, ...(isEvent && { event: eventInput() }) }
     await createPost(input)

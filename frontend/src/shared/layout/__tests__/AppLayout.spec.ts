@@ -69,6 +69,87 @@ async function click(selector: string) {
 }
 
 describe('AppLayout', () => {
+  describe('グループのスマホの＋（#111）', () => {
+    async function setupGroup(path = '/groups/5', width = 375) {
+      const mounted = await mountAt(width, path)
+      // 未実装のモジュールでも既存の例を実行できるよう、この例を動かすときに読む
+      const modulePath = '../fabGroupStore'
+      const { useFabGroupStore } = await import(/* @vite-ignore */ modulePath)
+      const fab = useFabGroupStore(mounted.pinia)
+      const group = { id: 5, name: '<b>読書会</b>', joinPolicy: 'approval' as const }
+      fab.set('/groups/5', group)
+      await flushPromises()
+      return { ...mounted, fab, group }
+    }
+    it('メンバーの投稿先が今の path と同じなら＋でそのグループを開く。場所は選び直せる', async () => {
+      const { wrapper, pinia, group } = await setupGroup()
+      vi.mocked(fetchPostableGroups).mockResolvedValue([group])
+      const button = wrapper.get('[data-test="compose-fab"]')
+      expect(button.attributes('aria-label')).toBe('投稿する')
+      await button.trigger('click')
+      await flushPromises()
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'create', group })
+      expect(body().get('.v-select__selection').text()).toContain(group.name)
+      expect(body().find('b').exists()).toBe(false)
+      expect(body().find('[role="combobox"]').exists()).toBe(true)
+    })
+    it.each(['/groups/8', '/groups/5/settings'])(
+      '%s では古い投稿先があっても＋は出ない',
+      async (path) => {
+        const { wrapper } = await setupGroup(path)
+        expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
+      },
+    )
+    it('タブの query が替わっても同じ path の＋を出す', async () => {
+      const { wrapper, router } = await setupGroup('/groups/5?tab=events')
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(true)
+      await router.replace('/groups/5?tab=members')
+      await flushPromises()
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(true)
+    })
+    it('退会で投稿先を消すと＋も消える', async () => {
+      const { wrapper, fab } = await setupGroup()
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(true)
+      fab.clear()
+      await flushPromises()
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
+    })
+    it('別グループに移ると新しいグループで開く', async () => {
+      const { wrapper, fab, router, pinia } = await setupGroup()
+      const group = { id: 8, name: '次の会', joinPolicy: 'open' as const }
+      await router.push('/groups/8')
+      fab.set('/groups/8', group)
+      await flushPromises()
+      await wrapper.get('[data-test="compose-fab"]').trigger('click')
+      await flushPromises()
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'create', group })
+    })
+    it('別の人に替わると＋も開いていた下書きも消える', async () => {
+      const { wrapper, auth, pinia } = await setupGroup()
+      await wrapper.get('[data-test="compose-fab"]').trigger('click')
+      await flushPromises()
+      auth.user = { ...me, id: 2 }
+      await flushPromises()
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
+      expect(useComposerStore(pinia).target).toBeNull()
+      expect(body().find('textarea[name="content"]').exists()).toBe(false)
+    })
+    it.each([768, 1280])(
+      '幅 %s の左の投稿するは、グループの投稿先があっても外から',
+      async (width) => {
+        const { wrapper, pinia } = await setupGroup('/groups/5', width)
+        await wrapper.get('[data-test="side-menu"] [data-test="compose"]').trigger('click')
+        await flushPromises()
+        expect(useComposerStore(pinia).target).toEqual({ mode: 'create' })
+      },
+    )
+    it('ホームでは古いグループ投稿先があっても普通の＋で外から開く', async () => {
+      const { wrapper, pinia } = await setupGroup('/')
+      await wrapper.get('[data-test="compose-fab"]').trigger('click')
+      await flushPromises()
+      expect(useComposerStore(pinia).target).toEqual({ mode: 'create' })
+    })
+  })
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(fetchUnreadCount).mockResolvedValue(0)

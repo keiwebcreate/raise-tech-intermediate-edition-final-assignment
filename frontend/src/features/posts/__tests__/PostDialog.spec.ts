@@ -37,6 +37,40 @@ describe('PostDialog（M-01）', () => {
   })
   enableAutoUnmount(afterEach)
 
+  describe('グループからイベントを開く（#111）', () => {
+    it.each([
+      { kind: 'event' as const, group: openGroup },
+      { kind: 'event' as const, group: approvalGroup },
+      { kind: 'normal' as const, group: openGroup },
+      { kind: undefined, group: approvalGroup },
+      { kind: 'event' as const, group: undefined },
+    ])('$kind と $group.name から始め、次に開くとふつう・外に戻る', async (draft) => {
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup, approvalGroup])
+      const { wrapper, composer, open } = await setup()
+      await open(() => composer.openNew(draft))
+      expect(
+        body()
+          .get(`[data-test="kind-${draft.kind ?? 'normal'}"]`)
+          .attributes('aria-pressed'),
+      ).toBe('true')
+      expect(body().find('input[name="event.title"]').exists()).toBe(draft.kind === 'event')
+      const form = wrapper.getComponent(PostForm)
+      expect(form.get('.v-select__selection').text()).toContain(
+        draft.group?.name ?? '自分のタイムライン',
+      )
+      expect(form.findComponent({ name: 'PostPlaceField' }).exists()).toBe(true)
+      if (draft.group) {
+        await choosePlace(form, draft.group.id === 5 ? approvalGroup.name : openGroup.name)
+      }
+      await click('[data-test="close"]')
+      await open(() => composer.openNew())
+      expect(body().get('[data-test="kind-normal"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.getComponent(PostForm).get('.v-select__selection').text()).toBe(
+        '自分のタイムライン',
+      )
+    })
+  })
+
   describe('出す場所の受け渡し（#103）', () => {
     beforeEach(() => vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup, approvalGroup]))
 

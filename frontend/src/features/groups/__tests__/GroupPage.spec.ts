@@ -2,6 +2,13 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as followApi from '@/features/follows/followApi'
+import * as postsApi from '@/features/posts/postsApi'
+import PostForm from '@/features/posts/PostForm.vue'
+import { emitPostEvent } from '@/features/posts/postEvents'
+import { useComposerStore } from '@/features/posts/composerStore'
+import { usePostLikeStore } from '@/features/likes/postLikeStore'
+import { post } from '../../posts/__tests__/fixtures'
+import { eventSummary } from '../../events/__tests__/fixtures'
 import { useFollowStore } from '@/features/follows/followStore'
 import UserListItem from '@/features/follows/UserListItem.vue'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
@@ -19,6 +26,14 @@ import { group, member } from './fixtures'
 
 vi.mock('../groupsApi')
 vi.mock('@/features/follows/followApi')
+vi.mock('@/features/posts/postsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/posts/postsApi')>()),
+  fetchGroupPosts:
+    vi.fn<(id: number, cursor: string | null) => Promise<CursorPage<postsApi.Post>>>(),
+  fetchGroupEvents:
+    vi.fn<(id: number, cursor: string | null) => Promise<CursorPage<postsApi.Post>>>(),
+  createPost: vi.fn<typeof postsApi.createPost>(),
+}))
 
 const fetchGroup = vi.mocked(groupsApi.fetchGroup)
 const fetchMembers = vi.mocked(groupsApi.fetchGroupMembers)
@@ -50,6 +65,19 @@ const names = () =>
 const membersOnly = () => new ApiError(409, 'GROUP_MEMBERS_ONLY', LOCKED)
 const groupNotFound = () => new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND)
 
+function visibleText(text: string) {
+  expect(body().text()).toContain(text)
+}
+function elementPresent(selector: string, present: boolean) {
+  expect(body().find(selector).exists()).toBe(present)
+}
+function composerText(text: string) {
+  expect(body().get<HTMLTextAreaElement>('textarea[name="content"]').element.value).toBe(text)
+}
+function focusOnAction() {
+  expect(document.activeElement).toBe(action().element)
+}
+
 // 返事を待たせておくための Promise
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -63,7 +91,7 @@ function deferred<T>() {
 
 async function open(values: Partial<groupsApi.Group> = {}) {
   fetchGroup.mockResolvedValue(group(values))
-  const mounted = await mountScreen('/groups/5')
+  const mounted = await mountScreen('/groups/5?tab=members')
   const snackbar = useSnackbarStore(mounted.pinia)
   // メンバーの行のフォローのボタンも確認のダイアログを持つので、退会の方を選ぶ
   const leaveConfirm = () =>
@@ -84,6 +112,8 @@ describe('GroupPage（S-12 グループのページ）', () => {
     vi.resetAllMocks()
     stubBrowserForVuetify()
     fetchMembers.mockResolvedValue(page([owner, hanako]))
+    vi.mocked(postsApi.fetchGroupPosts).mockResolvedValue({ items: [], nextCursor: null })
+    vi.mocked(postsApi.fetchGroupEvents).mockResolvedValue({ items: [], nextCursor: null })
     vi.mocked(followApi.followUser).mockResolvedValue({ following: true, followerCount: 1 })
   })
   afterEach(() => {
@@ -91,6 +121,953 @@ describe('GroupPage（S-12 グループのページ）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('#111：タブ・入力欄・一覧の受け渡し', () => {
+    const tabs = ['posts', 'events', 'members'] as const
+    type Tab = (typeof tabs)[number]
+    const reads = {
+      posts: vi.mocked(postsApi.fetchGroupPosts),
+      events: vi.mocked(postsApi.fetchGroupEvents),
+      members: fetchMembers,
+    }
+    const fixed = { id: 5, name: 'SF 読書会', joinPolicy: 'approval' as const }
+    const joined = group({ ...fixed, myStatus: 'member' })
+    const removed = group({ ...fixed, myStatus: null })
+    const secretPost = post({ id: 101, content: '秘密の投稿本文', group: fixed })
+    const secretEvent = post({
+      id: 102,
+      type: 'event',
+      content: '秘密のイベント本文',
+      group: fixed,
+      event: eventSummary(),
+    })
+    const items = { posts: [secretPost], events: [secretEvent], members: [hanako] }
+    const empty = { items: [], nextCursor: null }
+    const reloadId = (tab: Tab) => (tab === 'members' ? 'reload-members' : `reload-group-${tab}`)
+    async function openTab(tab: string = 'posts', values: Partial<groupsApi.Group> = {}) {
+      fetchGroup.mockResolvedValue(group({ ...joined, ...values }))
+      return mountScreen(`/groups/5${tab ? `?tab=${tab}` : ''}`)
+    }
+    async function select(tab: Tab) {
+      await click(`#group-tab-${tab}`)
+    }
+    async function more(wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) {
+      wrapper.getComponent(InfiniteScroll).vm.$emit('load')
+      await flushPromises()
+    }
+    function seeded() {
+      reads.posts.mockResolvedValue({ items: items.posts, nextCursor: 'next' })
+      reads.events.mockResolvedValue({ items: items.events, nextCursor: 'next' })
+      reads.members.mockResolvedValue(page(items.members, 'next'))
+    }
+    async function allTabs() {
+      seeded()
+      const mounted = await openTab()
+      for (const tab of tabs) {
+        await select(tab)
+        expect(body().text()).toContain(
+          tab === 'posts' ? secretPost.content : tab === 'events' ? secretEvent.content : '花子',
+        )
+      }
+      return mounted
+    }
+    function noSecrets() {
+      for (const text of [secretPost.content, secretEvent.content, '花子'])
+        expect(body().text()).not.toContain(text)
+    }
+    const readCalls = () => tabs.map((tab) => reads[tab].mock.calls.length)
+
+    it.each(['', 'posts', 'unknown', 'events', 'members'])(
+      'URL tab=%s は指定のタブだけ読む',
+      async (value) => {
+        await openTab(value)
+        const active = value === 'events' || value === 'members' ? value : 'posts'
+        for (const tab of tabs) {
+          const button = body().get(`#group-tab-${tab}`)
+          expect(button.attributes('role')).toBe('tab')
+          expect(button.attributes('aria-selected')).toBe(String(tab === active))
+          expect(button.attributes('aria-controls')).toBe('group-tabpanel')
+          expect(reads[tab]).toHaveBeenCalledTimes(tab === active ? 1 : 0)
+        }
+        expect(body().get('#group-tabpanel').attributes('aria-labelledby')).toBe(
+          `group-tab-${active}`,
+        )
+        expect(body().find('h2#group-members').exists()).toBe(false)
+      },
+    )
+    it('タブは replace で URL を替え、投稿は tab を消す。読み直さずに戻れる', async () => {
+      const { router } = await openTab()
+      const replace = vi.spyOn(router, 'replace')
+      await select('events')
+      expect(router.currentRoute.value.query.tab).toBe('events')
+      await select('members')
+      expect(router.currentRoute.value.query.tab).toBe('members')
+      await select('posts')
+      expect(router.currentRoute.value.query).not.toHaveProperty('tab')
+      expect(replace).toHaveBeenCalledTimes(3)
+      expect(readCalls()).toEqual([1, 1, 1])
+    })
+    it.each(['posts', 'events', 'members'])(
+      '別画面へ移る途中の tab=%s では一覧を読まない',
+      async (tab) => {
+        const { router } = await openTab('members')
+        const calls = readCalls()
+        await router.push(`/no-such-page?tab=${tab}`)
+        await flushPromises()
+        expect(readCalls()).toEqual(calls)
+      },
+    )
+    it.each(
+      (['open', 'approval'] as const).flatMap((joinPolicy) =>
+        ([null, 'pending', 'member', 'owner'] as const).flatMap((myStatus) =>
+          [767, 768].map((width) => ({ joinPolicy, myStatus, width })),
+        ),
+      ),
+    )(
+      '$joinPolicy × $myStatus × $width：見られるものと入力欄',
+      async ({ joinPolicy, myStatus, width }) => {
+        vi.stubGlobal('innerWidth', width)
+        await openTab('posts', { joinPolicy, myStatus })
+        const member = myStatus === 'member' || myStatus === 'owner'
+        const visible = joinPolicy === 'open' || member
+        expect(body().find('#group-tab-posts').exists()).toBe(visible)
+        expect(body().find('[data-test="group-composer"]').exists()).toBe(member && width >= 768)
+        expect(body().find('[data-test="open-group-event"]').exists()).toBe(member && width >= 768)
+        expect(body().text()).not.toContain('記事を書く')
+        expect(readCalls()).toEqual(visible ? [1, 0, 0] : [0, 0, 0])
+        expect(body().text().includes(LOCKED)).toBe(!visible)
+      },
+    )
+    it.each(['posts', 'events'] as const)('%s：空の文、通常の失敗と再読み込み', async (tab) => {
+      reads[tab].mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', '失敗'))
+      await openTab(tab)
+      expect(body().text()).toContain('読み込みに失敗しました')
+      await click(`[data-test="${reloadId(tab)}"]`)
+      expect(reads[tab]).toHaveBeenCalledTimes(2)
+      expect(body().text()).toContain(
+        tab === 'posts' ? 'まだ投稿がありません' : 'まだイベントはありません',
+      )
+    })
+    it.each(['posts', 'events'] as const)(
+      '%s：続きを足し、グループ名のリンクを出さない',
+      async (tab) => {
+        const first = post({ id: 110, content: '先の行', group: fixed })
+        const last = post({ id: 111, content: '続きの行', group: fixed })
+        reads[tab]
+          .mockResolvedValueOnce({ items: [first], nextCursor: 'next' })
+          .mockResolvedValueOnce({ items: [last], nextCursor: null })
+        const { wrapper } = await openTab(tab)
+        expect(body().text()).toContain(first.content)
+        await more(wrapper)
+        expect(reads[tab]).toHaveBeenLastCalledWith(5, 'next')
+        expect(body().text()).toContain(first.content)
+        expect(body().text()).toContain(last.content)
+        expect(body().find('[data-test="post-group"]').exists()).toBe(false)
+      },
+    )
+    it('イベントの続きが重なっても同じ id は1行だけ', async () => {
+      reads.events
+        .mockResolvedValueOnce({ items: [secretEvent], nextCursor: 'next' })
+        .mockResolvedValueOnce({
+          items: [secretEvent, post({ id: 103, content: '後の行' })],
+          nextCursor: null,
+        })
+      const { wrapper } = await openTab('events')
+      await more(wrapper)
+      expect(body().text().split(secretEvent.content)).toHaveLength(2)
+      expect(body().text()).toContain('後の行')
+    })
+    it.each(['posts', 'events'] as const)('%s で読んだいいねの値をストアに教える', async (tab) => {
+      reads[tab].mockResolvedValue({
+        items: [post({ liked: true, likeCount: 8 })],
+        nextCursor: null,
+      })
+      const { pinia } = await openTab(tab)
+      expect(usePostLikeStore(pinia).isLiked(post())).toBe(true)
+      expect(usePostLikeStore(pinia).likeCount(post())).toBe(8)
+    })
+    it.each(
+      tabs.flatMap((tab) =>
+        (['first', 'more'] as const).flatMap((when) =>
+          (['success', 'failure'] as const).map((result) => ({ tab, when, result })),
+        ),
+      ),
+    )('$tab $when の古い $result は別のグループに持ち込まない', async ({ tab, when, result }) => {
+      const late = deferred<CursorPage<postsApi.Post> & Members>()
+      seeded()
+      if (when === 'first') reads[tab].mockReturnValueOnce(late.promise)
+      const { router, wrapper } = await openTab(tab)
+      if (when === 'more') {
+        reads[tab].mockReturnValueOnce(late.promise)
+        await more(wrapper)
+      }
+      expect(reads[tab]).toHaveBeenCalledTimes(when === 'first' ? 1 : 2)
+      fetchGroup.mockResolvedValue(group({ id: 8, name: '次のグループ', myStatus: 'member' }))
+      reads[tab].mockResolvedValue(empty)
+      await router.push(`/groups/8?tab=${tab}`)
+      await flushPromises()
+      if (result === 'success')
+        late.resolve({ items: items[tab], nextCursor: null } as CursorPage<postsApi.Post> & Members)
+      else late.reject(membersOnly())
+      await flushPromises()
+      expect(body().text()).toContain('次のグループ')
+      noSecrets()
+      expect(body().text()).not.toContain('読み込みに失敗しました')
+      expect(fetchGroup).toHaveBeenCalledTimes(2)
+      expect(reads[tab]).toHaveBeenLastCalledWith(8, null)
+    })
+    it('別のグループへ移ると、読んだ3つの一覧を全部空にする', async () => {
+      const { router } = await allTabs()
+      fetchGroup.mockResolvedValue(group({ id: 8, myStatus: 'member' }))
+      for (const tab of tabs) reads[tab].mockResolvedValue(empty)
+      await router.push('/groups/8')
+      await flushPromises()
+      for (const tab of tabs) {
+        await select(tab)
+        noSecrets()
+      }
+      expect(body().get('[data-test="group-name"]').text()).toBe('SF 読書会')
+    })
+
+    describe('どの一覧でも、最初・続きの409を1回だけ確かめる', () => {
+      it.each(
+        (['posts', 'events'] as const).flatMap((tab) =>
+          (['first', 'more'] as const).map((when) => ({ tab, when })),
+        ),
+      )(
+        '$tab $when：409後の押し直しだけで再び1回読み、続きは前の行の後ろへ足す',
+        async ({ tab, when }) => {
+          seeded()
+          const mounted = await openTab(when === 'first' ? 'members' : tab)
+          reads[tab]
+            .mockRejectedValueOnce(membersOnly())
+            .mockRejectedValueOnce(membersOnly())
+            .mockResolvedValue({
+              items: [post({ id: 200, content: '再試行した行' })],
+              nextCursor: null,
+            })
+          if (when === 'first') await select(tab)
+          else await more(mounted.wrapper)
+          const calls = reads[tab].mock.calls.length
+          expect(fetchGroup).toHaveBeenCalledTimes(2)
+          await click(`[data-test="${reloadId(tab)}"]`)
+          expect(reads[tab]).toHaveBeenCalledTimes(calls + 1)
+          expect(fetchGroup).toHaveBeenCalledTimes(3)
+          await click(`[data-test="${reloadId(tab)}"]`)
+          expect(reads[tab]).toHaveBeenCalledTimes(calls + 2)
+          expect(reads[tab]).toHaveBeenLastCalledWith(5, when === 'first' ? null : 'next')
+          expect(fetchGroup).toHaveBeenCalledTimes(3)
+          expect(body().text()).toContain('再試行した行')
+          expect(
+            body()
+              .text()
+              .includes(tab === 'posts' ? secretPost.content : secretEvent.content),
+          ).toBe(when === 'more')
+        },
+      )
+      const cases = tabs.flatMap((tab) =>
+        (['first', 'more'] as const).flatMap((when) =>
+          (['joined', 'removed', 'failed', 'missing'] as const).map((result) => ({
+            tab,
+            when,
+            result,
+          })),
+        ),
+      )
+      it.each(cases)('$tab $when → $result', async ({ tab, when, result }) => {
+        const late = deferred<groupsApi.Group>()
+        seeded()
+        const mounted = await openTab(when === 'first' ? tabs.find((key) => key !== tab)! : tab)
+        if (when === 'first') {
+          for (const other of tabs.filter((key) => key !== tab)) await select(other)
+        } else {
+          for (const other of tabs) await select(other)
+          await select(tab)
+        }
+        fetchGroup.mockReturnValueOnce(late.promise)
+        reads[tab].mockRejectedValueOnce(membersOnly())
+        const before = fetchGroup.mock.calls.length
+        if (when === 'first') await select(tab)
+        else await more(mounted.wrapper)
+        expect(fetchGroup).toHaveBeenCalledTimes(before + 1)
+        if (when === 'more')
+          visibleText(
+            tab === 'posts' ? secretPost.content : tab === 'events' ? secretEvent.content : '花子',
+          )
+        const groupCalls = fetchGroup.mock.calls.length
+        const calls = readCalls()
+        if (result === 'joined') late.resolve(joined)
+        else if (result === 'removed') late.resolve(removed)
+        else if (result === 'missing') late.reject(groupNotFound())
+        else late.reject(new ApiError(500, 'INTERNAL_ERROR', '失敗'))
+        await flushPromises()
+        expect(fetchGroup).toHaveBeenCalledTimes(groupCalls)
+        expect(readCalls()).toEqual(calls)
+        if (result === 'removed') {
+          visibleText(LOCKED)
+          elementPresent('#group-tabpanel', false)
+          noSecrets()
+        } else if (result === 'missing') {
+          visibleText(NOT_FOUND)
+          noSecrets()
+        } else {
+          visibleText('読み込みに失敗しました')
+          elementPresent(`[data-test="${reloadId(tab)}"]`, true)
+          if (result === 'failed') {
+            for (const key of tabs) reads[key].mockResolvedValue(empty)
+            for (const other of tabs) {
+              await select(other)
+              noSecrets()
+            }
+          } else if (when === 'more')
+            visibleText(
+              tab === 'posts'
+                ? secretPost.content
+                : tab === 'events'
+                  ? secretEvent.content
+                  : '花子',
+            )
+        }
+      })
+      it('2つの一覧で409が重なっても、同時の読み直しは1回だけ', async () => {
+        const refresh = deferred<groupsApi.Group>()
+        const p = deferred<CursorPage<postsApi.Post>>()
+        const e = deferred<CursorPage<postsApi.Post>>()
+        reads.posts.mockReturnValue(p.promise)
+        reads.events.mockReturnValue(e.promise)
+        await openTab()
+        fetchGroup.mockReturnValue(refresh.promise)
+        await select('events')
+        p.reject(membersOnly())
+        e.reject(membersOnly())
+        await flushPromises()
+        expect(fetchGroup).toHaveBeenCalledTimes(2)
+        refresh.resolve(removed)
+        await flushPromises()
+        expect(fetchGroup).toHaveBeenCalledTimes(2)
+        noSecrets()
+        expect(body().text()).toContain(LOCKED)
+      })
+      it('409の読み直し中に退会しても、あとで届く古い返事で3つの一覧を戻さない', async () => {
+        const { wrapper } = await allTabs()
+        const late = deferred<groupsApi.Group>()
+        fetchGroup.mockReturnValueOnce(late.promise).mockResolvedValue(joined)
+        reads.members.mockRejectedValueOnce(membersOnly())
+        await more(wrapper)
+        leaveGroup.mockResolvedValue(removed)
+        await press('leave')
+        late.resolve(joined)
+        await flushPromises()
+        expect(action().text()).toBe('参加を申請する')
+        noSecrets()
+        expect(body().find('#group-tabpanel').exists()).toBe(false)
+      })
+      it.each(['posts', 'events'] as const)(
+        '%s の409再確認中に移ったら古い返事を使わない',
+        async (tab) => {
+          const late = deferred<groupsApi.Group>()
+          seeded()
+          const { router, wrapper } = await openTab(tab)
+          fetchGroup
+            .mockReturnValueOnce(late.promise)
+            .mockResolvedValue(group({ id: 8, name: '次のグループ' }))
+          reads[tab].mockRejectedValueOnce(membersOnly())
+          await more(wrapper)
+          expect(fetchGroup).toHaveBeenCalledTimes(2)
+          await router.push('/groups/8')
+          await flushPromises()
+          late.resolve(removed)
+          await flushPromises()
+          expect(body().text()).toContain('次のグループ')
+          expect(body().text()).not.toContain(LOCKED)
+        },
+      )
+    })
+
+    describe('参加・申請・取り下げ・退会で一覧を更新する', () => {
+      it.each([
+        { kind: 'join' as const, before: null, after: 'pending' as const },
+        { kind: 'withdraw' as const, before: 'pending' as const, after: null },
+        { kind: 'leave' as const, before: 'member' as const, after: null },
+      ])(
+        '$kind 後に見られなくなったら3つの以前の内容を全部消す',
+        async ({ kind, before, after }) => {
+          seeded()
+          await openTab('posts', { joinPolicy: 'open', myStatus: before })
+          for (const tab of tabs) await select(tab)
+          const result = group({ joinPolicy: 'approval', myStatus: after })
+          if (kind === 'join') joinGroup.mockResolvedValue(result)
+          else leaveGroup.mockResolvedValue(result)
+          const calls = readCalls()
+          await press(kind)
+          noSecrets()
+          expect(body().text()).toContain(LOCKED)
+          expect(body().find('#group-tabpanel').exists()).toBe(false)
+          expect(readCalls()).toEqual(calls)
+        },
+      )
+      it.each([
+        { kind: 'join' as const, before: null, after: 'member' as const, policy: 'open' as const },
+        {
+          kind: 'request' as const,
+          before: null,
+          after: 'pending' as const,
+          policy: 'open' as const,
+        },
+        {
+          kind: 'withdraw' as const,
+          before: 'pending' as const,
+          after: null,
+          policy: 'open' as const,
+        },
+        { kind: 'leave' as const, before: 'member' as const, after: null, policy: 'open' as const },
+      ])(
+        '$kind 後も見られるときは投稿・イベントを残しメンバーだけ読み直す',
+        async ({ kind, before, after, policy }) => {
+          seeded()
+          await openTab('posts', { joinPolicy: policy, myStatus: before })
+          await select('events')
+          await select('members')
+          const calls = readCalls()
+          const latest = group({ myStatus: after, joinPolicy: policy })
+          if (kind === 'join' || kind === 'request') joinGroup.mockResolvedValue(latest)
+          else leaveGroup.mockResolvedValue(latest)
+          await press(kind)
+          await select('posts')
+          expect(body().text()).toContain(secretPost.content)
+          await select('events')
+          expect(body().text()).toContain(secretEvent.content)
+          await select('members')
+          expect(readCalls()).toEqual([calls[0], calls[1], calls[2]! + 1])
+        },
+      )
+      it('参加で初めて見られるようになったら今の投稿タブだけ読む', async () => {
+        await openTab('posts', { myStatus: null })
+        expect(readCalls()).toEqual([0, 0, 0])
+        joinGroup.mockResolvedValue(joined)
+        await press('request')
+        expect(readCalls()).toEqual([1, 0, 0])
+      })
+      it('承認制の退会で3つの一覧も書きかけも消す', async () => {
+        await allTabs()
+        await body().get('textarea[name="content"]').setValue('退会したら消す文')
+        leaveGroup.mockResolvedValue(removed)
+        await press('leave')
+        noSecrets()
+        expect(body().text()).not.toContain('退会したら消す文')
+        expect(body().find('[data-test="group-composer"]').exists()).toBe(false)
+      })
+    })
+
+    describe('投稿の知らせ', () => {
+      it.each(['normal', 'event'] as const)(
+        'このグループの created %s は投稿の先頭に足し、既に開いたイベントだけ読み直す',
+        async (kind) => {
+          await allTabs()
+          const calls = readCalls()
+          const created = post({
+            id: 200,
+            content: '新しい本文',
+            group: fixed,
+            ...(kind === 'event' && { type: 'event', event: eventSummary() }),
+          })
+          emitPostEvent({ type: 'created', post: created })
+          await flushPromises()
+          await select('posts')
+          expect(body().text().indexOf(created.content)).toBeLessThan(
+            body().text().indexOf(secretPost.content),
+          )
+          expect(readCalls()).toEqual([calls[0], calls[1]! + (kind === 'event' ? 1 : 0), calls[2]])
+        },
+      )
+      it.each([null, { ...fixed, id: 8 }])(
+        '外または別グループの created は何もしない（%s）',
+        async (group) => {
+          await allTabs()
+          const calls = readCalls()
+          emitPostEvent({
+            type: 'created',
+            post: post({
+              id: 200,
+              content: '別の投稿',
+              group,
+              type: 'event',
+              event: eventSummary(),
+            }),
+          })
+          await flushPromises()
+          for (const tab of tabs) {
+            await select(tab)
+            expect(body().text()).not.toContain('別の投稿')
+          }
+          expect(readCalls()).toEqual(calls)
+        },
+      )
+      it('まだ開いていない投稿・イベントは created でも読まない', async () => {
+        await openTab('members')
+        emitPostEvent({ type: 'created', post: secretEvent })
+        await flushPromises()
+        expect(readCalls()).toEqual([0, 0, 1])
+      })
+      it.each(
+        (['posts', 'events'] as const).flatMap((tab) =>
+          (['loading', 'failed'] as const).map((status) => ({ tab, status })),
+        ),
+      )('$tab が $status の created は読み直し、前の返事を使わない', async ({ tab, status }) => {
+        const late = deferred<CursorPage<postsApi.Post>>()
+        const created = tab === 'posts' ? secretPost : secretEvent
+        if (status === 'loading') reads[tab].mockReturnValueOnce(late.promise)
+        else reads[tab].mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', '失敗'))
+        await openTab(tab)
+        reads[tab].mockResolvedValue({ items: [created], nextCursor: null })
+        emitPostEvent({ type: 'created', post: created })
+        await flushPromises()
+        expect(reads[tab]).toHaveBeenCalledTimes(2)
+        late.resolve({ items: [post({ content: '古い行' })], nextCursor: null })
+        await flushPromises()
+        expect(body().text()).toContain(created.content)
+        expect(body().text()).not.toContain('古い行')
+      })
+      it.each(['posts', 'events'] as const)(
+        '%s の updated・deleted はその場で替える・外す',
+        async (tab) => {
+          await allTabs()
+          await select(tab)
+          const target = tab === 'posts' ? secretPost : secretEvent
+          const calls = readCalls()
+          emitPostEvent({ type: 'updated', post: { ...target, content: '直した本文' } })
+          await flushPromises()
+          expect(body().text()).toContain('直した本文')
+          expect(body().text()).not.toContain(target.content)
+          emitPostEvent({ type: 'deleted', id: target.id })
+          await flushPromises()
+          expect(body().text()).not.toContain('直した本文')
+          expect(readCalls()).toEqual(calls)
+        },
+      )
+    })
+
+    describe('入力欄を残す・作り直す', () => {
+      it('イベントを開くは tools 内の本の右で、書きかけを残して group と kind を渡す', async () => {
+        const { pinia } = await openTab()
+        const text = body().get<HTMLTextAreaElement>('textarea[name="content"]')
+        await text.setValue('残す文')
+        const button = body().get('[data-test="open-group-event"]')
+        expect(button.attributes('type')).toBe('button')
+        expect(
+          body().get('[data-test="attach-book"]').element.compareDocumentPosition(button.element) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy()
+        await button.trigger('click')
+        await flushPromises()
+        expect(useComposerStore(pinia).target).toEqual({
+          mode: 'create',
+          group: fixed,
+          kind: 'event',
+        })
+        expect(text.element.value).toBe('残す文')
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+      })
+      it.each(['removed', 'joined', 'missing', 'failed'] as const)(
+        'refused 後の再確認が %s でも書きかけとエラーを残し、自動再送しない',
+        async (result) => {
+          const { wrapper } = await allTabs()
+          await body().get('textarea[name="content"]').setValue('コピーしたい文')
+          vi.mocked(postsApi.createPost).mockRejectedValue(
+            new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません'),
+          )
+          if (result === 'removed') fetchGroup.mockResolvedValue(removed)
+          else if (result === 'joined') fetchGroup.mockResolvedValue(joined)
+          else
+            fetchGroup.mockRejectedValue(
+              result === 'missing' ? groupNotFound() : new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+            )
+          await wrapper.getComponent(PostForm).get('form').trigger('submit')
+          await flushPromises()
+          expect(body().get<HTMLTextAreaElement>('textarea[name="content"]').element.value).toBe(
+            'コピーしたい文',
+          )
+          expect(body().get('.v-alert').text()).toContain('このグループには投稿できません')
+          expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+          expect(fetchGroup).toHaveBeenCalledTimes(2)
+          if (result === 'removed') {
+            noSecrets()
+            elementPresent('#group-tabpanel', false)
+          }
+          await wrapper.getComponent(PostForm).get('form').trigger('submit')
+          await flushPromises()
+          expect(vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input.groupId)).toEqual(
+            [5, 5],
+          )
+        },
+      )
+      it.each([false, true])(
+        '一覧の409で外れたときは、書きかけ=%s のときだけ欄を残す',
+        async (dirty) => {
+          const { wrapper } = await allTabs()
+          if (dirty) await body().get('textarea[name="content"]').setValue('残す文')
+          fetchGroup.mockResolvedValue(removed)
+          reads.members.mockRejectedValueOnce(membersOnly())
+          await more(wrapper)
+          noSecrets()
+          expect(body().find('[data-test="group-composer"]').exists()).toBe(dirty)
+          if (dirty) composerText('残す文')
+        },
+      )
+      it('グループ5の送信失敗後に8へ移ると欄を作り直し、同じ文を別の送り先と番号で送る', async () => {
+        const { router, wrapper } = await openTab()
+        vi.mocked(postsApi.createPost).mockRejectedValueOnce(
+          new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+        )
+        await body().get('textarea[name="content"]').setValue('同じ文')
+        await wrapper.getComponent(PostForm).get('form').trigger('submit')
+        await flushPromises()
+        expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ groupId: 5 }),
+        )
+        fetchGroup.mockResolvedValue(group({ id: 8, name: '次のグループ', myStatus: 'member' }))
+        await router.push('/groups/8')
+        await flushPromises()
+        const textarea = body().get<HTMLTextAreaElement>('textarea[name="content"]')
+        expect(textarea.element.value).toBe('')
+        expect(textarea.attributes('placeholder')).toBe('次のグループに投稿')
+        vi.mocked(postsApi.createPost).mockResolvedValue(post())
+        await textarea.setValue('同じ文')
+        await wrapper.getComponent(PostForm).get('form').trigger('submit')
+        await flushPromises()
+        const calls = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+        expect(calls.map((input) => ({ content: input.content, groupId: input.groupId }))).toEqual([
+          { content: '同じ文', groupId: 5 },
+          { content: '同じ文', groupId: 8 },
+        ])
+        expect(calls[1]!.requestKey).not.toBe(calls[0]!.requestKey)
+      })
+    })
+  })
+
+  describe('#111：GroupPage がスマホの投稿先を渡す', () => {
+    async function fabStore(pinia: Awaited<ReturnType<typeof mountScreen>>['pinia']) {
+      const modulePath = '../../../shared/layout/fabGroupStore'
+      const { useFabGroupStore } = await import(/* @vite-ignore */ modulePath)
+      return useFabGroupStore(pinia)
+    }
+    it.each(
+      (['open', 'approval'] as const).flatMap((joinPolicy) =>
+        ([null, 'pending', 'member', 'owner'] as const).map((myStatus) => ({
+          joinPolicy,
+          myStatus,
+        })),
+      ),
+    )(
+      '$joinPolicy $myStatus：メンバー・管理者だけ投稿先を入れる',
+      async ({ joinPolicy, myStatus }) => {
+        const { pinia } = await open({ joinPolicy, myStatus })
+        const store = await fabStore(pinia)
+        expect(store.current).toEqual(
+          myStatus === 'member' || myStatus === 'owner'
+            ? { path: '/groups/5', group: { id: 5, name: 'SF 読書会', joinPolicy } }
+            : null,
+        )
+      },
+    )
+    it('参加・別グループへの移動で投稿先が替わり、退会・画面を離れると消える', async () => {
+      const { pinia, router } = await open()
+      const store = await fabStore(pinia)
+      expect(store.current).toBeNull()
+      joinGroup.mockResolvedValue(group({ myStatus: 'member' }))
+      await press('join')
+      expect(store.current).toEqual({
+        path: '/groups/5',
+        group: { id: 5, name: 'SF 読書会', joinPolicy: 'open' },
+      })
+      fetchGroup.mockResolvedValue(group({ id: 8, name: '次の会', myStatus: 'member' }))
+      await router.push('/groups/8')
+      await flushPromises()
+      expect(store.current).toEqual({
+        path: '/groups/8',
+        group: { id: 8, name: '次の会', joinPolicy: 'open' },
+      })
+      leaveGroup.mockResolvedValue(group({ id: 8, name: '次の会', myStatus: null }))
+      await press('leave')
+      expect(store.current).toBeNull()
+      await router.push('/no-such-page')
+      await flushPromises()
+      expect(store.current).toBeNull()
+    })
+    it('メンバーのまま画面を離れても投稿先を消す', async () => {
+      const { pinia, router } = await open({ myStatus: 'member' })
+      const store = await fabStore(pinia)
+      expect(store.current).not.toBeNull()
+      await router.push('/no-such-page')
+      await flushPromises()
+      expect(store.current).toBeNull()
+    })
+  })
+
+  describe('#111：退会の前後の確認', () => {
+    const joined = group({ joinPolicy: 'approval', myStatus: 'member' })
+    const removed = group({ joinPolicy: 'approval', myStatus: null })
+    const secret = '退会前の秘密の投稿'
+    const eventSecret = '退会前の秘密のイベント'
+    async function ready(joinPolicy: 'open' | 'approval' = 'approval') {
+      vi.stubGlobal('innerWidth', 1280)
+      fetchGroup.mockResolvedValue({ ...joined, joinPolicy })
+      vi.mocked(postsApi.fetchGroupPosts).mockResolvedValue({
+        items: [post({ content: secret })],
+        nextCursor: null,
+      })
+      vi.mocked(postsApi.fetchGroupEvents).mockResolvedValue({
+        items: [post({ id: 2, content: eventSecret, type: 'event', event: eventSummary() })],
+        nextCursor: null,
+      })
+      const mounted = await mountScreen('/groups/5')
+      await click('#group-tab-events')
+      await click('#group-tab-members')
+      expect(body().text()).toContain('花子')
+      return { ...mounted, snackbar: useSnackbarStore(mounted.pinia) }
+    }
+    const noSecrets = () => {
+      for (const text of [secret, eventSecret, '花子']) expect(body().text()).not.toContain(text)
+    }
+    const confirmOpen = () => body().find('[data-test="confirm"]').exists()
+    it.each([undefined, 0, 1, 3])(
+      '確認直前の件数 %s を使い、本人確認付きで1回だけ読む',
+      async (count) => {
+        await ready()
+        const fresh = { ...joined, name: '<b>新しい名前</b>', applicationsToCancel: count }
+        fetchGroup.mockResolvedValue(fresh)
+        await click('[data-test="group-action"]')
+        expect(fetchGroup).toHaveBeenCalledTimes(2)
+        expect(fetchGroup).toHaveBeenLastCalledWith(5, { verifyUser: true })
+        const message = `『${fresh.name}』を退会しますか？${count ? ` 申し込んでいる${count}件のイベントは取り消しになります` : ''}`
+        expect(body().text()).toContain(message)
+        expect(body().get('[data-test="group-name"]').text()).toBe(fresh.name)
+        expect(body().find('b').exists()).toBe(false)
+        expect(leaveGroup).not.toHaveBeenCalled()
+      },
+    )
+    it('確認前の読み直し中は押せず、2回押しても読むのも確認も1つ', async () => {
+      await ready()
+      const late = deferred<groupsApi.Group>()
+      fetchGroup.mockReturnValue(late.promise)
+      await click('[data-test="group-action"]')
+      expect(action().attributes('disabled')).toBeDefined()
+      expect(confirmOpen()).toBe(false)
+      await action().trigger('click')
+      await flushPromises()
+      expect(fetchGroup).toHaveBeenCalledTimes(2)
+      late.resolve({ ...joined, applicationsToCancel: 2 })
+      await flushPromises()
+      expect(body().findAll('[data-test="confirm"]')).toHaveLength(1)
+      expect(leaveGroup).not.toHaveBeenCalled()
+    })
+    it('確認の件数は、退会の返事が0件でも閉じる途中で替えない', async () => {
+      const { wrapper } = await ready()
+      fetchGroup.mockResolvedValue({ ...joined, applicationsToCancel: 3 })
+      leaveGroup.mockResolvedValue({ ...removed, applicationsToCancel: 0 })
+      await press('leave')
+      const dialog = wrapper
+        .findAllComponents(ConfirmDialog)
+        .find((item) => item.props('confirmLabel') === '退会する')
+      expect(dialog!.props('message')).toContain('申し込んでいる3件のイベントは取り消しになります')
+      expect(leaveGroup).toHaveBeenCalledTimes(1)
+    })
+    it('確認前にすでに退会していたら確認を出さず、3つとも消してボタンへフォーカスを戻す', async () => {
+      await ready()
+      fetchGroup.mockResolvedValue(removed)
+      await click('[data-test="group-action"]')
+      expect(confirmOpen()).toBe(false)
+      expect(leaveGroup).not.toHaveBeenCalled()
+      noSecrets()
+      expect(action().text()).toBe('参加を申請する')
+      expect(document.activeElement).toBe(action().element)
+    })
+    it.each([
+      new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND),
+      new ApiError(500, 'INTERNAL_ERROR', '内部の失敗'),
+      new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      new ApiError(409, 'USER_CHANGED', '人が替わった'),
+    ])('確認前の $code は確認も退会も送らない', async (failure) => {
+      await ready()
+      fetchGroup.mockRejectedValue(failure)
+      await click('[data-test="group-action"]')
+      expect(confirmOpen()).toBe(false)
+      expect(leaveGroup).not.toHaveBeenCalled()
+      expect(fetchGroup).toHaveBeenCalledTimes(2)
+      if (failure.code === 'GROUP_NOT_FOUND') {
+        visibleText(NOT_FOUND)
+        noSecrets()
+      } else {
+        visibleText('読み込みに失敗しました')
+        focusOnAction()
+      }
+    })
+    it.each(
+      ['/groups/8', '/no-such-page'].flatMap((path) =>
+        (['success', 'failure'] as const).map((result) => ({ path, result })),
+      ),
+    )('確認前の読み直し中に $path へ移ったら $result を使わない', async ({ path, result }) => {
+      const { router, snackbar } = await ready()
+      const late = deferred<groupsApi.Group>()
+      fetchGroup
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue(group({ id: 8, name: '次のグループ' }))
+      await click('[data-test="group-action"]')
+      await router.push(path)
+      await flushPromises()
+      if (result === 'success') late.resolve({ ...joined, applicationsToCancel: 3 })
+      else late.reject(new ApiError(500, 'INTERNAL_ERROR', '古い失敗'))
+      await flushPromises()
+      expect(confirmOpen()).toBe(false)
+      expect(leaveGroup).not.toHaveBeenCalled()
+      expect(snackbar.message).toBe('')
+      expect(body().text()).not.toContain('申し込んでいる3件')
+      if (path === '/groups/8') visibleText('次のグループ')
+    })
+
+    const failures = [
+      { status: 500, code: 'INTERNAL_ERROR', message: '中の失敗', shown: SAVE_FAILED_MESSAGE },
+      { status: 503, code: 'UNKNOWN', message: '中の失敗', shown: SAVE_FAILED_MESSAGE },
+      {
+        status: null,
+        code: 'NETWORK_ERROR',
+        message: NETWORK_ERROR_MESSAGE,
+        shown: NETWORK_ERROR_MESSAGE,
+      },
+    ]
+    const outcomes = ['removed', 'joined', 'missing', 'failed', 'userChanged'] as const
+    function successfulLeave(
+      policy: 'open' | 'approval',
+      snackbar: ReturnType<typeof useSnackbarStore>,
+    ) {
+      expect(snackbar.message).toBe('グループを退会しました')
+      expect(body().find('[data-test="group-composer"]').exists()).toBe(false)
+      expect(action().text()).toBe(policy === 'approval' ? '参加を申請する' : '参加する')
+    }
+    function failedLeave(shown: string, snackbar: ReturnType<typeof useSnackbarStore>) {
+      expect(snackbar.message).toBe(shown)
+      expect(action().text()).toBe('退会する')
+      expect(action().attributes('disabled')).toBeUndefined()
+      composerText('書きかけの文')
+    }
+    async function manuallyRetryLeave(
+      shown: string,
+      snackbar: ReturnType<typeof useSnackbarStore>,
+    ) {
+      await press('leave')
+      expect(leaveGroup).toHaveBeenCalledTimes(2)
+      expect(fetchGroup).toHaveBeenCalledTimes(5)
+      expect(fetchGroup.mock.calls.slice(3)).toEqual([
+        [5, { verifyUser: true }],
+        [5, { verifyUser: true }],
+      ])
+      expect(fetchMembers).toHaveBeenCalledTimes(1)
+      expect(snackbar.message).toBe(shown)
+      expect(action().attributes('disabled')).toBeUndefined()
+    }
+    it.each(
+      failures.flatMap((failure) =>
+        (['open', 'approval'] as const).flatMap((policy) =>
+          outcomes.map((result) => ({ ...failure, policy, result })),
+        ),
+      ),
+    )(
+      '退会 $status → $policy $result：要求を再送せず1回だけ本人確認付きで読み直す',
+      async ({ status, code, message, shown, policy, result }) => {
+        const { snackbar, wrapper } = await ready(policy)
+        await body().get('textarea[name="content"]').setValue('書きかけの文')
+        leaveGroup.mockRejectedValue(new ApiError(status, code, message))
+        const refresh = deferred<groupsApi.Group>()
+        fetchGroup
+          .mockResolvedValueOnce({ ...joined, joinPolicy: policy })
+          .mockReturnValueOnce(refresh.promise)
+        await press('leave')
+        expect(leaveGroup).toHaveBeenCalledExactlyOnceWith(5)
+        expect(fetchGroup).toHaveBeenCalledTimes(3)
+        expect(fetchGroup.mock.calls.slice(1)).toEqual([
+          [5, { verifyUser: true }],
+          [5, { verifyUser: true }],
+        ])
+        expect(action().attributes('disabled')).toBeDefined()
+        await action().trigger('click')
+        await flushPromises()
+        expect(fetchGroup).toHaveBeenCalledTimes(3)
+        if (result === 'removed') refresh.resolve({ ...removed, joinPolicy: policy })
+        else if (result === 'joined') refresh.resolve({ ...joined, joinPolicy: policy })
+        else if (result === 'missing') refresh.reject(groupNotFound())
+        else
+          refresh.reject(
+            new ApiError(
+              result === 'userChanged' ? 409 : 500,
+              result === 'userChanged' ? 'USER_CHANGED' : 'INTERNAL_ERROR',
+              '再確認の失敗',
+            ),
+          )
+        await flushPromises()
+        expect(leaveGroup).toHaveBeenCalledTimes(1)
+        expect(fetchGroup).toHaveBeenCalledTimes(3)
+        const confirmation = wrapper
+          .findAllComponents(ConfirmDialog)
+          .find((dialog) => dialog.props('confirmLabel') === '退会する')
+        expect(confirmation?.props('modelValue') ?? false).toBe(false)
+        expect(postsApi.fetchGroupPosts).toHaveBeenCalledTimes(1)
+        expect(postsApi.fetchGroupEvents).toHaveBeenCalledTimes(1)
+        expect(fetchMembers).toHaveBeenCalledTimes(
+          policy === 'open' && result === 'removed' ? 2 : 1,
+        )
+        if (result === 'removed') {
+          successfulLeave(policy, snackbar)
+        } else if (result === 'missing') {
+          visibleText(NOT_FOUND)
+          noSecrets()
+        } else {
+          failedLeave(shown, snackbar)
+        }
+        const cleared =
+          policy === 'approval' &&
+          (result === 'removed' || result === 'failed' || result === 'userChanged')
+        if (cleared) {
+          noSecrets()
+          if (result !== 'removed') {
+            visibleText('読み込みに失敗しました')
+            vi.mocked(postsApi.fetchGroupPosts).mockResolvedValue({ items: [], nextCursor: null })
+            vi.mocked(postsApi.fetchGroupEvents).mockResolvedValue({ items: [], nextCursor: null })
+            fetchMembers.mockResolvedValue(page([]))
+            for (const tab of ['posts', 'events', 'members']) {
+              await click(`#group-tab-${tab}`)
+              noSecrets()
+            }
+          }
+        } else if (result !== 'missing') {
+          await click('#group-tab-posts')
+          visibleText(secret)
+          await click('#group-tab-events')
+          visibleText(eventSecret)
+          await click('#group-tab-members')
+          // open の退会成功だけはメンバーを読み直す
+          if (result !== 'removed') visibleText('花子')
+        }
+        if (result === 'joined') await manuallyRetryLeave(shown, snackbar)
+      },
+    )
+    it('退会失敗の再確認中に別グループへ移ったら、古い成功扱いも一覧も出さない', async () => {
+      const { router, snackbar } = await ready()
+      const late = deferred<groupsApi.Group>()
+      leaveGroup.mockRejectedValue(new ApiError(503, 'INTERNAL_ERROR', '失敗'))
+      fetchGroup
+        .mockResolvedValueOnce(joined)
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue(group({ id: 8, name: '次のグループ' }))
+      await press('leave')
+      await router.push('/groups/8')
+      await flushPromises()
+      late.resolve(removed)
+      await flushPromises()
+      expect(body().text()).toContain('次のグループ')
+      expect(snackbar.message).not.toBe('グループを退会しました')
+      expect(leaveGroup).toHaveBeenCalledTimes(1)
+    })
+  })
 
   describe('出すもの', () => {
     it('名前・参加方法・説明・メンバー数・管理者を出し、見出しに名前を入れる', async () => {
@@ -119,7 +1096,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
     it('読み込み中はスケルトン', async () => {
       fetchGroup.mockReturnValue(new Promise(() => {}))
 
-      const { wrapper } = await mountScreen('/groups/5')
+      const { wrapper } = await mountScreen('/groups/5?tab=members')
 
       expect(wrapper.find('.v-skeleton-loader').exists()).toBe(true)
       expect(fetchMembers).not.toHaveBeenCalled()
@@ -233,7 +1210,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
     it('ないグループは「このグループは見つかりません」', async () => {
       fetchGroup.mockRejectedValue(groupNotFound())
 
-      await mountScreen('/groups/5')
+      await mountScreen('/groups/5?tab=members')
 
       expect(body().text()).toContain(NOT_FOUND)
       expect(action().exists()).toBe(false)
@@ -244,7 +1221,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       fetchGroup
         .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE))
         .mockResolvedValue(group())
-      await mountScreen('/groups/5')
+      await mountScreen('/groups/5?tab=members')
       expect(body().text()).toContain('読み込みに失敗しました')
 
       await click('[data-test="reload"]')
@@ -463,7 +1440,15 @@ describe('GroupPage（S-12 グループのページ）', () => {
       },
     ]
 
-    it.each(kinds.flatMap((item) => failures.map((failure) => ({ ...item, ...failure }))))(
+    it.each(
+      kinds.flatMap((item) =>
+        failures
+          .filter(
+            (failure) => item.kind !== 'leave' || (failure.status !== null && failure.status < 500),
+          )
+          .map((failure) => ({ ...item, ...failure })),
+      ),
+    )(
       '$kind の $status $code は「$shown」で、今の表示のまま',
       async ({ kind, values, label, status, code, message, shown }) => {
         send(kind).mockRejectedValue(new ApiError(status, code, message))
@@ -477,7 +1462,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
         expect(action().attributes('disabled')).toBeUndefined()
         expect(leaveConfirm()?.props('modelValue') ?? false).toBe(false)
         // 読み直しは、新しい人の Cookie で送られることがあるので、しない
-        expect(fetchGroup).toHaveBeenCalledTimes(1)
+        expect(fetchGroup).toHaveBeenCalledTimes(kind === 'leave' ? 2 : 1)
         expect(fetchMembers).toHaveBeenCalledTimes(memberCalls)
 
         await press(kind)
@@ -516,7 +1501,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
         byId()
         await click('[data-test="group-action"]')
 
-        await router.push('/groups/8')
+        await router.push('/groups/8?tab=members')
         await flushPromises()
         if (result === 'success') reply.resolve(group({ myStatus: 'member' }))
         else reply.reject(new ApiError(500, 'INTERNAL_ERROR', '中の失敗'))
@@ -534,7 +1519,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       byId()
       await click('[data-test="group-action"]')
 
-      await router.push('/groups/8')
+      await router.push('/groups/8?tab=members')
       await flushPromises()
       expect(action().attributes('disabled')).toBeUndefined()
       await click('[data-test="group-action"]')
@@ -563,7 +1548,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       await click('[data-test="group-action"]')
       expect(leaveConfirm()!.props('modelValue')).toBe(true)
 
-      await router.push('/groups/8')
+      await router.push('/groups/8?tab=members')
       await flushPromises()
 
       expect(leaveConfirm()?.props('modelValue') ?? false).toBe(false)
@@ -580,7 +1565,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       fetchGroup.mockResolvedValue(other)
       fetchMembers.mockResolvedValue(page([jiro]))
 
-      await router.push('/groups/8')
+      await router.push('/groups/8?tab=members')
       await flushPromises()
 
       expect(fetchGroup).toHaveBeenLastCalledWith(8)
@@ -597,9 +1582,9 @@ describe('GroupPage（S-12 グループのページ）', () => {
     it('前のグループの返事があとから届いても、使わない', async () => {
       const late = deferred<groupsApi.Group>()
       fetchGroup.mockReturnValueOnce(late.promise).mockResolvedValue(other)
-      const { router } = await mountScreen('/groups/5')
+      const { router } = await mountScreen('/groups/5?tab=members')
 
-      await router.push('/groups/8')
+      await router.push('/groups/8?tab=members')
       await flushPromises()
       late.resolve(group())
       await flushPromises()
@@ -613,7 +1598,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       const { router } = await open()
       fetchGroup.mockResolvedValue(other)
 
-      await router.push('/groups/8')
+      await router.push('/groups/8?tab=members')
       await flushPromises()
       late.resolve(page([hanako]))
       await flushPromises()
@@ -631,13 +1616,13 @@ describe('GroupPage（S-12 グループのページ）', () => {
     async function refused(when: 'first' | 'more') {
       if (when === 'first') {
         fetchMembers.mockRejectedValue(membersOnly())
-        await mountScreen('/groups/5')
+        await mountScreen('/groups/5?tab=members')
         return
       }
       fetchMembers
         .mockResolvedValueOnce(page([owner, hanako], 'next'))
         .mockRejectedValue(membersOnly())
-      const { wrapper } = await mountScreen('/groups/5')
+      const { wrapper } = await mountScreen('/groups/5?tab=members')
       wrapper.findComponent(InfiniteScroll).vm.$emit('load')
       await flushPromises()
     }
@@ -716,7 +1701,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
     async function refused(when: 'first' | 'more') {
       if (when === 'first') fetchMembers.mockRejectedValue(membersOnly())
       else fetchMembers.mockResolvedValueOnce(firstPage).mockRejectedValue(membersOnly())
-      const mounted = await mountScreen('/groups/5')
+      const mounted = await mountScreen('/groups/5?tab=members')
       if (when === 'more') await loadNext(mounted.wrapper)
       return mounted
     }
@@ -779,7 +1764,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
         .mockResolvedValueOnce(firstPage)
         .mockRejectedValueOnce(membersOnly())
         .mockResolvedValueOnce(page([jiro]))
-      const { wrapper } = await mountScreen('/groups/5')
+      const { wrapper } = await mountScreen('/groups/5?tab=members')
       await loadNext(wrapper)
 
       await click('[data-test="reload-members"]')
@@ -791,7 +1776,10 @@ describe('GroupPage（S-12 グループのページ）', () => {
 
     it('読み直しを待つ間に退会したら、古い読み直しの返事で戻さない', async () => {
       const late = deferred<groupsApi.Group>()
-      fetchGroup.mockResolvedValueOnce(joined).mockReturnValue(late.promise)
+      fetchGroup
+        .mockResolvedValueOnce(joined)
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue(joined)
       leaveGroup.mockResolvedValue(removed)
       await refused('more')
       expect(fetchGroup).toHaveBeenCalledTimes(2)
@@ -819,7 +1807,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
       await press('leave')
       fetchGroup.mockResolvedValue(other)
       fetchMembers.mockResolvedValue(page([jiro]))
-      await mounted.router.push('/groups/8')
+      await mounted.router.push('/groups/8?tab=members')
       await flushPromises()
       return { ...mounted, reply }
     }

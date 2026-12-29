@@ -47,6 +47,15 @@ describe('PostCard（投稿1件）', () => {
   enableAutoUnmount(afterEach)
 
   describe('グループの表示（#103）', () => {
+    it.each([true, false, undefined])('hideGroup=%s のときのグループ名', async (hideGroup) => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ group: openGroup }),
+        hideGroup,
+      })
+      expect(wrapper.find('[data-test="post-group"]').exists()).toBe(!hideGroup)
+      expect(wrapper.text().includes(openGroup.name)).toBe(!hideGroup)
+      expect(wrapper.text()).toContain(post().content)
+    })
     it.each([false, true])('外の投稿はリンクを出さない（詳細=%s）', async (detail) => {
       const { wrapper } = await mountPart(PostCard, { post: post(), detail })
       expect(wrapper.find('[data-test="post-group"]').exists()).toBe(false)

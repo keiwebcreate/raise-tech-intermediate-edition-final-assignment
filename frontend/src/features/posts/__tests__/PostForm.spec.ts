@@ -1,5 +1,5 @@
 import { config, enableAutoUnmount, flushPromises } from '@vue/test-utils'
-import type { EffectScope } from 'vue'
+import { defineComponent, h, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
 
@@ -50,6 +50,146 @@ describe('PostForm（投稿の入力欄）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('グループに固定する入力欄（#111）', () => {
+    it('tools の名前付き slot を本の右へ出し、押しても投稿しない', async () => {
+      const host = defineComponent(
+        () => () =>
+          h(
+            PostForm,
+            { fixedGroup: openGroup },
+            {
+              tools: () => h('button', { type: 'button', 'data-test': 'extra-tool' }, '追加の道具'),
+            },
+          ),
+      )
+      const { wrapper } = await mountPart(host)
+      const tool = wrapper.get('[data-test="extra-tool"]')
+      expect(tool.element.closest('.tools')).not.toBeNull()
+      expect(
+        wrapper.get('[data-test="attach-book"]').element.compareDocumentPosition(tool.element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      await tool.trigger('click')
+      await flushPromises()
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+    it.each([openGroup, approvalGroup])(
+      '$joinPolicy：場所の候補を読まず、例の文と見える人を出す',
+      async (fixedGroup) => {
+        const { wrapper, textarea } = await setup({ fixedGroup })
+        expect(fetchPostableGroups).not.toHaveBeenCalled()
+        expect(wrapper.findComponent({ name: 'PostPlaceField' }).exists()).toBe(false)
+        expect(textarea.attributes('placeholder')).toBe(`${fixedGroup.name}に投稿`)
+        expect(textarea.attributes('aria-label')).toBe('本文')
+        const hint = wrapper.get('[data-test="fixed-place-hint"]')
+        expect(hint.text()).toBe(
+          fixedGroup.joinPolicy === 'open'
+            ? 'ログインしている人全員が見られます'
+            : 'このグループのメンバーだけが見られます',
+        )
+        expect(hint.attributes('id')).toBeTruthy()
+        expect(textarea.attributes('aria-describedby')?.split(' ')).toContain(hint.attributes('id'))
+      },
+    )
+    it('HTML を含む名前は例の文にも文字のまま出す', async () => {
+      const { wrapper, textarea } = await setup({
+        fixedGroup: { ...openGroup, name: '<b>読書</b>' },
+      })
+      expect(textarea.attributes('placeholder')).toBe('<b>読書</b>に投稿')
+      expect(wrapper.find('b').exists()).toBe(false)
+    })
+    it.each([openGroup, approvalGroup])(
+      '$id：毎回同じグループへ送り、成功したら本文・本・画像を空にする',
+      async (fixedGroup) => {
+        vi.mocked(postsApi.createPost).mockResolvedValue(post({ group: fixedGroup }))
+        vi.mocked(postsApi.uploadImage).mockResolvedValue({
+          key: 'tmp/a',
+          url: 'https://example.com/a.webp',
+        })
+        const { wrapper, textarea, submit, pick, pickFiles } = await setup({ fixedGroup })
+        await textarea.setValue('本文')
+        await pick()
+        await pickFiles(new File(['a'], 'a.jpg', { type: 'image/jpeg' }))
+        await submit()
+        expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ groupId: fixedGroup.id, bookId: book.id, media: ['tmp/a'] }),
+        )
+        expect((textarea.element as HTMLTextAreaElement).value).toBe('')
+        expect(wrapper.find('[data-test="attached-book"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="attached-image"]').exists()).toBe(false)
+        await textarea.setValue('次の本文')
+        await submit()
+        expect(vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input.groupId)).toEqual([
+          fixedGroup.id,
+          fixedGroup.id,
+        ])
+        expect(fetchPostableGroups).not.toHaveBeenCalled()
+      },
+    )
+    it('409 のあとも文・本・画像と groupId を残し、refused は1回。自動で再送しない', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません'),
+      )
+      vi.mocked(postsApi.uploadImage).mockResolvedValue({
+        key: 'tmp/a',
+        url: 'https://example.com/a.webp',
+      })
+      const { wrapper, textarea, submit, pick, pickFiles } = await setup({
+        fixedGroup: approvalGroup,
+      })
+      await textarea.setValue('消さない本文')
+      await pick()
+      await pickFiles(new File(['a'], 'a.jpg', { type: 'image/jpeg' }))
+      await submit()
+      expect(wrapper.get('.v-alert').text()).toBe('このグループには投稿できません')
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('消さない本文')
+      expect(wrapper.get('[data-test="attached-book"]').text()).toContain(book.title)
+      expect(wrapper.get('[data-test="attached-image"] img').attributes('src')).toBe(
+        'https://example.com/a.webp',
+      )
+      expect(wrapper.emitted('refused')).toHaveLength(1)
+      expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+      expect(fetchPostableGroups).not.toHaveBeenCalled()
+      await flushPromises()
+      expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+      await submit()
+      const calls = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+      expect(calls).toHaveLength(2)
+      expect(calls.map((input) => input.groupId)).toEqual([8, 8])
+      expect(calls[1]!.requestKey).toBe(calls[0]!.requestKey)
+      expect(calls[1]).toMatchObject({ bookId: book.id, media: ['tmp/a'] })
+    })
+    it.each([
+      new ApiError(409, 'USER_CHANGED', '人が替わりました'),
+      new ApiError(422, 'VALIDATION_ERROR', '入力内容を確認してください'),
+      new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+      new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+    ])('$code は refused を知らせず、文と groupId を残す', async (error) => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(error)
+      const { wrapper, textarea, submit } = await setup({ fixedGroup: openGroup })
+      await textarea.setValue('書きかけ')
+      await submit()
+      expect(wrapper.emitted('refused')).toBeUndefined()
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('書きかけ')
+      expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ groupId: 5 }),
+      )
+      expect(fetchPostableGroups).not.toHaveBeenCalled()
+    })
+    it('失敗のあと同じ内容を送り直すと、固定先と requestKey は変わらない', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(
+        new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const { textarea, submit } = await setup({ fixedGroup: openGroup })
+      await textarea.setValue('同じ本文')
+      await submit()
+      await submit()
+      const calls = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+      expect(calls.map((input) => input.groupId)).toEqual([5, 5])
+      expect(calls[1]!.requestKey).toBe(calls[0]!.requestKey)
+    })
+  })
 
   describe('出す場所（#103）', () => {
     beforeEach(() => {
