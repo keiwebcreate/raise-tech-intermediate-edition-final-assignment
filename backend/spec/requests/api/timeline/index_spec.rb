@@ -133,7 +133,7 @@ RSpec.describe "タイムラインAPIのリポスト（#112）", type: :request,
     end
   end
 
-  it "リポストだけに repostedBy と repostedAt があり、headCursor はリポストのid・日時・種類", openapi: true do
+  it "リポストだけに repostedBy と repostedAt があり、headCursor はリポストのid・日時・種類", openapi: {} do
     post = create(:post, user: author, created_at: 2.days.ago)
     row = create(:repost, user: viewer, post: post, created_at: 1.day.ago)
     get "/api/timeline"
