@@ -1,4 +1,4 @@
-import { expect, type Page, type Response } from '@playwright/test'
+import { expect, type Frame, type Page, type Request, type Response } from '@playwright/test'
 
 import { apply, eventValues, writeEvent } from './events.ts'
 import { follow, signUpAnother } from './follows.ts'
@@ -17,19 +17,41 @@ const isReply = (response: Response, path: string, method = 'GET') =>
 
 // 60秒を待たずに開き直す。0件も、実際の数の返事を受け取ってから画面を調べる。
 export async function refreshBell(page: Page, count: number) {
-  const reply = page.waitForResponse((response) =>
-    isReply(response, '/api/notifications/unread_count'),
-  )
-  await page.goto('/')
-  const response = await reply
-  expect(response.status()).toBe(200)
-  expect(await response.json()).toEqual({ count })
-  await expect(notificationBell(page)).toHaveAccessibleName(
-    count === 0 ? '通知' : count === 100 ? '通知（未読100件以上）' : `通知（未読${count}件）`,
-  )
-  await expect(notificationBell(page).locator('[data-test="unread-count"]')).toHaveCount(
-    count === 0 ? 0 : 1,
-  )
+  // URL だけで選ぶと、前の文書で始まった要求の返事も拾う。
+  // 新しい主文書が開いた後に始まった要求だけを、Request の同一性で選ぶ。
+  let committed = false
+  const requests = new Set<Request>()
+  const navigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) committed = true
+  }
+  const requested = (request: Request) => {
+    if (
+      committed &&
+      request.method() === 'GET' &&
+      new URL(request.url()).pathname === '/api/notifications/unread_count'
+    )
+      requests.add(request)
+  }
+  page.on('framenavigated', navigated)
+  page.on('request', requested)
+  try {
+    const reply = page.waitForResponse(
+      (response) =>
+        requests.has(response.request()) && isReply(response, '/api/notifications/unread_count'),
+    )
+    const [, response] = await Promise.all([page.goto('/'), reply])
+    expect(response.status()).toBe(200)
+    expect(await response.json()).toEqual({ count })
+    await expect(notificationBell(page)).toHaveAccessibleName(
+      count === 0 ? '通知' : count === 100 ? '通知（未読100件以上）' : `通知（未読${count}件）`,
+    )
+    await expect(notificationBell(page).locator('[data-test="unread-count"]')).toHaveCount(
+      count === 0 ? 0 : 1,
+    )
+  } finally {
+    page.off('framenavigated', navigated)
+    page.off('request', requested)
+  }
 }
 
 // 空でない一覧用。既読の成功と未読0の返事を待ち、読み込み前の「数がない」で通さない。
