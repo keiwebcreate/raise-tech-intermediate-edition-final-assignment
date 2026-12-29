@@ -23,4 +23,7 @@ class PostResource
   attribute(:like_count) { |post| params.fetch(:stats).like_count(post.id) }
   attribute(:liked) { |post| params.fetch(:stats).liked?(post.id) }
   attribute(:comment_count) { |post| params.fetch(:stats).comment_count(post.id) }
+  attribute(:repost_count) { |post| params.fetch(:stats).repost_count(post.id) }
+  attribute(:reposted) { |post| params.fetch(:stats).reposted?(post.id) }
+  attribute(:can_repost) { |post| post.repostable? }
 end
