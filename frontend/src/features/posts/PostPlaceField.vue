@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
+import { placeHint } from './placeHint'
 import PlaceName from './PlaceName.vue'
 
 // 投稿の「出す場所」（post.md 3章）。null は自分のタイムライン。
@@ -91,12 +92,7 @@ function select(id: number) {
   emit('update:modelValue', place ?? null)
 }
 
-const hint = computed(() => {
-  if (!props.modelValue) return ''
-  return props.modelValue.joinPolicy === 'approval'
-    ? 'このグループのメンバーだけが見られます'
-    : 'ログインしている人全員が見られます'
-})
+const hint = computed(() => (props.modelValue ? placeHint(props.modelValue.joinPolicy) : ''))
 
 // 参加中のグループがない人には出さない。ただし、戻したことが分かるように、そのときは残す
 const visible = computed(

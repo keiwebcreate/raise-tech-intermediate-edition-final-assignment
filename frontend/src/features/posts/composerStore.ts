@@ -12,6 +12,7 @@ export type ComposerDraft = {
   content?: string
   notice?: string
   group?: GroupOption // はじめの出す場所。なければ自分のタイムライン
+  kind?: 'normal' | 'event' // はじめの投稿の種類。なければ「ふつう」
 }
 
 // M-01（投稿・編集）の開け閉め。target があるあいだ開く。
