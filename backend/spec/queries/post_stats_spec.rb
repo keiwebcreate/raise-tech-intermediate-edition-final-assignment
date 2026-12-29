@@ -45,13 +45,47 @@ RSpec.describe PostStats do
     expect([ none, mine, others, both ].map { |post| result.comment_count(post.id) }).to eq([ 0, 1, 2, 0 ])
   end
 
-  it "SQL は投稿の数によらず3回" do
+  it "SQL は投稿の数によらず5回" do
     ids = [ none, mine, others, both ].map(&:id)
 
-    expect(queries { described_class.for(viewer: viewer, post_ids: ids) }).to eq(3)
+    expect(queries { described_class.for(viewer: viewer, post_ids: ids) }).to eq(5)
   end
 
   it "投稿がなければ SQL を送らない" do
     expect(queries { described_class.for(viewer: viewer, post_ids: []) }).to eq(0)
+  end
+end
+
+RSpec.describe "PostStats のリポスト（#112 受け渡し5）" do
+  include GroupPostsHelpers
+  let(:viewer) { create(:user) }
+
+  it "投稿ごとの行をそのまま数え、自分の状態と0件の初期値を返す" do
+    posts = create_list(:post, 3)
+    create(:repost, post: posts[0], user: viewer)
+    create(:repost, post: posts[0])
+    create(:repost, post: posts[1])
+    create(:repost, user: viewer)
+    result = PostStats.for(viewer: viewer, post_ids: posts.map(&:id))
+    expect(posts.map { |post| result.repost_count(post.id) }).to eq([ 2, 1, 0 ])
+    expect(posts.map { |post| result.reposted?(post.id) }).to eq([ true, false, false ])
+  end
+
+  it "1件でも3件でも SQL は5回" do
+    posts = create_list(:post, 3)
+    viewer
+    counts = [ posts.first(1), posts ].map do |targets|
+      recorded_sql { ActiveRecord::Base.uncached { PostStats.for(viewer: viewer, post_ids: targets.map(&:id)) } }
+        .grep(/\ASELECT/).size
+    end
+    expect(counts).to eq([ 5, 5 ])
+  end
+
+  it "空なら SQL なしでリポスト0・false" do
+    viewer
+    result = nil
+    expect(recorded_sql { result = PostStats.for(viewer: viewer, post_ids: []) }).to be_empty
+    expect(result.repost_count(1)).to eq(0)
+    expect(result.reposted?(1)).to be(false)
   end
 end

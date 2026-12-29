@@ -11,6 +11,12 @@ class NotificationCreator
            dedupe_key: "post_liked:#{actor.id}:#{post.id}")
   end
 
+  # 取り消してからやり直しても、2回目は作らない（dedupe_key）
+  def self.post_reposted(post:, actor:)
+    create(recipient_id: post.user_id, actor: actor, type: "post_reposted", post_id: post.id,
+           dedupe_key: "post_reposted:#{actor.id}:#{post.id}")
+  end
+
   def self.comment_liked(comment:, actor:)
     return unless recipient_can_see?(comment.post, comment)
 

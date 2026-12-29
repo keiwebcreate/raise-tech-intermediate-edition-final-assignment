@@ -115,3 +115,61 @@ RSpec.describe "ユーザーの API：その人の投稿", type: :request do
     expect(response).to have_http_status(:unauthorized)
   end
 end
+
+RSpec.describe "プロフィールAPIのリポスト（#112）", type: :request, openapi: false do
+  include RepostHelpers
+
+  it "その人の混在50件を目印だけで最後まで読み、ほかの人の投稿・リポストは混ざらない" do
+    author = create(:user)
+    viewer = create(:user)
+    expected = mixed_reposts(author)
+    create(:repost, user: viewer)
+    sign_in(viewer)
+    cursor = nil
+    read = []
+    Prosopite.pause do
+      4.times do
+        get "/api/users/#{author.username}/posts", params: { cursor: cursor }.compact
+        expect(response).to have_http_status(:ok)
+        read.concat(json_entry_keys(response.parsed_body.fetch("items")))
+        cursor = response.parsed_body.fetch("nextCursor")
+        break unless cursor
+      end
+    end
+    expect(cursor).to be_nil
+    expect(read).to eq(expected)
+    expect(read.uniq).to eq(read)
+  end
+
+  %w[stranger member author].each do |role|
+    it "#{role} が見ても承認制のリポストは出ず、見えてよい元投稿は残る" do
+      private_repost_fixture(role)
+      sign_in(@private_viewer)
+      Prosopite.pause do
+        get "/api/users/#{@private_actor.username}/posts"
+        expect(response).to have_http_status(:ok)
+        expect(json_entry_keys(response.parsed_body.fetch("items")))
+          .to contain_exactly([ "post", @public_post.id ], [ "repost", @public_post.id ])
+        get "/api/users/#{@private_author.username}/posts"
+        expect(response).to have_http_status(:ok)
+        expect(json_entry_keys(response.parsed_body.fetch("items")))
+          .to eq(role == "stranger" ? [] : [ [ "post", @private_post.id ] ])
+      end
+    end
+  end
+
+  it "複数のリポストを本人・本・画像と一緒にN+1なく返す" do
+    author = create(:user)
+    sign_in(create(:user))
+    3.times do
+      post = create(:post, book: create(:book))
+      create(:post_medium, post: post)
+      create(:repost, post: post, user: author)
+    end
+    get "/api/users/#{author.username}/posts"
+    expect(response).to have_http_status(:ok)
+    items = response.parsed_body.fetch("items")
+    expect(items.map { |item| item["kind"] }).to eq([ "repost" ] * 3)
+    expect(items.map { |item| item.dig("post", "media").size }).to eq([ 1 ] * 3)
+  end
+end

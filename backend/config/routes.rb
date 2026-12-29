@@ -55,6 +55,12 @@ Rails.application.routes.draw do
         delete ":id/like", action: :destroy
         get ":id/likes", action: :index
       end
+      # リポスト（repost.md 7章）
+      scope :posts, controller: :reposts, constraints: { id: /\d+/ } do
+        put ":id/repost", action: :update
+        delete ":id/repost", action: :destroy
+        get ":id/reposts", action: :index
+      end
       # コメント（comment.md 7章）。投稿の下の URL と、コメントの id の URL がある
       scope :posts, controller: :comments, constraints: { id: /\d+/ } do
         get ":id/comments", action: :index

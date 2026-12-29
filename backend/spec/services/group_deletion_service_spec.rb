@@ -113,6 +113,10 @@ RSpec.describe GroupDeletionService, "通知（②）" do
   end
 end
 
+RSpec.describe "グループ削除のリポスト（#112）" do
+  include_examples "リポストの連鎖削除と原子性", :group
+end
+
 # グループを消す（GR-09。group.md 4.9・database-design.md 7章）。
 # まだないクラスを読み込み時に参照すると全部のテストが止まるので、説明は文字列にする
 RSpec.describe "グループの削除（GroupDeletionService）" do

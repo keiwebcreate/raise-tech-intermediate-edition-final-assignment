@@ -7,7 +7,7 @@ module Api
 
     def index
       page = TimelineQuery.page(user: current_user, position: position(:cursor), tab: params[:tab])
-      items = TimelineItemResource.new(page.posts, params: post_resource_params(page.posts)).to_h
+      items = TimelineItemResource.new(page.items, params: post_resource_params(page.posts)).to_h
       render json: { items: items, nextCursor: page.next_cursor, headCursor: page.head_cursor }
     end
 
@@ -22,7 +22,7 @@ module Api
     end
 
     def position(name)
-      PageCursor.decode(params[name], t: :time, i: :id)
+      PageCursor.decode(params[name], t: :time, k: :kind, i: :id)
     end
   end
 end

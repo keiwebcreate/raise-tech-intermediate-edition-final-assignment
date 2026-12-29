@@ -110,3 +110,23 @@ RSpec.describe PageCursor do
     end
   end
 end
+
+RSpec.describe "PageCursor の種類（#112 受け渡し6）" do
+  it "k がない古い目印は投稿の0として読む" do
+    cursor = PageCursor.encode(i: 42)
+    expect(PageCursor.decode(cursor, i: :id, k: :kind)).to eq(i: 42, k: 0)
+  end
+
+  [ 0, 1 ].each do |kind|
+    it "整数 #{kind} を種類として往復する" do
+      expect(PageCursor.decode(PageCursor.encode(k: kind), k: :kind)).to eq(k: kind)
+    end
+  end
+
+  [ 2, -1, "1", nil, 1.0 ].each do |value|
+    it "k=#{value.inspect} は400" do
+      expect { PageCursor.decode(PageCursor.encode(k: value), k: :kind) }
+        .to raise_error(ApiError) { |error| expect(error.code).to eq("BAD_REQUEST") }
+    end
+  end
+end

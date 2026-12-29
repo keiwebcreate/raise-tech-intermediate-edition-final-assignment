@@ -1,6 +1,8 @@
 # グループの名前・説明・参加方法を変える（GR-08。group.md 4.8・7.3）。管理者だけ。
 # 送られた項目だけ変える。誤りが1つでもあれば、何も変えない
 class GroupEditor
+  # 1回の SQL で消すリポストの数
+  BATCH_SIZE = 1000
   DESCRIPTION_MESSAGE = "説明は#{Group::DESCRIPTION_MAX_LENGTH}文字以内で入力してください"
 
   # attributes は name・description・join_policy（送られたものだけ）。保存した Group を返す
@@ -51,10 +53,32 @@ class GroupEditor
   # 参加方法が変わったときにすること。グループの行をロックしたまま、同じトランザクションで行う
   def apply_join_policy(group)
     if group.approval?
-      # リポストを消すのは、リポストの機能で足す
-      EventParticipationService.withdraw_non_members(group: group)
+      close_to_members(group)
     else
       approve_all_pending(group)
+    end
+  end
+
+  # 承認制にすると、中の投稿はリポストできなくなり、メンバーでない人はイベントに出られなくなる。
+  # ロックの順は グループ → 投稿 → イベント → 申し込み。リポストを消すのは最後
+  # （先に消すと、投稿の削除〈投稿 → 連鎖でリポスト〉と待ち合う）
+  def close_to_members(group)
+    posts = lock_posts(group)
+    EventParticipationService.withdraw_non_members(group: group, locked_posts: posts)
+    delete_reposts(posts.keys)
+  end
+
+  # リポストがある投稿と、イベントの投稿を、id の小さい順にまとめて共有ロックする（投稿の削除と順番にする）。
+  # グループをロックしているので、このあとに増えることはない。{ id => Post } を返す
+  def lock_posts(group)
+    ids = Repost.joins(:post).where(posts: { group_id: group.id }).distinct.pluck(:post_id) |
+          Event.in_group(group).pluck(:post_id)
+    Post.where(id: ids).order(:id).lock("FOR SHARE").index_by(&:id)
+  end
+
+  def delete_reposts(post_ids)
+    Repost.where(post_id: post_ids).order(:id).pluck(:id).each_slice(BATCH_SIZE) do |ids|
+      Repost.where(id: ids).delete_all
     end
   end
 

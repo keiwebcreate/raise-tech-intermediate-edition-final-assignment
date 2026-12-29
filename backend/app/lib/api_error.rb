@@ -61,6 +61,11 @@ class ApiError < StandardError
     not_found(code: "PARENT_COMMENT_NOT_FOUND", message: "返信先のコメントは削除されました")
   end
 
+  # 参加方法が「誰でも入れる」に戻れば通るので 409
+  def self.repost_not_allowed
+    new(status: :conflict, code: "REPOST_NOT_ALLOWED", message: "メンバー限定の投稿はリポストできません")
+  end
+
   def self.not_group_member
     new(status: :conflict, code: "NOT_GROUP_MEMBER", message: "このグループには投稿できません")
   end
