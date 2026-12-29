@@ -1,23 +1,34 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch, type ComponentPublicInstance } from 'vue'
+import { mdiCalendarPlusOutline } from '@mdi/js'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import type { ComponentPublicInstance } from 'vue'
 
-import { useFollowStore } from '@/features/follows/followStore'
-import UserListItem from '@/features/follows/UserListItem.vue'
+import { useComposerStore } from '@/features/posts/composerStore'
+import PostForm from '@/features/posts/PostForm.vue'
+import PostList from '@/features/posts/PostList.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
-import { toApiError } from '@/shared/api/errors'
+import { toApiError, type ApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
-import InfiniteScroll from '@/shared/InfiniteScroll.vue'
-import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
+import { useFabGroupStore } from '@/shared/layout/fabGroupStore'
+import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { useSnackbarStore } from '@/shared/snackbarStore'
-import { useCursorList, type CursorPage } from '@/shared/useCursorList'
 import GroupLoadState from './GroupLoadState.vue'
 import GroupMark from './GroupMark.vue'
+import GroupMemberList from './GroupMemberList.vue'
 import GroupPolicy from './GroupPolicy.vue'
-import { fetchGroup, fetchGroupMembers, joinGroup, leaveGroup, type GroupMember } from './groupsApi'
-import { canSeeMembers, doneMessage, groupAction, type GroupAction } from './groupStatus'
-import { actionFailureMessage, useRouteGroup } from './useRouteGroup'
+import { fetchGroup, joinGroup, leaveGroup, type Group } from './groupsApi'
+import {
+  canSeeMembers,
+  doneMessage,
+  groupAction,
+  isMember,
+  toOption,
+  type GroupAction,
+} from './groupStatus'
+import { useGroupContents } from './useGroupContents'
+import { actionFailureMessage } from './useRouteGroup'
 
-// グループのページ（S-12）。中身が「メンバー」だけの間は、タブでなく見出しにする
+// グループのページ（S-12）
 type Sendable = Exclude<GroupAction, 'settings'>
 
 const BUTTONS = {
@@ -28,81 +39,100 @@ const BUTTONS = {
   settings: { label: '設定', color: 'primary', variant: 'outlined' },
 } as const
 
-const follows = useFollowStore()
-const pageTitle = usePageTitleStore()
 const snackbar = useSnackbarStore()
-
-const {
-  items: members,
-  status: memberStatus,
-  loadingMore,
-  moreError,
-  hasMore,
-  load: loadMembers,
-  loadMore,
-  reset: resetMembers,
-} = useCursorList<GroupMember>(fetchMembersPage)
+const composer = useComposerStore()
+const fab = useFabGroupStore()
+const { isMobile } = useScreenWidth()
 
 const acting = ref(false) // 立場のボタンの返事を待っている
 const confirmingLeave = ref(false)
-let version = 0 // 押したことの返事で、グループが新しくなった回数
+const leaveMessage = ref('') // 確認を開いたときの文。閉じる途中で変わらないように持つ
+const checkFailed = ref(false) // 退会の確認の前に、グループを読めなかった
+const leftByChoice = ref(false) // 自分で退会した（書きかけがあっても、入力欄を残さない）
 
-const { group, state, visit, reload, showNotFound } = useRouteGroup({
-  routeName: 'group',
-  clear() {
-    resetMembers()
-    acting.value = false
-    confirmingLeave.value = false
-  },
-  loaded(found) {
-    pageTitle.set(`/groups/${found.id}`, found.name)
-    if (canSeeMembers(found)) void loadMembers()
-  },
+const {
+  group,
+  state,
+  visit,
+  reload,
+  showNotFound,
+  tab,
+  setTab,
+  posts,
+  events,
+  members,
+  renew,
+  change,
+  forget,
+  recheckAfterRefusal,
+} = useGroupContents(() => {
+  acting.value = false
+  confirmingLeave.value = false
+  checkFailed.value = false
+  leftByChoice.value = false
 })
 
 const action = computed(() => (group.value ? groupAction(group.value) : null))
 const button = computed(() => (action.value ? BUTTONS[action.value] : null))
 const locked = computed(() => group.value !== null && !canSeeMembers(group.value))
-// 続きを「メンバーだけ」と断られた。下の InfiniteScroll の代わりに、もう一度読むボタンを出す
-const refusedMore = computed(() => moreError.value?.code === 'GROUP_MEMBERS_ONLY')
+const option = computed(() => (group.value ? toOption(group.value) : undefined))
+const member = computed(() => !!group.value && isMember(group.value))
+// 続きを「メンバーだけ」と断られた
+const refused = (list: { moreError: ApiError | null }) =>
+  list.moreError?.code === 'GROUP_MEMBERS_ONLY'
 
-async function fetchMembersPage(cursor: string | null): Promise<CursorPage<GroupMember>> {
-  const asked = { visit: visit(), version }
-  const mark = follows.mark()
-  try {
-    const page = await fetchGroupMembers(asked.visit.id, cursor)
-    follows.learn(
-      page.items.map((item) => item.user),
-      mark,
-    )
-    return page
-  } catch (failure) {
-    if (toApiError(failure).code === 'GROUP_MEMBERS_ONLY') await recheck(asked)
-    throw failure
-  }
-}
+// 上の入力欄。スマホは右下の「＋」がその役目。
+// 書いている途中で外されたら、書きかけがある間は残す（コピーできるように）
+const postForm = useTemplateRef<InstanceType<typeof PostForm>>('postForm')
+const showComposer = computed(
+  () =>
+    !isMobile.value && (member.value || (!leftByChoice.value && postForm.value?.dirty === true)),
+)
 
-// 「メンバーだけ」と断られたら（外された・承認制に変わった）、グループを1回だけ読み直す。
-// まだ見られると確かめられたときのほかは、メンバーの名前を画面に残さない
-async function recheck(asked: { visit: ReturnType<typeof visit>; version: number }) {
-  const stale = () => asked.visit !== visit() || asked.version !== version
-  if (stale()) return
-  try {
-    const latest = await fetchGroup(asked.visit.id)
-    if (stale()) return
-    group.value = latest
-    if (!canSeeMembers(latest)) resetMembers()
-  } catch (failure) {
-    if (stale()) return
-    if (toApiError(failure).code === 'GROUP_NOT_FOUND') return showNotFound()
-    resetMembers()
-    memberStatus.value = 'failed'
-  }
-}
+watch(
+  () => (member.value ? option.value : undefined),
+  (target) => (target ? fab.set(`/groups/${target.id}`, target) : fab.clear()),
+  { immediate: true },
+)
+onUnmounted(fab.clear)
 
 function onAction() {
-  if (action.value === 'leave') confirmingLeave.value = true
+  if (action.value === 'leave') void askToLeave()
   else if (action.value && action.value !== 'settings') void send(action.value)
+}
+
+// 「退会する」：取り消しになる申し込みの数を出すので、グループを読み直してから確かめる
+async function askToLeave() {
+  if (acting.value) return
+  const asked = visit()
+  acting.value = true
+  checkFailed.value = false
+  try {
+    const latest = await fetchGroup(asked.id, { verifyUser: true })
+    if (asked !== visit()) return
+    if (latest.myStatus === 'member') {
+      renew(latest)
+      openConfirm(latest)
+      return
+    }
+    change(latest) // もうメンバーでないので、確かめずに画面を新しくする
+  } catch (failure) {
+    if (asked !== visit()) return
+    if (toApiError(failure).code === 'GROUP_NOT_FOUND') showNotFound()
+    else checkFailed.value = true
+  }
+  acting.value = false
+  await focusAction()
+}
+
+function openConfirm({ name, applicationsToCancel = 0 }: Group) {
+  const lost =
+    applicationsToCancel > 0
+      ? ` 申し込んでいる${applicationsToCancel}件のイベントは取り消しになります`
+      : ''
+  leaveMessage.value = `『${name}』を退会しますか？${lost}`
+  acting.value = false
+  confirmingLeave.value = true
 }
 
 async function send(kind: Sendable) {
@@ -113,22 +143,44 @@ async function send(kind: Sendable) {
     const call = kind === 'join' || kind === 'request' ? joinGroup : leaveGroup
     const after = await call(asked.id)
     if (asked !== visit()) return
-    version += 1
-    group.value = after
-    const message = doneMessage(kind, after)
-    if (message) snackbar.show(message)
-    if (canSeeMembers(after)) void loadMembers()
-    else resetMembers()
+    finish(kind, after)
   } catch (failure) {
     if (asked !== visit()) return
     const error = toApiError(failure)
-    // 通信の失敗は、参加も退会も、もう一度押して害がないので、今の表示のままにする
+    const unsure = error.status === null || error.status >= 500
     if (error.code === 'GROUP_NOT_FOUND') showNotFound()
+    else if (kind === 'leave' && unsure) await checkLeft(asked, error)
+    // 参加などの通信の失敗は、もう一度押して害がないので、今の表示のままにする
     else snackbar.show(actionFailureMessage(error))
+    if (asked !== visit()) return
   }
   acting.value = false
   confirmingLeave.value = false
   await focusAction()
+}
+
+// 参加・申請・取り下げ・退会ができた
+function finish(kind: Sendable, after: Group) {
+  leftByChoice.value = kind === 'leave'
+  change(after)
+  const message = doneMessage(kind, after)
+  if (message) snackbar.show(message)
+}
+
+// 退会の返事が届かなかった。済んでいることがあるので、1回だけ確かめる（退会は送り直さない）
+async function checkLeft(asked: ReturnType<typeof visit>, error: ApiError) {
+  try {
+    const latest = await fetchGroup(asked.id, { verifyUser: true })
+    if (asked !== visit()) return
+    if (!isMember(latest)) return finish('leave', latest)
+    renew(latest)
+  } catch (failure) {
+    if (asked !== visit()) return
+    if (toApiError(failure).code === 'GROUP_NOT_FOUND') return showNotFound()
+    // 承認制は、抜けたかもしれない人の画面に中身を残さない
+    if (group.value?.joinPolicy === 'approval') forget()
+  }
+  snackbar.show(actionFailureMessage(error))
 }
 
 // 押したあと、フォーカスの行き先がなくなっていたら、新しいボタンへ移す（ほかの所にあれば動かさない）
@@ -187,55 +239,97 @@ watch(confirmingLeave, (open) => {
             {{ button.label }}
           </v-btn>
         </div>
+        <p v-if="checkFailed" role="alert" class="check-failed">読み込みに失敗しました</p>
       </section>
+
+      <!-- 下の「見られない」の出し分けの外に置く（外されたときに、書きかけごと作り直さないように） -->
+      <div v-if="showComposer" class="composer" data-test="group-composer">
+        <PostForm
+          :key="group.id"
+          ref="postForm"
+          :fixed-group="option"
+          @refused="recheckAfterRefusal"
+        >
+          <template #tools>
+            <v-btn
+              v-if="member"
+              type="button"
+              variant="text"
+              color="primary"
+              data-test="open-group-event"
+              :prepend-icon="mdiCalendarPlusOutline"
+              @click="composer.openNew({ group: option, kind: 'event' })"
+            >
+              イベントを開く
+            </v-btn>
+          </template>
+        </PostForm>
+      </div>
 
       <p v-if="locked" class="text-center text-medium-emphasis pa-8" data-test="members-locked">
         このグループの投稿はメンバーだけが見られます
       </p>
-      <section v-else aria-labelledby="group-members">
-        <h2 id="group-members" class="members-heading">メンバー</h2>
-        <v-skeleton-loader
-          v-if="memberStatus === 'loading'"
-          type="list-item-avatar-two-line@3"
-          aria-label="読み込み中"
-        />
-        <div v-else-if="memberStatus === 'failed'" class="text-center pa-6">
-          <p role="alert" class="mb-2">読み込みに失敗しました</p>
-          <v-btn variant="outlined" color="primary" data-test="reload-members" @click="loadMembers">
-            もう一度読み込む
-          </v-btn>
-        </div>
-        <template v-else>
-          <ul class="members">
-            <li v-for="item in members" :key="item.user.id" data-test="member">
-              <p v-if="item.isOwner" class="owner-mark">
-                <span data-test="member-owner">管理者</span>
-              </p>
-              <UserListItem :user="item.user" />
-            </li>
-          </ul>
-          <div v-if="refusedMore" class="text-center pa-4">
-            <p role="alert" class="mb-2">読み込みに失敗しました</p>
-            <v-btn variant="outlined" color="primary" data-test="reload-members" @click="loadMore">
-              もう一度読み込む
-            </v-btn>
-          </div>
-          <InfiniteScroll
-            v-else
-            :has-more="hasMore"
-            :loading="loadingMore"
-            :failed="moreError !== null"
-            @load="loadMore"
+      <template v-else>
+        <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
+          <v-tab id="group-tab-posts" value="posts" aria-controls="group-tabpanel">投稿</v-tab>
+          <v-tab id="group-tab-events" value="events" aria-controls="group-tabpanel">
+            イベント
+          </v-tab>
+          <v-tab id="group-tab-members" value="members" aria-controls="group-tabpanel">
+            メンバー
+          </v-tab>
+        </v-tabs>
+
+        <!-- 中身は、選んだタブの1つだけを出す（id は同じ） -->
+        <section id="group-tabpanel" role="tabpanel" :aria-labelledby="`group-tab-${tab}`">
+          <PostList
+            v-if="tab === 'posts'"
+            :status="posts.status"
+            :items="posts.items"
+            empty-text="まだ投稿がありません"
+            reload-test-id="reload-group-posts"
+            :has-more="posts.hasMore"
+            :loading-more="posts.loadingMore"
+            :more-failed="posts.moreError !== null"
+            :more-refused="refused(posts)"
+            hide-group
+            @reload="posts.load"
+            @more="posts.loadMore"
           />
-        </template>
-      </section>
+          <PostList
+            v-else-if="tab === 'events'"
+            :status="events.status"
+            :items="events.items"
+            empty-text="まだイベントはありません"
+            reload-test-id="reload-group-events"
+            :has-more="events.hasMore"
+            :loading-more="events.loadingMore"
+            :more-failed="events.moreError !== null"
+            :more-refused="refused(events)"
+            hide-group
+            @reload="events.load"
+            @more="events.loadMore"
+          />
+          <GroupMemberList
+            v-else
+            :status="members.status"
+            :items="members.items"
+            :has-more="members.hasMore"
+            :loading-more="members.loadingMore"
+            :more-failed="members.moreError !== null"
+            :more-refused="refused(members)"
+            @reload="members.load"
+            @more="members.loadMore"
+          />
+        </section>
+      </template>
     </template>
   </GroupLoadState>
 
   <ConfirmDialog
     v-model="confirmingLeave"
     class="leave-confirm"
-    :message="`『${group?.name ?? ''}』を退会しますか？`"
+    :message="leaveMessage"
     confirm-label="退会する"
     danger
     :loading="acting"
@@ -288,28 +382,15 @@ watch(confirmingLeave, (open) => {
   justify-content: flex-end;
   margin-top: 12px;
 }
-.members-heading {
-  margin: 0;
+.check-failed {
+  margin: 8px 0 0;
+  color: rgb(var(--v-theme-error));
+  font-size: 0.8125rem;
+  text-align: right;
+}
+.composer {
   padding: 12px 16px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  font-size: 1rem;
-}
-.members {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* 印は人の行の上に置く（下に置くと、次の人のものに見える） */
-.owner-mark {
-  margin: 0;
-  padding: 8px 16px 0;
-}
-.owner-mark span {
-  padding: 0 6px;
-  border-radius: 4px;
-  background: rgba(var(--v-theme-primary), 0.1);
-  color: rgb(var(--v-theme-primary));
-  font-size: 0.8125rem;
-  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 </style>

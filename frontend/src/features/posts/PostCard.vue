@@ -31,8 +31,9 @@ import { emitPostEvent } from './postEvents'
 import { deletePost, fetchPost, type Post, type PostDetail } from './postsApi'
 import PostMediaGrid from './PostMediaGrid.vue'
 
-// 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形
-const props = defineProps<{ post: Post | PostDetail; detail?: boolean }>()
+// 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形。
+// hideGroup は、グループのページの一覧で「グループ名」を出さない
+const props = defineProps<{ post: Post | PostDetail; detail?: boolean; hideGroup?: boolean }>()
 // comment：詳細で吹き出しを押した（コメントの入力欄へ移る）。
 // event-change・event-stale：申し込み・取り消しの返事が来た・読み直してほしい
 const emit = defineEmits<{
@@ -225,7 +226,7 @@ async function remove() {
 
     <div class="body">
       <RouterLink
-        v-if="post.group"
+        v-if="post.group && !hideGroup"
         :to="`/groups/${post.group.id}`"
         class="group muted"
         data-test="post-group"

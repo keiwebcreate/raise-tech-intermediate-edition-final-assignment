@@ -18,6 +18,8 @@ export type Group = {
   owner: { id: number; username: string; displayName: string; iconUrl: string | null }
   myStatus: GroupStatus | null
   createdAt: string
+  // いま退会すると取り消しになる申し込みの数。1件の返事にだけ入る（group.md 7章）
+  applicationsToCancel?: number
 }
 
 export type GroupMember = { user: UserListItem; joinedAt: string; isOwner: boolean }
@@ -44,8 +46,9 @@ export async function exploreGroups(q: string, cursor: string | null): Promise<C
   return data
 }
 
-export async function fetchGroup(id: number): Promise<Group> {
-  const { data } = await api.get<Group>(`/groups/${id}`)
+// verifyUser は、別のタブで別の人に切り替わっていたら断ってほしい読み込み（退会の前後）にだけ付ける
+export async function fetchGroup(id: number, options?: { verifyUser?: boolean }): Promise<Group> {
+  const { data } = await api.get<Group>(`/groups/${id}`, options)
   return data
 }
 

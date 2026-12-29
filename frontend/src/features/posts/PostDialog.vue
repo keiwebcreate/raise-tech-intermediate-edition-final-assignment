@@ -13,7 +13,7 @@ const { isMobile } = useScreenWidth()
 const form = useTemplateRef<InstanceType<typeof PostForm>>('postForm')
 const confirming = ref(false)
 
-// 投稿の種類。新しい投稿だけで選べて、開くたびに「ふつう」から
+// 投稿の種類。新しい投稿だけで選べて、開くたびに下書きの kind（なければ「ふつう」）から
 const KINDS = [
   { value: 'normal', label: 'ふつう' },
   { value: 'event', label: 'イベント' },
@@ -29,7 +29,7 @@ watch(
   () => composer.target,
   () => {
     confirming.value = false
-    kind.value = 'normal'
+    kind.value = draft.value?.kind ?? 'normal'
   },
 )
 

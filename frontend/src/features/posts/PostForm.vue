@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { mdiBookPlusOutline, mdiClose, mdiImageOutline } from '@mdi/js'
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
 
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
@@ -22,6 +22,7 @@ import RemainingCount from '@/shared/RemainingCount.vue'
 import { createRequestKey } from '@/shared/requestKey'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
+import { placeHint } from './placeHint'
 import { emitPostEvent } from './postEvents'
 import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
 import PostPlaceField from './PostPlaceField.vue'
@@ -29,9 +30,11 @@ import { createPost, updatePost, type Post, type PostDetail } from './postsApi'
 import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
-// 投稿の入力欄（タイムラインの上の欄と、M-01 で共用）。post があれば編集。
+// 投稿の入力欄（タイムラインとグループのページの上の欄と、M-01 で共用）。post があれば編集。
 // initialBook・initialContent・initialGroup は、新しい投稿にはじめから入れておくもの。
 // notice は入力の上に出す注意。出す場所は新しい投稿だけで選べる（あとから変えられない）。
+// fixedGroup は、出す場所を選ばせず、いつもそのグループに出す（グループのページの欄）。
+// そのグループが別のグループに替わるときは、呼ぶ側が部品を作り直す（:key）。
 // 新しい投稿で kind が event か、イベントの投稿を直すときは、本文は「説明」になり、イベントの欄を出す。
 // イベントの項目を直せるのは、詳細の形の post だけ（一覧の event には URL がないので、空で上書きしない）
 const props = defineProps<{
@@ -39,10 +42,15 @@ const props = defineProps<{
   initialBook?: AttachedBook
   initialContent?: string
   initialGroup?: GroupOption
+  fixedGroup?: GroupOption
   notice?: string
   kind?: 'normal' | 'event'
 }>()
-const emit = defineEmits<{ done: [] }>()
+// refused：fixedGroup に「投稿できません」と断られた（呼ぶ側がグループを読み直す）
+const emit = defineEmits<{ done: []; refused: [] }>()
+
+const inputId = useId()
+const hintId = useId()
 
 const snackbar = useSnackbarStore()
 // 作成と編集で失敗の文言が違う。この部品は開くたびに作り直す（中で切り替えない）
@@ -144,7 +152,7 @@ function send(confirmed: boolean) {
         bookId: book.value?.id,
         media: keys.length > 0 ? keys : undefined,
         ...(isEvent.value && { event: toEventInput(eventFields.value) }),
-        groupId: place.value?.id,
+        groupId: props.fixedGroup?.id ?? place.value?.id,
       }
       // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
       const created = await create({ ...input, requestKey: requestKey.keyFor(input) })
@@ -185,16 +193,32 @@ async function cancelConfirm() {
   focusSendButton()
 }
 
-// グループを抜けていて断られたら、選べる場所を読み直してから、失敗を出す。
-// 自動では送り直さない（グループの人だけに見せる文が、全員に公開されてしまう）
+// グループを抜けていて断られたら、選べる場所を読み直して（固定の欄は、呼ぶ側に知らせて）から、
+// 失敗を出す。自動では送り直さない（グループの人だけに見せる文が、全員に公開されてしまう）
 async function create(input: Parameters<typeof createPost>[0]) {
   try {
     return await createPost(input)
   } catch (error) {
-    if (toApiError(error).code === 'NOT_GROUP_MEMBER') await placeField.value?.reload()
+    if (toApiError(error).code === 'NOT_GROUP_MEMBER') {
+      if (props.fixedGroup) emit('refused')
+      else await placeField.value?.reload()
+    }
     throw error
   }
 }
+
+const placeholder = computed(() => {
+  if (isEvent.value) return '説明'
+  return props.fixedGroup ? `${props.fixedGroup.name}に投稿` : 'いまどうしてる？'
+})
+
+// 固定の欄は、下の1行を欄の説明にする。誤りの文（欄の id + -messages）も一緒に指す。
+// 部品に渡すと部品の指定を上書きするので、固定の欄のときだけ渡す
+const describedBy = computed(() => {
+  if (!props.fixedGroup) return {}
+  const ids = errors.value.content ? [`${inputId}-messages`, hintId] : [hintId]
+  return { 'aria-describedby': ids.join(' ') }
+})
 
 // 閉じる前の確認に使う
 defineExpose({
@@ -214,12 +238,19 @@ defineExpose({
   <form ref="form" novalidate @submit.prevent="onSubmit" @keydown.enter="ignoreComposingEnter">
     <v-alert v-if="message" type="error" variant="tonal" class="mb-3">{{ message }}</v-alert>
     <p v-if="notice" class="notice" data-test="notice">{{ notice }}</p>
-    <PostPlaceField v-if="!post" ref="placeField" v-model="place" :disabled="submitting" />
+    <PostPlaceField
+      v-if="!post && !fixedGroup"
+      ref="placeField"
+      v-model="place"
+      :disabled="submitting"
+    />
     <v-textarea
+      v-bind="describedBy"
+      :id="inputId"
       v-model="content"
       name="content"
       :aria-label="isEvent ? '説明' : '本文'"
-      :placeholder="isEvent ? '説明' : 'いまどうしてる？'"
+      :placeholder="placeholder"
       variant="plain"
       rows="3"
       auto-grow
@@ -227,6 +258,9 @@ defineExpose({
       :error-messages="errors.content"
       hide-details="auto"
     />
+    <p v-if="fixedGroup" :id="hintId" class="fixed-hint" data-test="fixed-place-hint">
+      {{ placeHint(fixedGroup.joinPolicy) }}
+    </p>
     <ul v-if="images.length > 0" class="images">
       <li
         v-for="(image, index) in images"
@@ -301,6 +335,7 @@ defineExpose({
         >
           本を付ける
         </v-btn>
+        <slot name="tools" />
         <input
           ref="fileInput"
           type="file"
@@ -337,10 +372,14 @@ defineExpose({
 </template>
 
 <style scoped>
-.notice {
+.notice,
+.fixed-hint {
   margin: 0;
   font-size: 0.8125rem;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+.fixed-hint {
+  margin-bottom: 8px;
 }
 .book {
   display: flex;
@@ -420,6 +459,7 @@ defineExpose({
 /* 「画像」「本を付ける」は左、残りの文字数と投稿のボタンは右 */
 .attach {
   display: flex;
+  flex-wrap: wrap;
   margin-right: auto;
 }
 /* スマホでも1段に収める：絵を省き、間隔を詰める */

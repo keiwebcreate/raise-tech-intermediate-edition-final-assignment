@@ -10,8 +10,162 @@ import {
   requestRows,
   writeGroupPost,
 } from '../../fixtures/groups.ts'
-import { composeDialog, openCompose, postCard, writePost } from '../../fixtures/posts.ts'
-import { signUp } from '../../fixtures/user.ts'
+import { composeDialog, newText, openCompose, postCard, writePost } from '../../fixtures/posts.ts'
+import { apply, eventDialog, eventValues, fillEvent } from '../../fixtures/events.ts'
+import { groupAction, memberRows } from '../../fixtures/groups.ts'
+import { newUser, signUp } from '../../fixtures/user.ts'
+
+test('グループで定員2のイベントを開き、退会による取り消しで待っている人を繰り上げる', async ({
+  page,
+}) => {
+  test.slow()
+  await signUp(page)
+  const name = `${newWord()}のイベントの会`
+  const group = await createGroup(page, { name, policy: 'approval' })
+  const b = await signUpAnother(page)
+  const d = await signUpAnother(page)
+  const c = await signUpAnother(page, {
+    ...newUser(),
+    displayName: `待つ人${newWord()}`,
+  })
+  try {
+    for (const other of [b, d, c]) {
+      await other.page.goto(group.path)
+      await pressGroupAction(other.page, '参加を申請する')
+    }
+    await page.goto(`${group.path}/settings`)
+    await expect(requestRows(page)).toHaveCount(3)
+    for (const other of [b, d, c]) {
+      await page
+        .getByRole('button', { name: `承認する（@${other.user.username}）`, exact: true })
+        .click()
+      await expect(
+        page.getByText(`${other.user.displayName}さんの参加を承認しました`, { exact: true }),
+      ).toBeVisible()
+    }
+    await expect(requestRows(page)).toHaveCount(0)
+    await page.goto(group.path)
+    const privateText = newText('退会すると見えない投稿')
+    await writeGroupPost(page, name, privateText)
+    await page.locator('[data-test="open-group-event"]').click()
+    const values = eventValues({ capacity: '2' })
+    await expect(page.locator('[data-test="kind-event"]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      eventDialog(page).getByRole('combobox', { name: '出す場所', exact: true }),
+    ).toHaveValue(new RegExp(name))
+    await fillEvent(page, values)
+    const created = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/posts',
+    )
+    await eventDialog(page).getByRole('button', { name: '投稿する', exact: true }).click()
+    const reply = await created
+    expect(reply.status()).toBe(201)
+    const saved: {
+      id: number
+      group: { id: number }
+      event: { participantCount: number; capacity: number }
+    } = await reply.json()
+    expect(saved.group.id).toBe(group.id)
+    expect(saved.event).toMatchObject({ capacity: 2, participantCount: 0 })
+    expect(reply.request().postDataJSON()).toMatchObject({ groupId: group.id })
+    await expect(eventDialog(page)).toBeHidden()
+    await page.locator('#group-tab-events').click()
+    await expect(postCard(page, values.title)).toBeVisible()
+    await expect(postCard(page, values.title).locator('[data-test="event-count"]')).toHaveText(
+      '（参加 0/2人）',
+    )
+    for (const other of [b, d]) {
+      await other.page.goto(`/posts/${saved.id}`)
+      const applied = await apply(other.page)
+      expect(await applied.json()).toMatchObject({ myRole: 'participating' })
+      await expect(other.page.locator('[data-test="event-role"]')).toHaveText('参加予定')
+    }
+    await c.page.goto(`/posts/${saved.id}`)
+    await expect(c.page.locator('[data-test="event-status"]')).toHaveText('満席')
+    await apply(c.page)
+    await expect(c.page.locator('[data-test="event-role"]')).toHaveText('キャンセル待ち（1番目）')
+
+    await b.page.goto(group.path)
+    await expect(postCard(b.page, privateText)).toBeVisible()
+    await b.page.locator('#group-tab-events').click()
+    await expect(postCard(b.page, values.title)).toBeVisible()
+    await b.page.locator('#group-tab-members').click()
+    await expect(memberRows(b.page)).toHaveCount(4)
+    await expect(memberRows(b.page).filter({ hasText: c.user.displayName })).toHaveCount(1)
+    await groupAction(b.page).click()
+    const confirmation = b.page.getByRole('dialog', { name: '確認', exact: true })
+    await expect(confirmation).toContainText(
+      `『${name}』を退会しますか？ 申し込んでいる1件のイベントは取り消しになります`,
+    )
+    const leaving = b.page.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' &&
+        new URL(response.url()).pathname === `/api/groups/${group.id}/membership`,
+    )
+    await confirmation.getByRole('button', { name: '退会する', exact: true }).click()
+    expect((await leaving).status()).toBe(200)
+    await expect(b.page.locator('[data-test="members-locked"]')).toBeVisible()
+    await expect(b.page.locator('#group-tabpanel')).toHaveCount(0)
+    for (const text of [privateText, values.title, c.user.displayName])
+      await expect(b.page.locator('body')).not.toContainText(text)
+    await c.page.reload()
+    await expect(c.page.locator('[data-test="event-role"]')).toHaveText('参加予定')
+    await expect(c.page.locator('[data-test="event-count"]')).toHaveText('参加 2/2人')
+    await expect(c.page.locator('[data-test="event-url"]')).toHaveAttribute(
+      'href',
+      values.onlineUrl,
+    )
+  } finally {
+    for (const other of [b, d, c]) await other.page.context().close()
+  }
+})
+
+test('グループの固定欄の投稿は先頭に出て全体には出ず、戻る・再読み込みでも同じタブになる', async ({
+  page,
+}) => {
+  test.slow()
+  await signUp(page)
+  const group = await createGroup(page, { name: `${newWord()}の固定欄`, policy: 'approval' })
+  const texts = [newText('最初の投稿'), newText('次の投稿')]
+  for (const text of texts) {
+    const form = page.locator('[data-test="group-composer"] form')
+    await form.getByRole('textbox', { name: '本文', exact: true }).fill(text)
+    const created = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/posts',
+    )
+    await form.getByRole('button', { name: '投稿する', exact: true }).click()
+    const response = await created
+    expect(response.status()).toBe(201)
+    expect(response.request().postDataJSON()).toMatchObject({ content: text, groupId: group.id })
+    await expect(postCard(page, text)).toBeVisible()
+    await expect(page.locator('#group-tabpanel article').first()).toContainText(text)
+    await expect(form.getByRole('textbox', { name: '本文', exact: true })).toHaveValue('')
+  }
+  await page.locator('#group-tab-events').click()
+  await expect(page).toHaveURL(`${group.path}?tab=events`)
+  await expect(page.getByText('まだイベントはありません', { exact: true })).toBeVisible()
+  const all = listReply(page, '/api/timeline', 'all')
+  await page.goto('/')
+  const response = await all
+  expect(response.status()).toBe(200)
+  const body = await response.text()
+  for (const text of texts) {
+    expect(body).not.toContain(text)
+    await expect(postCard(page, text)).toHaveCount(0)
+  }
+  await page.goBack()
+  await expect(page).toHaveURL(`${group.path}?tab=events`)
+  await expect(page.locator('#group-tab-events')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('まだイベントはありません', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('#group-tab-events')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('まだイベントはありません', { exact: true })).toBeVisible()
+  await page.locator('#group-tab-posts').click()
+  await expect(page).toHaveURL(group.path)
+  await expect(page.locator('#group-tabpanel article').first()).toContainText(texts[1]!)
+})
 
 function listReply(page: Page, path: string, tab?: string) {
   return page.waitForResponse((response) => {

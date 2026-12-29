@@ -85,6 +85,24 @@ export async function fetchBookEvents(
   return data
 }
 
+// グループのページの「投稿」「イベント」タブ（group.md 7.1）。
+// メンバーだけが見られる中身なので、別のタブで別の人に切り替わっていたら断られるようにする
+async function fetchInGroup(path: string, cursor: string | null): Promise<CursorPage<Post>> {
+  const { data } = await api.get<CursorPage<Post>>(path, {
+    params: cursor === null ? {} : { cursor },
+    verifyUser: true,
+  })
+  return data
+}
+
+export function fetchGroupPosts(groupId: number, cursor: string | null) {
+  return fetchInGroup(`/groups/${groupId}/posts`, cursor)
+}
+
+export function fetchGroupEvents(groupId: number, cursor: string | null) {
+  return fetchInGroup(`/groups/${groupId}/events`, cursor)
+}
+
 // ハッシュタグの投稿一覧（hashtag.md 7章）。name は # を付けない言葉
 export async function fetchHashtagPosts(
   name: string,
