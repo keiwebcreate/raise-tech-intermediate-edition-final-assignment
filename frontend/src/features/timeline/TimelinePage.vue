@@ -13,6 +13,7 @@ import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { useCursorList } from '@/shared/useCursorList'
 import { readLastTab, saveLastTab } from './lastTab'
 import { fetchTimeline, type TimelineItem, type TimelineTab } from './timelineApi'
+import { timelineItemKey } from './timelineItem'
 import { useNewPostCount } from './useNewPostCount'
 
 // タイムライン（S-03）
@@ -110,9 +111,10 @@ onPostEvent((event) => {
     void load()
     return
   }
+  // 同じ投稿のリポストの行は残す
   items.value = [
     { kind: 'post', post: event.post },
-    ...items.value.filter((item) => item.post.id !== event.post.id),
+    ...items.value.filter((item) => item.kind !== 'post' || item.post.id !== event.post.id),
   ]
 })
 
@@ -193,7 +195,12 @@ function showNew() {
         </div>
       </template>
       <template v-else>
-        <PostCard v-for="item in items" :key="item.post.id" :post="item.post" />
+        <PostCard
+          v-for="item in items"
+          :key="timelineItemKey(item)"
+          :post="item.post"
+          :reposted-by="item.kind === 'repost' ? item.repostedBy : undefined"
+        />
       </template>
 
       <InfiniteScroll

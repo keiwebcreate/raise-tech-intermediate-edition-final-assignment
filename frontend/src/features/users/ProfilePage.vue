@@ -20,6 +20,7 @@ import { onPostEvent } from '@/features/posts/postEvents'
 import { usePostReactions } from '@/features/posts/usePostReactions'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
 import { fetchUserPosts, type TimelineItem } from '@/features/timeline/timelineApi'
+import { timelineItemKey } from '@/features/timeline/timelineItem'
 import { toApiError } from '@/shared/api/errors'
 import { formatMonth } from '@/shared/date'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
@@ -183,9 +184,10 @@ onPostEvent((event) => {
     void loadPosts()
     return
   }
+  // 同じ投稿のリポストの行は残す
   posts.value = [
     { kind: 'post', post: event.post },
-    ...posts.value.filter((item) => item.post.id !== event.post.id),
+    ...posts.value.filter((item) => item.kind !== 'post' || item.post.id !== event.post.id),
   ]
 })
 
@@ -292,7 +294,12 @@ function onRemoved(bookId: number) {
           まだ投稿がありません
         </p>
         <template v-else>
-          <PostCard v-for="item in posts" :key="item.post.id" :post="item.post" />
+          <PostCard
+            v-for="item in posts"
+            :key="timelineItemKey(item)"
+            :post="item.post"
+            :reposted-by="item.kind === 'repost' ? item.repostedBy : undefined"
+          />
         </template>
         <InfiniteScroll
           :has-more="hasMorePosts"
