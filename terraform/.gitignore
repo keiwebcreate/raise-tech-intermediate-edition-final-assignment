@@ -1,0 +1,23 @@
+# Terraform がダウンロードした部品
+.terraform/
+
+# state（何を作ったかの記録。CloudFront の合言葉などが残る）
+*.tfstate
+*.tfstate.*
+
+# 変数の値（メールアドレスなど）。見本の terraform.tfvars.example は Git に入れる
+*.tfvars
+!*.tfvars.example
+
+# plan の保存ファイルと、それを読める形にしたもの（アカウント ID が入る）
+*.tfplan
+*tfplan*.json
+
+# 異常終了のログ
+crash*.log
+
+# 鍵を間違えて置いたときのため
+*.pem
+*.key
+
+# .terraform.lock.hcl（部品の版の記録）は Git に入れる
