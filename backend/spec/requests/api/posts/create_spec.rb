@@ -98,7 +98,7 @@ RSpec.describe "投稿の API：作る", type: :request do
                     "publisher" => book.publisher, "publishedYear" => book.published_year,
                     "isbn13" => book.isbn13, "source" => book.source },
         "createdAt" => created.created_at.iso8601(3), "editedAt" => nil, "mine" => true, "canDelete" => true,
-        "media" => [], "group" => nil,
+        "media" => [], "group" => nil, "article" => nil,
         "likeCount" => 0, "liked" => false, "commentCount" => 0, "event" => nil,
         "repostCount" => 0, "reposted" => false, "canRepost" => true
       )

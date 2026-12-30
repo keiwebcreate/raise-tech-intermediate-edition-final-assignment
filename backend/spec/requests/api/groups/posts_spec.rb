@@ -1,5 +1,9 @@
 require "rails_helper"
 
+RSpec.describe "記事の一覧 group（#120）", type: :request, openapi: false do
+  include_examples "記事カードの一覧（PR A）", :group
+end
+
 RSpec.describe "グループの API：投稿", type: :request do
   include GroupPostsHelpers
   include_examples "グループの中身を読む順番", "posts"

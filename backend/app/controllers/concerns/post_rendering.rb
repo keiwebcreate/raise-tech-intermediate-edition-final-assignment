@@ -12,6 +12,10 @@ module PostRendering
       event_stats: EventStats.for(viewer: current_user, events: posts.filter_map(&:event)) }
   end
 
+  def render_post(post, status: :ok)
+    render json: PostResource.new(post, params: post_resource_params([ post ])).serialize, status: status
+  end
+
   # EventDetail を1件返すのに要るもの（申し込み・取り消しの返事）
   def event_detail_params(event)
     { current_user: current_user, event_stats: EventStats.for(viewer: current_user, events: [ event ]),

@@ -1,5 +1,25 @@
 require "rails_helper"
 
+RSpec.describe "記事画像の削除 account（#120）" do
+  include ArticleHelpers
+  include_context "記事の確定と後始末（PR A）"
+
+  it "消える記事の全画像を1回ずつ削除予約し、残る記事の画像は予約しない" do
+    user = create(:user)
+    group = create(:group, owner: user)
+    article = published_article(user: user, post_attributes: { group: group },
+                                header_image_key: "articles/2026/12/header.webp",
+                                blocks: [ paragraph, image_block("articles/2026/12/body.webp") ])
+    other = published_article(header_image_key: "articles/2026/12/keep.webp")
+    inside = published_article(post_attributes: { group: group }, header_image_key: "articles/2026/12/inside.webp")
+    keys = article.image_keys + inside.image_keys
+    AccountDeletionService.call(user: user)
+    expect(scheduled_s3_keys).to contain_exactly(*keys)
+    expect(Article.exists?(article.id)).to be(false)
+    expect(other.reload.header_image_key).to eq("articles/2026/12/keep.webp")
+  end
+end
+
 RSpec.describe "AccountDeletionService 動画の削除" do
   it "本人の投稿と所有グループ内の他人の動画を削除予約に入れ、外の他人の動画を残す" do
     user = create(:user)

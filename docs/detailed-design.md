@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.30 |
+| 版 | 1.31 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -241,7 +241,7 @@
 
 **Post**（タイムライン・プロフィール・本のページ・ハッシュタグ・グループのページで1件を出す形）
 
-（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。版1.16：Post に `event`（EventSummary。イベントでなければ `null`）を足し、PostDetail では EventDetail にした。#66。版1.21：Post に `group`（グループの中なら `{ id, name, joinPolicy }`、外は `null`。GroupOption と同じ形）を足した。#86。ほかの項目は、その機能を作るときに足す）
+（版1.8：返事の項目は、機能ができた分だけ返す。#37 の時点の Post は `id`・`type`・`content`・`author`・`book`・`createdAt`・`editedAt`・`mine`・`canDelete`。PostDetail は `author` が UserListItem（版1.9）で、ほかは同じ形（POST・PATCH の返事は Post）、TimelineItem は `kind`（いつも `post`）と `post`。版1.10：Post に `likeCount`・`liked` を足した。#47。版1.11：Post に `media` を足した。#43。版1.12：Post に `commentCount`（投稿に直接付いたコメントの数）を足した。#51。版1.16：Post に `event`（EventSummary。イベントでなければ `null`）を足し、PostDetail では EventDetail にした。#66。版1.21：Post に `group`（グループの中なら `{ id, name, joinPolicy }`、外は `null`。GroupOption と同じ形）を足した。#86。版1.31：Post に `article`（ArticleCard。記事でなければ `null`。記事の `content` は `null`）を足し、PostDetail では ArticleDetail にした。#120。ほかの項目は、その機能を作るときに足す）
 
 | 項目 | 型 | 内容 |
 |---|---|---|
@@ -301,11 +301,11 @@
 
 ### 3.5 記事
 
-**ArticleCard**：`title`・`headerImageUrl?`・`excerpt`（書き出し100文字）・`readingMinutes`（読む時間の目安）
+**ArticleCard**：`title`・`headerImageUrl?`（なければ `null`）・`excerpt`（書き出し。100文字を超えたら100文字＋「…」）・`readingMinutes`（読む時間の目安。文字の合計 ÷ 500 の切り上げで、最小1。版1.31）
 
-**ArticleDetail** ＝ ArticleCard に `blocks` と `headerImageKey?`（編集の画面で見出し画像を残すため。版1.1）を足す。`blocks` の形は [database-design.md](database-design.md) 3.10 と同じで、画像のブロックだけ `imageKey` に加えて `imageUrl`（期限付き URL）を入れる
+**ArticleDetail** ＝ ArticleCard に `blocks` と `headerImageKey?`（編集の画面で見出し画像を残すため。版1.1）を足す。`blocks` の形は [database-design.md](database-design.md) 3.10 と同じで、画像のブロックだけ `imageKey` に加えて `imageUrl`（期限付き URL）を入れる（版1.31：`imageUrl` は返事にだけ付けて DB に入れない。送り返すと 422）
 
-**ArticleDraft**：`id`・`title`・`headerImage?`（`{ key, url }`）・`blocks`・`group?`（`{ id, name }`）・`book?`（Book）・`createdAt`・`updatedAt`
+**ArticleDraft**：`id`・`title`・`headerImage?`（`{ key, url }`）・`blocks`・`group?`（`{ id, name, joinPolicy }`。版1.31：投稿の `group` と同じ GroupOption の形）・`book?`（Book）・`createdAt`・`updatedAt`
 
 **ArticleDraftSummary**（下書きの一覧 S-18。版1.1）：`id`・`title`・`excerpt`（書き出し100文字。サーバーが `blocks` から作る）・`updatedAt`
 
@@ -541,8 +541,8 @@ end
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
 | `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象）。版1.22：承認制に変えるときの `withdraw_non_members(group:)`（版1.29：`locked_posts:` に、呼ぶ側がロックした投稿を渡せる）。版1.26：通知（#7〜#9・#12・#13）を作る。投稿の行を共有ロックしてから、イベントをロックする（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
-| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。版1.26：終わっていないイベントの投稿なら、先にイベントをロックして中止の通知（#12。`post_id` なし）を作る。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
-| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。版1.26：中の終わっていないイベントを id の順にロックして中止の通知（#12）を作り、メンバーに削除の通知（#16）を作る。下書きは記事を作るときに足す） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。中のイベントの申し込み者に中止の通知・メンバーに削除の通知（版1.26）。あとで：下書きは自分のタイムラインに戻る |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。版1.26：終わっていないイベントの投稿なら、先にイベントをロックして中止の通知（#12。`post_id` なし）を作る。版1.31：S3 のキーは `PostFileKeys`（投稿の画像・動画と記事の画像。グループの削除・退会も同じ）。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。版1.26：中の終わっていないイベントを id の順にロックして中止の通知（#12）を作り、メンバーに削除の通知（#16）を作る。版1.31：中の記事の画像も消す。下書きは、下書きを作るときに足す） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。中のイベントの申し込み者に中止の通知・メンバーに削除の通知（版1.26）。あとで：下書きは自分のタイムラインに戻る |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」）。版1.28（#107）：READ COMMITTED の、いちばん外側のトランザクション。全体をクエリキャッシュなしにする。[database-design.md](database-design.md) 6.1 の10 の順でロックし、増えていたら・`Deadlocked` なら最初からやり直す（合わせて3回まで）。消すあとで `withdraw_all` を呼ぶ（5.2）。版1.29：ロックするグループと投稿に、自分がリポストしたものも入れる | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる・`users` を指す表が増えたら落ちる・同時の操作（12通り） |
 | `AccountDeletionPreview` | `app/services/` | 退会の下見（消えるグループ・中止になるイベント・取り消しになる申し込みを読むだけ。版1.28。3.7） | 退会の下見の API | ほかの人のものが入らない・SQL の本数がグループやイベントの数によらない |
 | `WithdrawalPassword` | `app/services/` | 退会のパスワードの確かめ。失敗は `LoginAttemptLimiter` でログインと一緒に数える。bcrypt はトランザクションの外（版1.28） | 退会の API | 429 のときは bcrypt をしない・文字でない値・NUL 文字 |
@@ -572,7 +572,7 @@ end
 | `RepostCreator`・`RepostRemover`・`RepostList` | `app/services/` | リポストする・取り消す・リポストした人の一覧（版1.29。[database-design.md](database-design.md) 6.1 の11） | リポストの API | 同時に呼んでも1件・承認制の投稿は 409・承認制への変更や投稿の削除・退会と重なっても 500 にしない |
 | `PostLikeCreator`・`PostLikeRemover` | `app/services/` | 投稿にいいねする・取り消す（版1.10） | いいねの API | 同時に呼んでも1件・見られない投稿は 404 |
 | `PostLikeList` | `app/services/` | いいねした人の一覧（版1.10） | いいねの API | 新しくいいねした順・ページの境目 |
-| `HashtagText` | `app/lib/` | 本文からハッシュタグを取り出す・言葉をそろえる（版1.15） | ハッシュタグの記録・一覧・検索 | 画面と同じ表（`hashtag_cases.json`）・長い記号の並びでも遅くならない |
+| `HashtagText` | `app/lib/` | 本文からハッシュタグを取り出す・言葉をそろえる（版1.15） | ハッシュタグの記録・一覧・検索 | 画面と同じ表（`hashtag_cases.json`）・長い記号の並びでも遅くならない。版1.31：そろえる前に280文字を超える言葉は飛ばす |
 | `HashtagRecorder` | `app/services/` | 投稿のハッシュタグを本文に合わせて記録し直す。投稿を保存したのと同じトランザクションの最後に呼ぶ（版1.15） | 投稿の作成・編集 | 同時に同じ新しいハッシュタグを使っても全員が成功・記録に失敗したら投稿も残らない |
 | `HashtagPosts`・`HashtagSearch` | `app/services/` | ハッシュタグの投稿一覧・名前の検索（版1.15） | ハッシュタグの API | 見てよい投稿がないハッシュタグは出ない・`%` と `_` はただの文字・ページの境目 |
 | `EventInput` | `app/services/` | 送られたイベントの項目の型を確かめて `Event` に入れる。日時は時差の付いた ISO 8601 だけ（版1.16。版1.18 で変更にも使う） | 投稿の作成・編集 | 時差なし・ない日は断る・決めた項目だけ読む・送ったキーだけ変える |
@@ -584,6 +584,12 @@ end
 | `EventStats` | `app/queries/` | 並んだイベントの人数と「見ている人の立場」を、SQL 3回までで読む（版1.16） | Post を返すすべての API | イベントの数によらず SQL は3回まで |
 | `PostStats` | `app/queries/` | 並んだ投稿のいいねの数と「自分がしたか」・コメントの数を、SQL 3回で読む（版1.12）。版1.29：リポストの数と「自分がしたか」を足して5回 | Post を返すすべての API | 投稿の数によらず SQL は5回 |
 | `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
+| `ArticleBlocks` | `app/lib/` | 記事のブロックの決まり（種類・キー・数・文字数・空を取り除く・書き出し・ハッシュタグに使う文字）。DB も S3 も触らない（版1.31） | `ArticleInput`・`Article`・`ArticleEditor`・`ArticleCreator` | 境目（100／101 など）・知らないキー・違う型・誤りの番号は送られたときのまま |
+| `ArticleInput` | `app/services/` | 題名・見出し画像・ブロックをまとめて確かめて、422 を全部返す。使ってよい画像のキーは、自分の一時置き場か、今の記事にあるものだけ（版1.31） | 記事の公開・編集 | 他人やほかの記事の画像を使えない・同じキー2回・順番 |
+| `ArticleImages` | `app/services/` | 記事の画像を `articles/{年}/{月}` へ写す。保存できなければ写した分を消す予約。ロックの中で、そのまま使うキーが今もあるかを確かめ直す（版1.31） | 記事の公開・編集 | 途中の失敗で写した分だけ消す・元がなければその欄の 422 |
+| `ArticleCreator`・`ArticleEditor` | `app/services/` | 記事の公開・編集（版1.31。[article.md](features/article.md) 7.2）。編集は `Post.uncached` で、グループ（`FOR SHARE`）→ 投稿（`FOR UPDATE`）の順にロックしてから記事を読み直す | 記事の API | 同じ `requestKey` は1つ・編集と削除・退会・グループの退会と重なっても、使わないファイルが残らない |
+| `PostFileKeys` | `app/queries/` | 投稿と一緒に消える S3 のキー（投稿の画像・動画と記事の画像）を読む（版1.31） | 投稿・グループの削除、退会 | 見出し画像と文中の画像が1回ずつ消す予約に入る・残る記事の画像は入らない |
+| `UserArticles` | `app/services/` | プロフィールの「記事」の一覧（版1.31） | ユーザーの API | 記事だけ・新しい順・20件・承認制の記事はメンバーと本人だけ |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
 | `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
@@ -989,6 +995,8 @@ production:
 
 ### 11.1 API の一覧（83）
 
+版1.31（#120）：記事の API のうち、できたのは POST `/api/articles`・PATCH `/api/articles/{投稿ID}` と、GET `/api/users/{username}/articles`。下書き（`/api/articles/drafts`）の5本は次のイシュー。POST `/api/articles` は `requestKey` も受ける（[article.md](features/article.md) 7.2）。
+
 | 分け | メソッド・URL | 文書 |
 |---|---|---|
 | 認証（8） | GET `/api/auth/csrf`・POST `/api/auth/signup`・POST `/api/auth/login`・POST `/api/auth/logout`・POST `/api/auth/refresh`・GET `/api/auth/me`・GET `/api/auth/withdrawal_preview`・POST `/api/auth/withdraw` | [authentication.md](features/authentication.md) 8章 |
@@ -1187,3 +1195,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.28 | 2026-12-28 | 退会のサーバー（#107）の反映：退会の下見の並びと中身（3.7）・`AccountDeletionService`・`AccountDeletionPreview`・`WithdrawalPassword`・`ApiErrors` の `InvalidForeignKey`・`CommentTreeDeleter.delete_all_by`（5.1）・`withdraw_all` を退会から呼ぶ（5.2）・`FollowRemover` のやり直し（5.1） |
 | 1.29 | 2026-12-29 | リポストのサーバーの実装（#112）の反映：目印の種類（2.6）・TimelineItem（3.3）・作ったクラス（5.1）・タイムラインの読み方（5.4） |
 | 1.30 | 2026-12-30 | 動画のサーバー（#116）の反映：動画の送り方と確かめ方・送る URL の署名（2.8）・作ったクラス（5.1） |
+| 1.31 | 2026-12-30 | 記事のサーバー（#120）の反映：Post の `article`（3.3）・ArticleCard と ArticleDraft の形（3.5）・作ったクラス（5.1）・できた API（11.1） |

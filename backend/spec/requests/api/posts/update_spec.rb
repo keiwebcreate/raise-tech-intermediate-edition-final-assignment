@@ -1,6 +1,27 @@
 require "rails_helper"
 
+RSpec.describe "通常の投稿 API から記事の編集を断る（#120）", type: :request, openapi: false do
+  include ArticleHelpers
+
+  it "本文・画像・本を送っても type の422で何も変更しない" do
+    user = create(:user)
+    article = published_article(user: user)
+    original = article.attributes
+    post_original = article.post.attributes
+    sign_in(user)
+    expect(TemporaryImage).not_to receive(:copy)
+    patch "/api/posts/#{article.post_id}", params: { content: "変更", media: [ tmp_image_key(user) ], bookId: create(:book).id }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to eq("code" => "VALIDATION_ERROR", "message" => "入力内容を確認してください",
+      "errors" => [ field_error("type", "投稿の種類を選び直してください") ])
+    expect(article.reload.attributes).to eq(original)
+    expect(article.post.reload.attributes).to eq(post_original)
+    expect(PostMedium.where(post_id: article.post_id)).to be_empty
+  end
+end
+
 RSpec.describe "動画の編集API", type: :request do
+  around { |example| freeze_time { example.run } }
   let(:user) { create(:user) }
   let(:target) { create(:post, user: user) }
   before { sign_in(user) }

@@ -1,5 +1,5 @@
 module Api
-  # ユーザー検索（user-search.md 7章）・プロフィール（見る・直す・投稿）・本棚の一覧（book.md 8.3）・フォローの一覧（profile.md 7章）
+  # ユーザー検索（user-search.md 7章）・プロフィール（見る・直す・投稿・記事）・本棚の一覧（book.md 8.3）・フォローの一覧（profile.md 7章）
   class UsersController < ApplicationController
     include UserLookup
     include PostRendering
@@ -27,6 +27,13 @@ module Api
       entries, next_cursor = TimelineQuery.by_author(viewer: current_user, author: target_user, position: position)
       items = TimelineItemResource.new(entries, params: post_resource_params(entries.map(&:post))).to_h
       render json: { items: items, nextCursor: next_cursor }
+    end
+
+    # 400（目印の形）→ 404（人）の順に確かめる
+    def articles
+      position = PageCursor.decode(params[:cursor], t: :time, i: :id)
+      posts, next_cursor = UserArticles.call(viewer: current_user, author: target_user, position: position)
+      render json: { items: PostResource.new(posts, params: post_resource_params(posts)).to_h, nextCursor: next_cursor }
     end
 
     def bookshelf
