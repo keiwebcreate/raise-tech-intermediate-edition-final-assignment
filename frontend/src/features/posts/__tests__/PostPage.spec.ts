@@ -24,6 +24,7 @@ import type { EventDetail } from '../../events/eventsApi'
 import { useFollowStore } from '@/features/follows/followStore'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useSnackbarStore } from '@/shared/snackbarStore'
+import { mockRepostRequests, expectReposts } from './repostHelpers'
 
 vi.mock('@/features/comments/commentsApi')
 vi.mock('@/features/follows/followApi')
@@ -45,6 +46,47 @@ describe('PostPage（S-04）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    let requests: ReturnType<typeof mockRepostRequests>
+    beforeEach(() => {
+      requests = mockRepostRequests()
+    })
+    afterEach(() => vi.restoreAllMocks())
+    it('詳細を読み直した値で、覚えていた色と数を上書きする', async () => {
+      vi.mocked(postsApi.fetchPost).mockImplementation(async (id) =>
+        postDetail({ id, repostCount: 2 }),
+      )
+      const { wrapper, router } = await mountScreen('/posts/1')
+      await click('[data-test="repost"]')
+      expectReposts(wrapper, 3, true)
+      vi.mocked(postsApi.fetchPost).mockImplementation(async (id) =>
+        postDetail({ id, repostCount: 8 }),
+      )
+      await router.push('/posts/2')
+      await flushPromises()
+      await router.push('/posts/1')
+      await flushPromises()
+      expect(postsApi.fetchPost).toHaveBeenLastCalledWith(1)
+      expectReposts(wrapper, 8, false)
+    })
+    it('リポストで404ならひとつ前の画面へ戻る', async () => {
+      requests.put.mockRejectedValueOnce(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      const { router } = await mountScreen('/posts/1')
+      await router.push('/posts/2')
+      await flushPromises()
+      router.options.history.state.back = '/posts/1'
+      await click('[data-test="repost"]')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/1'))
+    })
+    it('詳細にはリポストした人の行を出さない', async () => {
+      const { wrapper } = await mountScreen('/posts/1')
+      expect(wrapper.find('[data-test="reposted-by"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="repost"]').exists()).toBe(true)
+    })
+  })
 
   describe('イベントの反映（#83）', () => {
     beforeEach(() => {

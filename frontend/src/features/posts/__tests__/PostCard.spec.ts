@@ -20,6 +20,8 @@ import { postDetail } from './fixtures'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { mdiAccountGroup } from '@mdi/js'
 import { approvalGroup, openGroup } from './postPlaceHelpers'
+import { mockRepostRequests } from './repostHelpers'
+import { mdiRepeatVariant } from '@mdi/js'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -45,6 +47,84 @@ describe('PostCard（投稿1件）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+
+    it.each([false, true])('コメント・リポスト・いいねの順（詳細=%s）', async (detail) => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: detail ? postDetail() : post(),
+        detail,
+      })
+      expect(
+        wrapper
+          .findAll('[data-test="comment-count"], [data-test="repost"], [data-test="like"]')
+          .map((button) => button.attributes('data-test')),
+      ).toEqual(['comment-count', 'repost', 'like'])
+    })
+
+    it.each(['矢印', '数', '薄いボタン'] as const)(
+      '%sを押しても投稿詳細へ移らない',
+      async (kind) => {
+        const { wrapper, router } = await mountPart(PostCard, {
+          post: post({ repostCount: 2, canRepost: kind !== '薄いボタン' }),
+        })
+        await wrapper
+          .get(`[data-test="${kind === '数' ? 'repost-count' : 'repost'}"]`)
+          .trigger('click')
+        await flushPromises()
+        expect(router.currentRoute.value.path).toBe('/search')
+      },
+    )
+  })
+
+  describe('リポストした人', () => {
+    const other = { id: 2, username: 'hanako', displayName: '花子', iconUrl: null }
+    it('ほかの人の名前と矢印をカードの先頭、グループ名より上に出す', async () => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: post({ group: openGroup }),
+        repostedBy: other,
+      })
+      const link = wrapper.get('[data-test="reposted-by"]')
+      expect(link.text()).toBe('花子さんがリポスト')
+      expect(link.find(`path[d="${mdiRepeatVariant}"]`).exists()).toBe(true)
+      expect(
+        link.element.compareDocumentPosition(wrapper.get('[data-test="post-group"]').element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        link.element.compareDocumentPosition(wrapper.get('[data-test="author"]').element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+    it('自分ならリポストしました', async () => {
+      const { wrapper } = await mountPart(PostCard, { post: post(), repostedBy: post().author })
+      expect(wrapper.get('[data-test="reposted-by"]').text()).toBe('リポストしました')
+    })
+    it('渡さなければリポストした人を出さない', async () => {
+      const { wrapper } = await mountPart(PostCard, { post: post() })
+      expect(wrapper.find('[data-test="reposted-by"]').exists()).toBe(false)
+    })
+    it('行全体はリポストした人へのリンクで、投稿詳細へ移らない', async () => {
+      const { wrapper, router } = await mountPart(PostCard, { post: post(), repostedBy: other })
+      const link = wrapper.get('[data-test="reposted-by"]')
+      expect(link.element.tagName).toBe('A')
+      expect(link.attributes('href')).toBe('/users/hanako')
+      await link.trigger('click', { button: 0 })
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/hanako'))
+    })
+    it('HTMLの表示名を文字で出す', async () => {
+      const displayName = '<img src=x onerror=alert(1)>'
+      const { wrapper } = await mountPart(PostCard, {
+        post: post(),
+        repostedBy: { ...other, displayName },
+      })
+      const link = wrapper.get('[data-test="reposted-by"]')
+      expect(link.text()).toBe(`${displayName}さんがリポスト`)
+      expect(link.find('img').exists()).toBe(false)
+    })
+  })
 
   describe('グループの表示（#103）', () => {
     it.each([true, false, undefined])('hideGroup=%s のときのグループ名', async (hideGroup) => {

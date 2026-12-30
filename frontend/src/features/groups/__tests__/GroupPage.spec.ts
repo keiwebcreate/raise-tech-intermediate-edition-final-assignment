@@ -23,6 +23,7 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import * as groupsApi from '../groupsApi'
 import { group, member } from './fixtures'
+import { mockRepostRequests, expectReposts } from '../../posts/__tests__/repostHelpers'
 
 vi.mock('../groupsApi')
 vi.mock('@/features/follows/followApi')
@@ -121,6 +122,41 @@ describe('GroupPage（S-12 グループのページ）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+    it.each(['posts', 'events'] as const)(
+      '%sで読み直した値で、覚えていた色と数を上書きする',
+      async (tab) => {
+        fetchGroup.mockImplementation(async (id) => group({ id, myStatus: 'member' }))
+        const read = vi.mocked(
+          tab === 'posts' ? postsApi.fetchGroupPosts : postsApi.fetchGroupEvents,
+        )
+        const target = () =>
+          post({
+            id: 7,
+            group: { id: 5, name: 'SF 読書会', joinPolicy: 'open' },
+            type: tab === 'events' ? 'event' : 'normal',
+            event: tab === 'events' ? eventSummary() : null,
+            repostCount: 2,
+          })
+        read.mockResolvedValue({ items: [target()], nextCursor: null })
+        const { wrapper, router } = await mountScreen(`/groups/5?tab=${tab}`)
+        await click('[data-test="repost"]')
+        expectReposts(wrapper, 3, true)
+        read
+          .mockResolvedValueOnce({ items: [], nextCursor: null })
+          .mockResolvedValue({ items: [post({ ...target(), repostCount: 8 })], nextCursor: null })
+        await router.push(`/groups/6?tab=${tab}`)
+        await flushPromises()
+        await router.push(`/groups/5?tab=${tab}`)
+        await flushPromises()
+        expect(read).toHaveBeenLastCalledWith(5, null)
+        expectReposts(wrapper, 8, false)
+      },
+    )
+  })
 
   describe('#111：タブ・入力欄・一覧の受け渡し', () => {
     const tabs = ['posts', 'events', 'members'] as const

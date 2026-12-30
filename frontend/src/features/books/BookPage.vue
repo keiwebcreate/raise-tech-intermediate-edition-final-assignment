@@ -6,11 +6,11 @@ import { useRoute, useRouter } from 'vue-router'
 import BookshelfEntryDialog from '@/features/bookshelf/BookshelfEntryDialog.vue'
 import type { BookshelfEntry } from '@/features/bookshelf/bookshelfApi'
 import { statusLabel } from '@/features/bookshelf/status'
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useComposerStore } from '@/features/posts/composerStore'
 import { onPostEvent } from '@/features/posts/postEvents'
 import PostList from '@/features/posts/PostList.vue'
 import { fetchBookEvents, fetchBookPosts, type Post } from '@/features/posts/postsApi'
+import { usePostReactions } from '@/features/posts/usePostReactions'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
@@ -24,7 +24,7 @@ import StarRating from './StarRating.vue'
 const route = useRoute()
 const router = useRouter()
 const composer = useComposerStore()
-const likes = usePostLikeStore()
+const reactions = usePostReactions()
 
 // ほかの画面へ移る途中は null
 const bookId = computed(() => (route.name === 'book' ? Number(route.params.id) : null))
@@ -75,11 +75,11 @@ const {
   (post) => post.id,
 )
 
-// 投稿の一覧を読み、いいねの状態を覚える
+// 投稿の一覧を読み、いいねとリポストの状態を覚える
 async function learned(read: () => Promise<CursorPage<Post>>) {
-  const mark = likes.mark()
+  const mark = reactions.mark()
   const page = await read()
-  likes.learn(page.items, mark)
+  reactions.learn(page.items, mark)
   return page
 }
 

@@ -3,16 +3,17 @@ import { computed, ref, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import { fetchPostableGroups } from '@/features/groups/groupsApi'
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
 import PostForm from '@/features/posts/PostForm.vue'
+import { usePostReactions } from '@/features/posts/usePostReactions'
 import { fetchProfile } from '@/features/users/usersApi'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { useCursorList } from '@/shared/useCursorList'
 import { readLastTab, saveLastTab } from './lastTab'
 import { fetchTimeline, type TimelineItem, type TimelineTab } from './timelineApi'
+import { timelineItemKey } from './timelineItem'
 import { useNewPostCount } from './useNewPostCount'
 
 // タイムライン（S-03）
@@ -20,13 +21,13 @@ const { isDesktop } = useScreenWidth()
 const userId = useAuthStore().user?.id ?? 0
 
 const tab = ref<TimelineTab>(readLastTab(userId))
-const likes = usePostLikeStore()
+const reactions = usePostReactions()
 
 const { items, status, loadingMore, moreError, hasMore, headCursor, load, loadMore } =
   useCursorList<TimelineItem>(async (cursor) => {
-    const mark = likes.mark()
+    const mark = reactions.mark()
     const page = await fetchTimeline(tab.value, cursor)
-    likes.learn(
+    reactions.learn(
       page.items.map((item) => item.post),
       mark,
     )
@@ -110,9 +111,10 @@ onPostEvent((event) => {
     void load()
     return
   }
+  // 同じ投稿のリポストの行は残す
   items.value = [
     { kind: 'post', post: event.post },
-    ...items.value.filter((item) => item.post.id !== event.post.id),
+    ...items.value.filter((item) => item.kind !== 'post' || item.post.id !== event.post.id),
   ]
 })
 
@@ -193,7 +195,12 @@ function showNew() {
         </div>
       </template>
       <template v-else>
-        <PostCard v-for="item in items" :key="item.post.id" :post="item.post" />
+        <PostCard
+          v-for="item in items"
+          :key="timelineItemKey(item)"
+          :post="item.post"
+          :reposted-by="item.kind === 'repost' ? item.repostedBy : undefined"
+        />
       </template>
 
       <InfiniteScroll

@@ -20,6 +20,8 @@ import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { profile } from '../../follows/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
 import { deferred, openGroup } from '../../posts/__tests__/postPlaceHelpers'
+import { expectReposts, mockRepostRequests } from '../../posts/__tests__/repostHelpers'
+import { repostRowCases } from '../../posts/__tests__/repostRowCases'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -56,6 +58,43 @@ describe('TimelinePage（S-03）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+    it('読み直した値で、覚えていた色と数を上書きする', async () => {
+      fetchTimeline.mockResolvedValue(page([{ kind: 'post', post: post({ repostCount: 2 }) }]))
+      const { wrapper } = await mountScreen('/')
+      await click('[data-test="repost"]')
+      expectReposts(wrapper, 3, true)
+      fetchTimeline.mockResolvedValue(page([{ kind: 'post', post: post({ repostCount: 8 }) }]))
+      await click('#timeline-tab-all')
+      expect(fetchTimeline).toHaveBeenCalledTimes(2)
+      expectReposts(wrapper, 8, false)
+    })
+  })
+
+  describe('リポストの行', () => {
+    const row = (target: ReturnType<typeof post>, id: number): TimelineItem => ({
+      kind: 'repost',
+      post: target,
+      repostedBy: { id, username: `reader${id}`, displayName: `読者${id}`, iconUrl: null },
+      repostedAt: '2026-12-30T20:00:00Z',
+    })
+    repostRowCases({
+      mount: () => mountScreen('/'),
+      setPage: (value) => fetchTimeline.mockResolvedValue(value),
+      readCount: () => fetchTimeline.mock.calls.length,
+      row,
+    })
+    it.each(['all', 'following'] as const)('%sでもリポストした人をカードへ渡す', async (tab) => {
+      localStorage.setItem('hontomo:timeline-tab:1', tab)
+      fetchTimeline.mockResolvedValue(page([row(post(), 2)]))
+      const { wrapper } = await mountScreen('/')
+      expect(fetchTimeline).toHaveBeenCalledWith(tab, null)
+      expect(wrapper.get('[data-test="reposted-by"]').text()).toBe('読者2さんがリポスト')
+    })
+  })
 
   const contents = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) =>
     wrapper.findAll('[data-test="content"]').map((found) => found.text())

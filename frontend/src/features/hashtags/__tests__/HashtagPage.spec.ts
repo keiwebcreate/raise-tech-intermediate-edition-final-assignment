@@ -10,6 +10,7 @@ import type { CursorPage } from '@/shared/useCursorList'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { post } from '../../posts/__tests__/fixtures'
+import { mockRepostRequests, expectReposts } from '../../posts/__tests__/repostHelpers'
 
 vi.mock('@/features/posts/postsApi')
 
@@ -37,6 +38,26 @@ describe('ハッシュタグの投稿一覧（S-10）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+    it('読み直した値で、覚えていた色と数を上書きする', async () => {
+      fetchHashtagPosts.mockResolvedValue(found([tagged({ repostCount: 2 })]))
+      const { wrapper, router } = await mountScreen(URL_PATH)
+      await click('[data-test="repost"]')
+      expectReposts(wrapper, 3, true)
+      fetchHashtagPosts
+        .mockResolvedValueOnce(found([]))
+        .mockResolvedValue(found([tagged({ repostCount: 8 })]))
+      await router.push('/hashtags/sf')
+      await flushPromises()
+      await router.push(URL_PATH)
+      await flushPromises()
+      expect(fetchHashtagPosts).toHaveBeenLastCalledWith('読書会', null)
+      expectReposts(wrapper, 8, false)
+    })
+  })
 
   const contents = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) =>
     wrapper.findAll('[data-test="content"]').map((item) => item.text())
