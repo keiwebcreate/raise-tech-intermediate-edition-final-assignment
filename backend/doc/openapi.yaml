@@ -4607,6 +4607,117 @@ paths:
                   format: binary
               required:
               - file
+  "/api/media/videos":
+    post:
+      summary: videos
+      tags:
+      - Api::Media
+      responses:
+        '201':
+          description: 正しいトークンなら201
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: string
+                  uploadUrl:
+                    type: string
+                required:
+                - key
+                - uploadUrl
+        '401':
+          description: 未ログインは 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '403':
+          description: トークンなしは403
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 利用者が違えば USER_CHANGED の409
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: size が超過なら同じ422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                size:
+                  type: integer
+              required:
+              - size
   "/api/notifications":
     get:
       summary: index
@@ -4897,10 +5008,6 @@ paths:
                   type: string
                 content:
                   type: string
-                requestKey:
-                  type: string
-                bookId:
-                  type: integer
                 media:
                   type: array
                   items:
@@ -4916,20 +5023,25 @@ paths:
                       type: string
                     locationType:
                       type: string
-                    onlineUrl:
+                    venue:
                       type: string
                     capacity:
                       type: integer
                     deadlineAt:
+                      type: string
+                    onlineUrl:
                       type: string
                   required:
                   - title
                   - startsAt
                   - endsAt
                   - locationType
-                  - onlineUrl
                   - capacity
                   - deadlineAt
+                requestKey:
+                  type: string
+                bookId:
+                  type: integer
                 groupId:
                   type: integer
               required:
@@ -5024,7 +5136,9 @@ paths:
                       locationType:
                         type: string
                       venue:
-                        type: 'null'
+                        type:
+                        - string
+                        - 'null'
                       capacity:
                         type: integer
                       participantCount:
@@ -5185,6 +5299,24 @@ paths:
                 - code
                 - message
                 - errors
+        '500':
+          description: s3 障害は500で、投稿を残さない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/posts/{id}":
     delete:
       summary: destroy
@@ -5318,7 +5450,19 @@ paths:
                     - source
                   media:
                     type: array
-                    items: {}
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        key:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - type
+                      - key
+                      - url
                   event:
                     type:
                     - object
@@ -5505,16 +5649,16 @@ paths:
                   - title
                   - capacity
                   - onlineUrl
+                media:
+                  type: array
+                  items:
+                    type: string
                 content:
                   type: string
                 type:
                   type: string
                 groupId:
                   type: integer
-                media:
-                  type: array
-                  items:
-                    type: string
                 bookId:
                   type: 'null'
       responses:
@@ -5773,6 +5917,24 @@ paths:
                       required:
                       - field
                       - message
+                required:
+                - code
+                - message
+                - errors
+        '500':
+          description: s3 障害は500で、元の投稿を保つ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
                 required:
                 - code
                 - message
@@ -7304,7 +7466,19 @@ paths:
                               - source
                             media:
                               type: array
-                              items: {}
+                              items:
+                                type: object
+                                properties:
+                                  type:
+                                    type: string
+                                  key:
+                                    type: string
+                                  url:
+                                    type: string
+                                required:
+                                - type
+                                - key
+                                - url
                             event:
                               type:
                               - object
