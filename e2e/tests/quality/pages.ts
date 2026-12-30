@@ -14,6 +14,13 @@ import { commentBox, replyInput, writeComment, writeReply } from '../../fixtures
 import { follow, followButton, signUpAnother } from '../../fixtures/follows.ts'
 import { like, likeCount, likedUsers } from '../../fixtures/likes.ts'
 import {
+  originalPost,
+  pressRepost,
+  repostCount,
+  repostedUsers,
+  repostRow,
+} from '../../fixtures/reposts.ts'
+import {
   attachedBook,
   attachImages,
   bookPicker,
@@ -162,6 +169,44 @@ export async function openLikedUsers(page: Page) {
   await likedUsers(page).waitFor()
 }
 
+// M-02 に50文字の切れ目のない表示名とフォローボタンを並べる。
+export async function openRepostedUsers(page: Page) {
+  await signUp(page)
+  const text = longText()
+  await writePost(page, text)
+  const other = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+  try {
+    await other.page.goto('/')
+    await pressRepost(other.page, originalPost(other.page, text))
+  } finally {
+    await other.page.context().close()
+  }
+  await page.reload()
+  await repostCount(originalPost(page, text)).click()
+  await repostedUsers(page).waitFor()
+  await followButton(page, 'フォローする', other.user.username).waitFor()
+}
+
+async function openLongRepost(page: Page) {
+  test.slow()
+  await signUp(page)
+  const name = longGroupName()
+  const group = await createGroup(page, { name })
+  const text = longText()
+  await writeGroupPost(page, name, text)
+  const other = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+  try {
+    await other.page.goto(group.path)
+    await pressRepost(other.page, originalPost(other.page, text))
+  } finally {
+    await other.page.context().close()
+  }
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'すべて', exact: true }).click()
+  await repostRow(page, text).locator('[data-test="reposted-by"]').waitFor()
+  await repostRow(page, text).locator('[data-test="post-group"]').waitFor()
+}
+
 // はみ出しを確かめるための、500文字の説明（区切りのない英字も入れる）
 const longDescription = () =>
   `${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)}\n`.padEnd(500, '長い説明です。')
@@ -205,6 +250,19 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  { name: 'ホーム（50文字の英字の名前のリポストと長いグループ名）', open: openLongRepost },
+  { name: 'リポストしたユーザーの一覧（M-02）', open: openRepostedUsers },
+  {
+    name: '承認制のグループ（薄いリポストボタン）',
+    open: async (page) => {
+      await signUp(page)
+      const name = longGroupName()
+      await createGroup(page, { name, policy: 'approval' })
+      const text = longText()
+      await writeGroupPost(page, name, text)
+      await originalPost(page, text).locator('[data-test="repost"][aria-disabled="true"]').waitFor()
+    },
+  },
   ...(['requests', 'edit', 'members'] as const).map((tab): TargetPage => ({
     name: `グループの設定（${tab}タブ・長い名前・メンバー2人）`,
     open: async (page) => {
