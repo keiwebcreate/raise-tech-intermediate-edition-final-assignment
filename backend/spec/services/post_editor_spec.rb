@@ -1,5 +1,72 @@
 require "rails_helper"
 
+RSpec.describe PostEditor, "動画" do
+  self.use_transactional_tests = false
+  let(:user) { create(:user) }
+  let(:target) { create(:post, user: user) }
+
+  after do
+    Post.delete_all
+    User.delete_all
+  end
+
+  def submit_video(**attributes)
+    described_class.call(user: user, post_id: target.id, attributes: { media: [ video_key ], **attributes })
+  end
+
+  include_examples "投稿動画の保存と後始末"
+
+  it "画像を動画に替えて古い画像だけ消す" do
+    image = create(:post_medium, post: target)
+    result = submit_video
+    expect(result.media.sole.media_type).to eq("video")
+    expect(scheduled_keys).to eq([ [ image.s3_key ] ])
+  end
+
+  it "動画を画像に替えて古い動画だけ消す" do
+    video = create(:post_medium, post: target, media_type: "video", s3_key: "posts/2026/12/old.mp4")
+    expect(PostVideo).not_to receive(:store)
+    result = described_class.call(user: user, post_id: target.id, attributes: { media: [ tmp_image_key(user) ] })
+    expect(result.media.sole.media_type).to eq("image")
+    expect(scheduled_keys).to eq([ [ video.s3_key ] ])
+  end
+
+  it "動画を外すと古い動画だけ消す" do
+    video = create(:post_medium, post: target, media_type: "video", s3_key: "posts/2026/12/old.mp4")
+    expect(PostVideo).not_to receive(:store)
+    result = described_class.call(user: user, post_id: target.id, attributes: { media: [] })
+    expect(result.media).to be_empty
+    expect(scheduled_keys).to eq([ [ video.s3_key ] ])
+  end
+
+  [ false, true ].each do |send_media|
+    it "本文だけ直す（既存キー送信 #{send_media}）と動画は写さず調べずそのまま" do
+      video = create(:post_medium, post: target, media_type: "video", s3_key: "posts/2026/12/kept.mp4")
+      expect(PostVideo).not_to receive(:store)
+      expect(MediaStorage).not_to receive(:copy)
+      expect(MediaStorage).not_to receive(:download)
+      expect(VideoInspector).not_to receive(:call)
+      attributes = { content: "変更後" }
+      attributes[:media] = [ video.s3_key ] if send_media
+      result = described_class.call(user: user, post_id: target.id, attributes: attributes)
+      expect(result.media.sole).to have_attributes(media_type: "video", s3_key: video.s3_key)
+      expect(scheduled_keys).to be_empty
+    end
+  end
+
+  it "store 中に投稿が消えれば POST_NOT_FOUND で、正式キーを削除予約" do
+    target_id = target.id
+    allow(PostVideo).to receive(:store) do |_, to:|
+      stored_keys << to
+      Post.where(id: target_id).delete_all
+    end
+    expect { submit_video }.to raise_error(ApiError) { |error| expect(error.code).to eq("POST_NOT_FOUND") }
+    expect(stored_keys.size).to eq(1)
+    expect(scheduled_keys).to eq([ stored_keys ])
+    expect(Post.exists?(target_id)).to be(false)
+  end
+end
+
 # 投稿を直す（post.md 4.4・7.2）。本人だけ。送られた項目だけ変える
 RSpec.describe PostEditor do
   let(:user) { create(:user) }

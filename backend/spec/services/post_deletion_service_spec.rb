@@ -1,5 +1,18 @@
 require "rails_helper"
 
+RSpec.describe PostDeletionService, "動画の削除" do
+  it "投稿の動画キーを削除予約に入れ、ほかの投稿の動画を残す" do
+    user = create(:user)
+    post = create(:post, user: user)
+    video = create(:post_medium, post: post, media_type: "video", s3_key: "posts/2026/12/delete.mp4")
+    other = create(:post_medium, media_type: "video", s3_key: "posts/2026/12/keep.mp4")
+    expect { described_class.call(user: user, post_id: post.id) }
+      .to have_enqueued_job(S3ObjectsDeleteJob).with([ video.s3_key ])
+    expect(PostMedium.exists?(video.id)).to be(false)
+    expect(PostMedium.exists?(other.id)).to be(true)
+  end
+end
+
 RSpec.describe PostDeletionService, "通知（②）" do
   include EventNotificationHelpers
   before { event_notification_fixture }

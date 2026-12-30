@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.29 |
+| 版 | 1.30 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -151,11 +151,12 @@
 | もの | 送り方 | 置き場 |
 |---|---|---|
 | 投稿・記事・下書きの画像、アイコン、**本の表紙**（7.4） | 選んだときに、画面 → Rails（multipart）。Rails が中身を確かめ（Marcel）、縮小して WebP にし、S3 の一時置き場 `tmp/{利用者 ID}/…` に置く。返事は `{ key, url }` | 投稿や記録を保存するときに、一時置き場のキーを送る。サーバーは「自分の一時置き場のキーか」を確かめてから正式な場所へ移す |
-| 動画 | Rails が署名付き URL（期限15分）を作り、画面から S3 の一時置き場へ直接 PUT。そのあと Rails が ffprobe で長さ・形式を確かめる | 同上 |
+| 動画 | Rails が署名付き URL（期限15分）を作り、画面から S3 の一時置き場へ直接 PUT。返事は `{ key, uploadUrl }` | 投稿を保存するときに、一時置き場のキーを送る。サーバーは自分のキーか確かめたあと、手元へ1回だけ落とし、ffprobe で確かめ、ffmpeg で付録（撮った場所など）を消して詰め直し、正式な場所へ置く（`copy_object` は使わない） |
 
 - 見るための URL は、Rails が作る**期限付きの URL（1時間）**。DB にはキーだけを持つ（[database-design.md](database-design.md) 8章）
 - 版1.11：画像を受ける所は `TemporaryImage`（確かめる・縮める・置く）にまとめ、`PostImage`・`CoverImage` が種類・大きさ・文言を持つ。投稿への付け外しは `PostMediaChange`（キーを確かめる → 正式な場所へ写す → 行をロックして保存 → 確定のあとに古いファイルを消す。保存できなければ写した分を消す）。写すのはほかの項目をすべて確かめたあとで、S3 を待つ間は行をロックしない
 - 版1.13：アイコン（`IconImage`）は、真ん中を正方形に切ってから 400×400 にそろえる（小さい画像は切ったあとに広げる）。`TemporaryImage` は、1辺が 65,535px を超える画像も断り、縮めるのはプロセス全体で1枚ずつにする（終わるたびに `GC.start`。libvips のスレッドは1つ）。一時置き場のキーの確かめと写しは `TemporaryImage.own_key?`・`copy`（表紙とアイコンで使う）
+- 版1.30：動画の送る URL（`MediaStorage.upload_url`）は、大きさ（`content-length`）・種類・キー・期限を署名に入れる。**`whitelist_headers: [ "content-length" ]` を外さない**（SDK の初めの設定は大きさを署名に入れないので、外すと申告より大きいファイルを送れてしまう）。動画のキーは `tmp/{利用者 ID}/{16進32文字}.mp4` で、`PostVideo.own_key?` が確かめる（`TemporaryImage.own_key?` は広げない。アイコンと表紙に動画が通ってしまうため）。投稿への付け外しは、画像と同じ `PostMediaChange`
 
 ---
 
@@ -586,6 +587,10 @@ end
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
 | `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
+| `PostVideo` | `app/services/` | 動画の決まり（大きさ・種類・長さ・文言）。`start_upload`（送る URL を返す）・`own_key?`・`store`（大きさを見る → 手元へ1回だけ落とす → 確かめる → 付録を消す → 正式な場所へ `put`）（版1.30） | POST `/api/media/videos`・`PostMediaChange` | 大きさと長さの境目・大きすぎれば落とさない・落とすのは1回だけ・`copy_object` を呼ばない・途中で失敗しても一時ファイルが残らない |
+| `VideoInspector` | `app/lib/` | ffprobe で `major_brand`・映像の形式・長さを読む。合否は決めない（版1.30） | `PostVideo` | 本物の ffprobe で見本の値・壊れたファイルで例外を出さない・`-f mov` と `-protocol_whitelist file` |
+| `VideoCleaner` | `app/lib/` | ffmpeg で映像と音を作り直さずに詰め直し、付録を消す（`-c copy -map_metadata -1`）（版1.30） | `PostVideo` | **本物の ffmpeg で、位置情報と題名が消える**（`-map_metadata -1` を外すと赤になる）・映像と音は変わらない |
+| `VideoCommand` | `app/lib/` | ffprobe・ffmpeg を流す共通の所。配列で渡す・`timeout`（ffprobe 10秒・ffmpeg 15秒）・環境変数は `PATH` だけ・メモリーの上限 1GB・同時に1つ・道具がなければ `Unavailable`（500）（版1.30） | `VideoInspector`・`VideoCleaner` | 終了コードの扱い・秘密の環境変数を渡さない |
 
 ### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
 
@@ -1181,3 +1186,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.27 | 2026-12-28 | 通知の画面（#108）の反映：通知の2つの GET に `X-User-Id` を付ける（4.3） |
 | 1.28 | 2026-12-28 | 退会のサーバー（#107）の反映：退会の下見の並びと中身（3.7）・`AccountDeletionService`・`AccountDeletionPreview`・`WithdrawalPassword`・`ApiErrors` の `InvalidForeignKey`・`CommentTreeDeleter.delete_all_by`（5.1）・`withdraw_all` を退会から呼ぶ（5.2）・`FollowRemover` のやり直し（5.1） |
 | 1.29 | 2026-12-29 | リポストのサーバーの実装（#112）の反映：目印の種類（2.6）・TimelineItem（3.3）・作ったクラス（5.1）・タイムラインの読み方（5.4） |
+| 1.30 | 2026-12-30 | 動画のサーバー（#116）の反映：動画の送り方と確かめ方・送る URL の署名（2.8）・作ったクラス（5.1） |

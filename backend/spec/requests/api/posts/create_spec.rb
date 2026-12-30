@@ -1,5 +1,65 @@
 require "rails_helper"
 
+RSpec.describe "動画の投稿API", type: :request do
+  include GroupPostsHelpers
+  let(:user) { create(:user) }
+  before { sign_in(user) }
+
+  [ "normal", "event" ].each do |type|
+    it "#{type} 投稿の動画を201のmediaで返す" do
+      allow(PostVideo).to receive(:store)
+      params = { type: type, content: "動画", media: [ tmp_video_key(user) ] }
+      params[:event] = event_input.transform_keys { |key| key.to_s.camelize(:lower) } if type == "event"
+      post "/api/posts", params: params, as: :json
+      expect(response).to have_http_status(:created)
+      medium = PostMedium.sole
+      expect(response.parsed_body["media"]).to eq([ { "type" => "video", "key" => medium.s3_key,
+                                                       "url" => MediaStorage.url(medium.s3_key) } ])
+      expect(response.parsed_body["event"].present?).to be(type == "event")
+      expect(PostVideo).to have_received(:store).with(tmp_video_key(user), to: medium.s3_key).once
+    end
+  end
+
+  [ "MP4 の動画を選んでください", "動画は100MB・2分20秒までです" ].each do |message|
+    it "動画の検査エラー #{message} はmediaの422" do
+      allow(PostVideo).to receive(:store).and_raise(PostVideo::Rejected, message)
+      post "/api/posts", params: { type: "normal", content: "動画", media: [ tmp_video_key(user) ] }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "VALIDATION_ERROR",
+        "errors" => [ { "field" => "media", "message" => message } ])
+      expect(Post.count).to eq(0)
+    end
+  end
+
+  [ "画像と動画は一緒に投稿できません", "動画は1本までです" ].each do |message|
+    it "#{message} をmediaの422にする" do
+      keys = message.start_with?("画像") ? [ tmp_image_key(user), tmp_video_key(user) ] : [ tmp_video_key(user), tmp_video_key(user, "b") ]
+      post "/api/posts", params: { type: "normal", content: "動画", media: keys }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to eq([ { "field" => "media", "message" => message } ])
+      expect(Post.count).to eq(0)
+    end
+  end
+
+  it "一時動画がもうなければmediaの422" do
+    allow(PostVideo).to receive(:store).and_raise(MediaStorage::NotFound)
+    post "/api/posts", params: { type: "normal", content: "動画", media: [ tmp_video_key(user) ] }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body["errors"])
+      .to eq([ { "field" => "media", "message" => "画像・動画が見つかりません。選び直してください" } ])
+  end
+
+  [ :tool, :s3 ].each do |failure|
+    it "#{failure} 障害は500で、投稿を残さない" do
+      error = failure == :tool ? VideoCommand::Unavailable.new : Aws::S3::Errors::ServiceError.new(nil, "失敗")
+      allow(PostVideo).to receive(:store).and_raise(error)
+      post "/api/posts", params: { type: "normal", content: "動画", media: [ tmp_video_key(user) ] }, as: :json
+      expect(response).to have_http_status(:internal_server_error)
+      expect(Post.count).to eq(0)
+    end
+  end
+end
+
 # 投稿する（post.md 7.2）。細かい入力の確かめは PostCreator の spec に書き、ここは API の受け渡しを見る
 RSpec.describe "投稿の API：作る", type: :request do
   let(:user) { create(:user) }

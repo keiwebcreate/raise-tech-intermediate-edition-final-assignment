@@ -82,3 +82,57 @@ RSpec.describe MediaStorage do
     end
   end
 end
+
+RSpec.describe MediaStorage, "動画の直接送信と読み取り" do
+  it "ブラウザの住所で15分・大きさと種類を署名し、S3を呼ばない" do
+    original = Rails.configuration.x.s3
+    Rails.configuration.x.s3 = original.merge(endpoint: "http://s3:9090", public_endpoint: "http://127.0.0.1:9091")
+    described_class.reset!
+    url = URI.parse(described_class.upload_url("tmp/1/video.mp4", content_type: "video/mp4", size: 123))
+    expect([ url.host, url.port, url.path ]).to eq([ "127.0.0.1", 9091, "/hontomo-test/tmp/1/video.mp4" ])
+    expect(URI.decode_www_form(url.query).to_h).to include("X-Amz-Expires" => "900",
+      "X-Amz-SignedHeaders" => "content-length;content-type;host")
+    expect(described_class.client.api_requests).to be_empty
+  ensure
+    Rails.configuration.x.s3 = original
+    described_class.reset!
+  end
+
+  it "署名は大きさと種類を変えると変わる" do
+    freeze_time do
+      first = described_class.upload_url("tmp/1/video.mp4", content_type: "video/mp4", size: 123)
+      expect(described_class.upload_url("tmp/1/video.mp4", content_type: "video/mp4", size: 124)).not_to eq(first)
+      expect(described_class.upload_url("tmp/1/video.mp4", content_type: "video/quicktime", size: 123)).not_to eq(first)
+    end
+  end
+
+  it "head_object の content_length を返す" do
+    described_class.client.stub_responses(:head_object, content_length: 123)
+    expect(described_class.size("tmp/1/video.mp4")).to eq(123)
+    expect(described_class.client.api_requests.last[:params]).to include(bucket: "hontomo-test", key: "tmp/1/video.mp4")
+  end
+
+  it "get_object は response_target のファイルへ書く" do
+    described_class.client.stub_responses(:get_object, body: "video bytes")
+    Tempfile.create("download") do |file|
+      described_class.download("tmp/1/video.mp4", to: file.path)
+      expect(File.binread(file.path)).to eq("video bytes")
+      expect(described_class.client.api_requests.last[:params]).to include(bucket: "hontomo-test", key: "tmp/1/video.mp4")
+      expect(described_class.client.api_requests.last[:context][:response_target]).to eq(file.path)
+    end
+  end
+
+  [ "NoSuchKey", "NotFound" ].each do |error|
+    it "size の #{error} は NotFound" do
+      described_class.client.stub_responses(:head_object, error)
+      expect { described_class.size("missing") }.to raise_error(MediaStorage::NotFound)
+    end
+
+    it "download の #{error} は NotFound" do
+      described_class.client.stub_responses(:get_object, error)
+      Tempfile.create("missing") do |file|
+        expect { described_class.download("missing", to: file.path) }.to raise_error(MediaStorage::NotFound)
+      end
+    end
+  end
+end

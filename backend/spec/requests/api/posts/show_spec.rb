@@ -1,5 +1,20 @@
 require "rails_helper"
 
+RSpec.describe "保存した動画の詳細API", type: :request do
+  let(:user) { create(:user) }
+
+  it "動画を付けて保存した投稿の詳細でvideoとキーと閲覧URLを返す" do
+    allow(PostVideo).to receive(:store)
+    saved = PostCreator.call(user: user, attributes: { type: "normal", content: "動画", media: [ tmp_video_key(user) ] })
+    sign_in(user)
+    get "/api/posts/#{saved.id}"
+    expect(response).to have_http_status(:ok)
+    medium = saved.media.sole
+    expect(response.parsed_body["media"]).to eq([ { "type" => "video", "key" => medium.s3_key,
+                                                     "url" => MediaStorage.url(medium.s3_key) } ])
+  end
+end
+
 # 投稿の詳細（post.md 4.3・7.2）
 RSpec.describe "投稿の API：詳細", type: :request do
   let(:user) { create(:user) }
