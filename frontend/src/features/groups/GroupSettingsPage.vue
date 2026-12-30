@@ -7,6 +7,7 @@ import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { useLeaveGuard } from '@/shared/useLeaveGuard'
 import GroupEditForm from './GroupEditForm.vue'
 import GroupLoadState from './GroupLoadState.vue'
+import GroupMemberManager from './GroupMemberManager.vue'
 import GroupRequests from './GroupRequests.vue'
 import type { Group } from './groupsApi'
 import { useRouteGroup } from './useRouteGroup'
@@ -120,12 +121,20 @@ function onSaved(saved: Group) {
         />
       </section>
 
+      <!-- 別のタブにいる間の返事も伝えられるように、載せたままにする -->
       <section
         v-show="tab === 'members'"
         id="group-settings-panel-members"
         role="tabpanel"
         aria-labelledby="group-settings-tab-members"
-      ></section>
+      >
+        <GroupMemberManager
+          :key="group.id"
+          :active="tab === 'members'"
+          :visit="visit"
+          :show-not-found="showNotFound"
+        />
+      </section>
     </template>
   </GroupLoadState>
 
