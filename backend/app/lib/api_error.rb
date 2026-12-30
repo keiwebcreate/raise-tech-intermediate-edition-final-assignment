@@ -61,6 +61,11 @@ class ApiError < StandardError
     not_found(code: "DRAFT_NOT_FOUND", message: "この下書きは見つかりません")
   end
 
+  def self.draft_limit_reached
+    new(status: :conflict, code: "DRAFT_LIMIT_REACHED",
+        message: "下書きは20件までです。いらない下書きを削除してください")
+  end
+
   def self.comment_not_found
     not_found(code: "COMMENT_NOT_FOUND", message: "このコメントは見つかりません")
   end
