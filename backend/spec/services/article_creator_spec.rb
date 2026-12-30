@@ -96,6 +96,44 @@ RSpec.describe "ArticleCreator" do
     other = create(:post, request_key: "a" * 32)
     expect(submit(request_key: "a" * 32).id).not_to eq(other.id)
   end
+
+  [ false, true ].each do |with_draft|
+    it "画像コピー中に本人が退会したら外部キー違反を401にし、行もコピーも残さない（下書き#{with_draft ? 'あり' : 'なし'}）" do
+      draft = create(:article_draft, user: user) if with_draft
+      allow(TemporaryImage).to receive(:copy).and_wrap_original do |original, *args, **kwargs|
+        original.call(*args, **kwargs).tap do
+          on_another_connection { AccountDeletionService.call(user: user) }
+        end
+      end
+
+      User.cache do
+        expect(User.exists?(user.id)).to be(true)
+        expect { submit(draft_id: draft&.id, header_image_key: tmp_image_key(user)) }.to raise_error(ApiError) do |error|
+          expect(error.status).to eq(:unauthorized)
+          expect(error.code).to eq("UNAUTHENTICATED")
+          expect(error.cause).to be_a(ActiveRecord::InvalidForeignKey)
+        end
+      end
+
+      expect_user_gone(user.id)
+      expect([ Post.count, Article.count, ArticleDraft.count ]).to eq([ 0, 0, 0 ])
+      expect(s3_copies.size).to eq(1)
+      expect(scheduled_s3_keys).to contain_exactly(*s3_copies.map { |copy| copy[:params][:key] })
+    end
+  end
+
+  it "本人が残る別原因の外部キー違反は401に変えず、コピーを削除予約する" do
+    book = create(:book)
+    allow(TemporaryImage).to receive(:copy).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap { on_another_connection { Book.where(id: book.id).delete_all } }
+    end
+    expect { submit(book_id: book.id, header_image_key: tmp_image_key(user)) }
+      .to raise_error(ActiveRecord::InvalidForeignKey)
+    expect(User.exists?(user.id)).to be(true)
+    expect([ Post.count, Article.count ]).to eq([ 0, 0 ])
+    expect(s3_copies.size).to eq(1)
+    expect(scheduled_s3_keys).to contain_exactly(*s3_copies.map { |copy| copy[:params][:key] })
+  end
 end
 
 RSpec.describe "ArticleCreator 下書きからの公開（PR B）" do

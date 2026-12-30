@@ -4,6 +4,15 @@ RSpec.describe "退会の途中で下書きのグループが増える（PR B）
   include ArticleDraftHelpers
   include_context "記事の確定と後始末（PR A）"
 
+  around do |example|
+    deadlocks = Queue.new
+    listener = ->(*args) do
+      deadlocks << args.last[:sql] if args.last[:exception]&.first == "ActiveRecord::Deadlocked"
+    end
+    ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { example.run }
+    expect(deadlocks.size).to eq(0), "やり直し中のデッドロック: #{deadlocks.size}件"
+  end
+
   [ false, true ].each do |cached|
     it "ロックの間に増えた下書きのグループを最初からロックし直す（キャッシュ#{cached}）" do
       user = create(:user)

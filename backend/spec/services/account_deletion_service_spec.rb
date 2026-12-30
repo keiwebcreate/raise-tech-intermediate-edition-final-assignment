@@ -112,8 +112,9 @@ RSpec.describe "退会の本体（AccountDeletionService）" do
     Notification.where(notification_type: type).pluck(:recipient_id, :subject_text).sort
   end
 
-  # users を指す13本の外部キーのすべてに行がある状態と、残るはずのほかの人のもの
+  # users を指す外部キーのすべてに行がある状態と、残るはずのほかの人のもの
   def build_account
+    create(:article_draft, user: leaver)
     @owned_group = create(:group, id: 820_001, owner: leaver, name: "退会する人のグループ")
     [ alice, bob ].each { |user| create(:group_membership, group: @owned_group, user: user) }
     create(:group_membership, :pending, group: @owned_group, user: carol)
