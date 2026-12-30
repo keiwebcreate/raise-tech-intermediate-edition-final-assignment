@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-import { toApiError } from '@/shared/api/errors'
+import { ApiError, toApiError } from '@/shared/api/errors'
 import * as authApi from './authApi'
 
 // ログインの状態。画面を開いたとき・凍った画面が戻ったときに、サーバーに確かめる
@@ -9,8 +9,10 @@ export const useAuthStore = defineStore('auth', () => {
   const status = ref<'checking' | 'ready' | 'failed'>('checking')
   const user = ref<authApi.Me | null>(null)
   const sessionExpired = ref(false) // ログイン画面に「期限が切れました」を出すか
+  const withdrawn = ref(false) // ログイン画面に「退会しました」を出すか
 
   let checking: Promise<void> | null = null
+  let withdrawingId: number | null = null // 退会を送っている人の ID
 
   async function check() {
     status.value = 'checking'
@@ -39,6 +41,8 @@ export const useAuthStore = defineStore('auth', () => {
   function loggedInAs(me: authApi.Me) {
     user.value = me
     sessionExpired.value = false
+    withdrawn.value = false
+    withdrawingId = null // 前の退会の返事が捨てられて終わらなくても、次の期限切れを止めない
   }
 
   async function login(input: authApi.LoginInput) {
@@ -64,14 +68,35 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function expire() {
+    // 退会を送っている間は効かせない（先に user が空になると、届いた 204 が捨てられる）
+    if (withdrawingId !== null && withdrawingId === user.value?.id) return
     user.value = null
     sessionExpired.value = true
+    withdrawn.value = false
+  }
+
+  async function withdraw(password: string) {
+    if (!user.value) throw new ApiError(401, 'UNAUTHENTICATED', 'ログインしてください')
+    withdrawingId = user.value.id
+    try {
+      await authApi.withdraw(password)
+    } catch (error) {
+      withdrawingId = null
+      if (toApiError(error).status === 401) expire()
+      throw error
+    }
+    withdrawingId = null
+    // user が空になると画面が作り直されるので、ログイン画面に出す印を先に立てる
+    withdrawn.value = true
+    sessionExpired.value = false
+    user.value = null
   }
 
   return {
     status,
     user,
     sessionExpired,
+    withdrawn,
     ensureChecked,
     recheck,
     login,
@@ -79,5 +104,6 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     updateProfile,
     expire,
+    withdraw,
   }
 })

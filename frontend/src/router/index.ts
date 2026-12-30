@@ -69,6 +69,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/users/ProfileEditPage.vue'),
     meta: { title: 'プロフィールの編集' },
   },
+  // 退会（S-16。入口は S-06 のいちばん下）
+  {
+    path: '/settings/account',
+    name: 'account-deletion',
+    component: () => import('@/features/auth/AccountDeletionPage.vue'),
+    meta: { title: '退会', back: true },
+  },
   // グループの一覧（S-11）
   {
     path: '/groups',

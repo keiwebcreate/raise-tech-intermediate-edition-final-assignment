@@ -294,6 +294,56 @@ describe('プロフィールの編集（S-06）', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro'))
   })
 
+  describe('アカウントの退会', () => {
+    const link = () => body().get<HTMLAnchorElement>('[data-test="account-deletion-link"]')
+
+    it('いちばん下に、退会の画面へのリンク「アカウントの退会」を出す', async () => {
+      await open()
+
+      expect(link().element.tagName).toBe('A')
+      expect(link().text()).toBe('アカウントの退会')
+      expect(link().attributes('href')).toBe('/settings/account')
+      expect(
+        saveButton().element.compareDocumentPosition(link().element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+
+    it('プロフィールを読み込み中でも出す', async () => {
+      vi.mocked(usersApi.fetchProfile).mockReturnValue(new Promise(() => {}))
+
+      await mountScreen('/settings/profile')
+
+      expect(body().find('.v-skeleton-loader').exists()).toBe(true)
+      expect(link().attributes('href')).toBe('/settings/account')
+    })
+
+    it('プロフィールの読み込みに失敗しても出す', async () => {
+      vi.mocked(usersApi.fetchProfile).mockRejectedValue(
+        new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+
+      await mountScreen('/settings/profile')
+
+      expect(body().text()).toContain('読み込みに失敗しました')
+      expect(link().text()).toBe('アカウントの退会')
+    })
+
+    it('変えたまま押すと「編集内容を破棄しますか？」を出し、「キャンセル」で残る', async () => {
+      const { router } = await open()
+      await type('山田')
+
+      await link().trigger('click', { button: 0 })
+      await flushPromises()
+
+      expect(confirmOpen()).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/settings/profile')
+      await click('[data-test="cancel"]')
+      expect(router.currentRoute.value.path).toBe('/settings/profile')
+      expect(nameInput().element.value).toBe('山田')
+    })
+  })
+
   describe('離れるときの確認', () => {
     it.each([
       ['何も変えていない', async () => {}],

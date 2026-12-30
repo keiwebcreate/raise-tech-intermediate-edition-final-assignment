@@ -1,6 +1,11 @@
 import { test, type Page } from '@playwright/test'
 
 import {
+  deletionSection,
+  openAccountDeletion,
+  openWithdrawConfirm,
+} from '../../fixtures/account-deletion.ts'
+import {
   addManualBook,
   attachCover,
   candidate,
@@ -249,7 +254,51 @@ async function withApplicant(page: Page) {
   return { path, applicant: applicant.user }
 }
 
+// 退会の画面に、3つの一覧がすべて出る形を作る（50文字の英字のグループ名・長い題名・申し込み）
+async function openFullAccountDeletion(page: Page) {
+  const host = await signUpAnother(page)
+  try {
+    const applied = await writeEvent(host.page, eventValues({ title: longEventTitle() }))
+    const path = await openPost(host.page, applied.title)
+    await signUp(page, { ...newUser(), displayName: LONG_NAME })
+    await page.goto(path)
+    await apply(page)
+  } finally {
+    await host.page.context().close()
+  }
+  const name = longGroupName().replace(/\d/g, (digit) => String.fromCharCode(65 + Number(digit)))
+  await createGroup(page, { name })
+  await page.goto('/')
+  await writeEvent(page, eventValues({ title: longEventTitle() }))
+  await openAccountDeletion(page)
+  await deletionSection(page, 'deleted-groups').getByRole('listitem').waitFor()
+  await deletionSection(page, 'canceled-events').getByRole('listitem').waitFor()
+  await deletionSection(page, 'canceled-applications').getByRole('listitem').waitFor()
+}
+
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '退会（0件）',
+    open: async (page) => {
+      await signUp(page)
+      await openAccountDeletion(page)
+    },
+  },
+  {
+    name: '退会（50文字の英字のグループ名・長い題名・申し込みあり）',
+    open: async (page) => {
+      test.slow()
+      await openFullAccountDeletion(page)
+    },
+  },
+  {
+    name: '退会の確認',
+    open: async (page) => {
+      await signUp(page)
+      await openAccountDeletion(page)
+      await openWithdrawConfirm(page)
+    },
+  },
   { name: 'ホーム（50文字の英字の名前のリポストと長いグループ名）', open: openLongRepost },
   { name: 'リポストしたユーザーの一覧（M-02）', open: openRepostedUsers },
   {

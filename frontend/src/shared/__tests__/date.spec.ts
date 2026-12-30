@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatDeadline,
   formatEventPeriod,
+  formatEventStart,
   formatExact,
   formatMonth,
   formatRelative,
@@ -40,6 +41,17 @@ describe('イベントの日時（日本時間）', () => {
     ['2026-12-31T14:55:00Z', '2026年12月31日（木）23:55'],
   ])('締め切り %s は %s', (deadline, expected) => {
     expect(formatDeadline(deadline, '2027-01-10T05:00:00Z')).toBe(expected)
+  })
+})
+
+describe('formatEventStart', () => {
+  it.each([
+    ['2027-01-10T05:00:00Z', '2027年1月10日（日）14:00'],
+    ['2027-01-09T23:05:00Z', '2027年1月10日（日）8:05'], // 時の頭に 0 を付けない
+    // UTC では 2026年でも、日本時間では年が明けている（0時台は「24時」にしない）
+    ['2026-12-31T15:05:00Z', '2027年1月1日（金）0:05'],
+  ])('%s は、日本時間の「%s」', (startsAt, expected) => {
+    expect(formatEventStart(startsAt)).toBe(expected)
   })
 })
 
