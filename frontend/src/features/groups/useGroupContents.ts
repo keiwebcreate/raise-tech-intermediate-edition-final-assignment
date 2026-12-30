@@ -155,7 +155,10 @@ export function useGroupContents(clear: () => void) {
     } catch (failure) {
       // ほかのグループへ移ったあとや、もう空にした一覧の返事では、確かめない
       const current = at === visit() && count === resetCounts[name]
-      if (current && toApiError(failure).code === 'GROUP_MEMBERS_ONLY') await recheck(name)
+      const { code } = toApiError(failure)
+      if (current && code === 'GROUP_MEMBERS_ONLY') await recheck(name)
+      // 読んでいる間に消えた（はじめの読み込みでも続きでも）。前の名前を残さない
+      else if (current && code === 'GROUP_NOT_FOUND') showNotFound()
       throw failure
     }
   }
