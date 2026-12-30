@@ -37,6 +37,11 @@ Rails.application.routes.draw do
         patch ":id", action: :update, constraints: { id: /\d+/ }
         delete ":id", action: :destroy, constraints: { id: /\d+/ }
       end
+      # 記事（article.md 7.2）。読む・消すは、上の投稿の API
+      scope :articles, controller: :articles do
+        post "/", action: :create
+        patch ":id", action: :update, constraints: { id: /\d+/ }
+      end
       # イベントの申し込み・取り消し（event.md 7.2）。投稿の id で指す
       scope :posts, controller: :event_participations, constraints: { id: /\d+/ } do
         put ":id/participation", action: :update
@@ -128,6 +133,7 @@ Rails.application.routes.draw do
         patch "me", action: :update # 直せるのは自分だけ（ほかの人の名前への PATCH は作らない）
         get ":username", action: :show
         get ":username/posts", action: :posts
+        get ":username/articles", action: :articles
         get ":username/bookshelf", action: :bookshelf
         get ":username/following", action: :following
         get ":username/followers", action: :followers

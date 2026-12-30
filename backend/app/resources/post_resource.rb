@@ -14,6 +14,8 @@ class PostResource
     post.media.map { |medium| { type: medium.media_type, key: medium.s3_key, url: MediaStorage.url(medium.s3_key) } }
   end
   attribute(:event) { |post| post.event && EventSummaryResource.new(post.event, params: params).to_h }
+  # 記事のカード。ほかの投稿では article_card を読まない（1件だけ返すときに、SQL を増やさない）
+  attribute(:article) { |post| ArticleCardResource.new(post.article_card).to_h if post.article? && post.article_card }
   # グループの外の投稿は null
   attribute(:group) { |post| post.group && GroupOptionResource.new(post.group).to_h }
   attributes :created_at, :edited_at
