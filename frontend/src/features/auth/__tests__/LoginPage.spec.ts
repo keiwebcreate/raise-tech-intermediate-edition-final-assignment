@@ -117,6 +117,31 @@ describe('ログイン画面（S-01）', () => {
     expect(wrapper.text()).toContain(EXPIRED)
   })
 
+  it('退会して来たときは「退会しました」を知らせの欄で出し、期限切れの文は出さない', async () => {
+    // 期限切れの知らせと同じ形（type="info"・variant="tonal"）
+    const shape = ['v-alert', 'text-info', 'v-alert--variant-tonal']
+    const expired = await mountPage(LoginPage, '/login', true)
+    expect(expired.wrapper.get('.v-alert').classes()).toEqual(expect.arrayContaining(shape))
+
+    const { wrapper } = await mountPage(LoginPage, '/login', false, true)
+
+    // テストでは、v-alert に付けた data-test は外側の要素に付くので、目印と形は別々に見る
+    expect(wrapper.get('[data-test="withdrawn"]').text()).toBe('退会しました')
+    const alerts = wrapper.findAll('.v-alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]!.text()).toBe('退会しました')
+    expect(alerts[0]!.classes()).toEqual(expect.arrayContaining(shape))
+    expect(wrapper.text()).not.toContain(EXPIRED)
+  })
+
+  it('ふだんは、「退会しました」も期限切れの文も出さない', async () => {
+    const { wrapper } = await mountPage(LoginPage, '/login')
+
+    expect(wrapper.find('[data-test="withdrawn"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('退会しました')
+    expect(wrapper.text()).not.toContain(EXPIRED)
+  })
+
   it.each([
     [true, true],
     [false, false],

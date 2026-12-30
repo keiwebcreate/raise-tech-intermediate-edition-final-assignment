@@ -325,6 +325,40 @@ describe('AppLayout', () => {
     })
   })
 
+  describe('退会の画面（#122）', () => {
+    it.each([375, 1280])(
+      '幅 %i：ログイン必須のルートで、見出し「退会」と「←」を出す',
+      async (width) => {
+        const { wrapper, router } = await mountAt(width, '/settings/account')
+
+        expect(router.currentRoute.value.name).toBe('account-deletion')
+        expect(router.currentRoute.value.meta).toEqual({ title: '退会', back: true })
+        expect(wrapper.get('h1').text()).toBe('退会')
+        expect(wrapper.find('button[aria-label="戻る"]').exists()).toBe(true)
+        expect(wrapper.find('button[aria-label="メニューを開く"]').exists()).toBe(false)
+        // スマホの「＋」は、設定の画面と同じく出す
+        expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(width === 375)
+      },
+    )
+
+    it('メニューの項目は今のまま（退会は足さない。「設定」の行き先も変えない）', async () => {
+      const { wrapper, router } = await mountAt(1280, '/settings/account')
+
+      expect(router.currentRoute.value.name).toBe('account-deletion')
+      const links = wrapper.get('nav[aria-label="メニュー"]').findAll('a')
+      expect(links.map((link) => link.text())).toEqual([
+        'ホーム',
+        '検索',
+        'グループ',
+        '通知',
+        'イベント',
+        'プロフィール',
+        '設定',
+      ])
+      expect(links.at(-1)?.attributes('href')).toBe('/settings/profile')
+    })
+  })
+
   it('イベントはスマホの下に出さず、引き出しでプロフィールの前に出す', async () => {
     const { wrapper, router } = await mountAt(375)
     expect(wrapper.find('[data-test="bottom-menu"] a[href^="/events"]').exists()).toBe(false)
