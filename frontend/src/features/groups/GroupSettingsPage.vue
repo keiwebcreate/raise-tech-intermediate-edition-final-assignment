@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/features/auth/authStore'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { useLeaveGuard } from '@/shared/useLeaveGuard'
+import GroupDeleteSection from './GroupDeleteSection.vue'
 import GroupEditForm from './GroupEditForm.vue'
 import GroupLoadState from './GroupLoadState.vue'
 import GroupMemberManager from './GroupMemberManager.vue'
@@ -54,14 +55,16 @@ watch([group, () => route.query.tab], () => {
 })
 
 const editForm = useTemplateRef<InstanceType<typeof GroupEditForm>>('editForm')
+const deleteSection = useTemplateRef<InstanceType<typeof GroupDeleteSection>>('deleteSection')
+let deleted = false // グループを削除できた
 
 // 書きかけのまま、ほかの画面へ移るときに確かめる。
-// ログアウト・期限切れ（auth.user がいない）と、グループが見つからないときは聞かない
+// ログアウト・期限切れ（auth.user がいない）と、グループが見つからないとき・削除できたあとは聞かない
 const { confirming, discard } = useLeaveGuard(
-  () => state.value === 'ready' && auth.user !== null && editForm.value?.dirty === true,
+  () => !deleted && state.value === 'ready' && auth.user !== null && editForm.value?.dirty === true,
 )
 
-// 「破棄しますか？」を出している間に保存できた・グループがなくなったら、行こうとした画面へ
+// 「破棄しますか？」を出している間に保存できた・削除できた・グループがなくなったら、行こうとした画面へ
 function proceed() {
   if (confirming.value) discard()
 }
@@ -70,6 +73,13 @@ watch(state, (value) => value === 'notFound' && proceed())
 function onSaved(saved: Group) {
   group.value = saved
   proceed()
+}
+
+function onDeleted() {
+  deleted = true
+  if (confirming.value) return proceed()
+  // 置きかえて移る（「戻る」で、消えたグループの設定に来ないように）
+  void router.replace({ path: '/groups', query: { tab: 'joined' } })
 }
 </script>
 
@@ -115,9 +125,20 @@ function onSaved(saved: Group) {
           ref="editForm"
           :group="group"
           :active="tab === 'edit'"
+          :blocked="deleteSection?.deleting"
           :visit="visit"
           :show-not-found="showNotFound"
           @saved="onSaved"
+        />
+        <GroupDeleteSection
+          :key="group.id"
+          ref="deleteSection"
+          :group="group"
+          :active="tab === 'edit'"
+          :blocked="editForm?.submitting"
+          :visit="visit"
+          :show-not-found="showNotFound"
+          @deleted="onDeleted"
         />
       </section>
 
