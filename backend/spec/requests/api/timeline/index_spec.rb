@@ -5,6 +5,7 @@ RSpec.describe "記事の一覧 timeline（#120）", type: :request, openapi: fa
 end
 
 RSpec.describe "保存した動画のタイムラインAPI", type: :request do
+  around { |example| freeze_time { example.run } } # 署名付き URL を比べるため、時刻を固定する
   include GroupPostsHelpers
   let(:user) { create(:user) }
 

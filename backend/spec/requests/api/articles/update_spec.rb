@@ -6,6 +6,25 @@ RSpec.describe "記事の編集 API", type: :request do
   let(:article) { published_article(user: user) }
   before { sign_in(user) }
 
+  it "見出し画像・本文・本を変えると 200" do
+    book = create(:book)
+    header_key = tmp_image_key(user, "a")
+    body_key = tmp_image_key(user, "b")
+    patch "/api/articles/#{article.post_id}", params: { headerImageKey: header_key, bookId: book.id, blocks: [
+      { "type" => "heading", "text" => "見出し" }, paragraph, { "type" => "quote", "text" => "引用" },
+      { "type" => "list", "items" => [ "項目1", "項目2" ] }, image_block(body_key, "説明")
+    ] }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect_article_card(response.parsed_body, article.reload)
+    expect(article.title).to eq("記事の題名")
+    expect(article.image_keys).to all(start_with("articles/"))
+    expect(article.image_keys.size).to eq(2)
+    expect(article.blocks.map { |block| block.fetch("type") }).to eq(%w[heading paragraph quote list image])
+    expect(article.post.book_id).to eq(book.id)
+    expect(response.parsed_body.fetch("book")).to include("id" => book.id)
+    expect(response.parsed_body.fetch("editedAt")).to be_present
+  end
+
   it "200 はカードだけで、送っていない本文は保つ" do
     patch "/api/articles/#{article.post_id}", params: { title: "変更" }, as: :json
     expect(response).to have_http_status(:ok)

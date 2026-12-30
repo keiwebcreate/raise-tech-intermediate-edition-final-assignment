@@ -74,6 +74,8 @@ RSpec.describe "記事の同時操作（PR A）" do
         end
       end
     end
+    # S3 の接続を先に作る。2つのスレッドが同時に作ると、片方の接続に残るコピーの記録が s3_copies から見えない
+    MediaStorage.client
     outcomes = at_once(*Array.new(2) do
       lambda do
         result = ArticleCreator.call(user: user, attributes: attributes)

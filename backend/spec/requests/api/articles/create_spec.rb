@@ -14,6 +14,17 @@ RSpec.describe "記事の公開 API", type: :request do
     expect(response.parsed_body).to eq("code" => code, "message" => message, "errors" => errors)
   end
 
+  it "グループ・本・requestKey を付けて公開すると 201" do
+    group = create(:group)
+    create(:group_membership, group: group, user: user)
+    book = create(:book)
+    submit(groupId: group.id, bookId: book.id, requestKey: "b" * 32)
+    expect(response).to have_http_status(:created)
+    expect(Post.sole).to have_attributes(group_id: group.id, book_id: book.id, request_key: "b" * 32)
+    expect(response.parsed_body.fetch("group")).to include("id" => group.id)
+    expect(response.parsed_body.fetch("book")).to include("id" => book.id)
+  end
+
   it "201 は Post の正確な項目と ArticleCard。blocks は返さない" do
     submit(headerImageKey: tmp_image_key(user), blocks: [
       { "type" => "heading", "text" => "見出し" }, paragraph, { "type" => "quote", "text" => "引用" },
