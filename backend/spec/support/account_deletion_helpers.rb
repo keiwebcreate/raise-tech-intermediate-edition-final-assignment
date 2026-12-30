@@ -7,6 +7,7 @@ module AccountDeletionHelpers
 
   # users を指す外部キー（表と列）。増えたら、下の文を出してテストが落ちる
   USER_REFERENCES = [
+    %w[article_drafts user_id],
     %w[bookshelf_entries user_id], %w[comment_likes user_id], %w[comments user_id],
     %w[event_participations user_id], %w[follows follower_id], %w[follows following_id],
     %w[group_memberships user_id], %w[groups owner_id], %w[notifications actor_id],
