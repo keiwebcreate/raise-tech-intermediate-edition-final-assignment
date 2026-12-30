@@ -20,7 +20,7 @@ const isReply = (response: Response, path: string, method: string) =>
   new URL(response.url()).pathname === path && response.request().method() === method
 
 const TO_APPROVAL =
-  '参加方法を「承認制」に変えますか？ これまでの投稿もメンバーだけが見られるようになります。メンバーでない人のイベントの申し込みは取り消しになり、本人に通知します'
+  '参加方法を「承認制」に変えますか？ これまでの投稿もメンバーだけが見られるようになります。リポストは消え、メンバーでない人のイベントの申し込みは取り消しになり、本人に通知します'
 const TO_OPEN =
   '参加方法を「誰でも入れる」に変えますか？ これまでの投稿も、ログインしている全員が見られるようになります。承認待ちの人は、全員メンバーになります'
 

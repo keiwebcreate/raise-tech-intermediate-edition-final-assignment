@@ -6,7 +6,7 @@ import { api } from '@/shared/api/client'
 import type { CursorPage } from '@/shared/useCursorList'
 
 // 投稿の API（docs/features/post.md 7.2、形は detailed-design.md 3.3）。
-// 返事の項目は、機能ができた分だけ（リポストの数などは、それぞれの機能で足す）
+// 返事の項目は、機能ができた分だけ
 // 画像・動画。url は期限付き（1時間）
 export type Media = { type: 'image' | 'video'; key: string; url: string }
 
@@ -26,6 +26,9 @@ export type Post = {
   likeCount: number
   liked: boolean // 見ている自分がいいねしたか
   commentCount: number // 投稿に直接付いたコメントだけ
+  repostCount: number
+  reposted: boolean // 見ている自分がリポストしたか
+  canRepost: boolean // グループの外か、誰でも入れるグループの投稿なら true
 }
 
 // 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い。

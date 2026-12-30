@@ -7,6 +7,7 @@ import {
   mdiDotsHorizontal,
   mdiLockOutline,
   mdiPencilOutline,
+  mdiRepeatVariant,
 } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -19,6 +20,7 @@ import { canCallOff, canEdit } from '@/features/events/eventStatus'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
+import RepostButton from '@/features/reposts/RepostButton.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError, type ApiError } from '@/shared/api/errors'
 import { isCardClick } from '@/shared/cardClick'
@@ -32,8 +34,14 @@ import { deletePost, fetchPost, type Post, type PostDetail } from './postsApi'
 import PostMediaGrid from './PostMediaGrid.vue'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形。
-// hideGroup は、グループのページの一覧で「グループ名」を出さない
-const props = defineProps<{ post: Post | PostDetail; detail?: boolean; hideGroup?: boolean }>()
+// hideGroup は、グループのページの一覧で「グループ名」を出さない。
+// repostedBy は、一覧のリポストの行で、リポストした人を渡す
+const props = defineProps<{
+  post: Post | PostDetail
+  detail?: boolean
+  hideGroup?: boolean
+  repostedBy?: Post['author']
+}>()
 // comment：詳細で吹き出しを押した（コメントの入力欄へ移る）。
 // event-change・event-stale：申し込み・取り消しの返事が来た・読み直してほしい
 const emit = defineEmits<{
@@ -52,6 +60,14 @@ const router = useRouter()
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
 const auth = useAuthStore()
+
+const repostedLabel = computed(() => {
+  const { repostedBy } = props
+  if (!repostedBy) return ''
+  return repostedBy.id === auth.user?.id
+    ? 'リポストしました'
+    : `${repostedBy.displayName}さんがリポスト`
+})
 
 const confirming = ref(false)
 const removing = ref(false)
@@ -226,16 +242,26 @@ async function remove() {
 
     <div class="body">
       <RouterLink
+        v-if="repostedBy"
+        :to="`/users/${repostedBy.username}`"
+        class="context muted"
+        data-test="reposted-by"
+      >
+        <v-icon :icon="mdiRepeatVariant" size="16" />
+        <span class="context-name">{{ repostedLabel }}</span>
+      </RouterLink>
+
+      <RouterLink
         v-if="post.group && !hideGroup"
         :to="`/groups/${post.group.id}`"
-        class="group muted"
+        class="context muted"
         data-test="post-group"
         :aria-label="
           post.group.joinPolicy === 'approval' ? `${post.group.name}（承認制）` : undefined
         "
       >
         <v-icon :icon="mdiAccountGroup" size="16" />
-        <span class="group-name">{{ post.group.name }}</span>
+        <span class="context-name">{{ post.group.name }}</span>
         <v-icon v-if="post.group.joinPolicy === 'approval'" :icon="mdiLockOutline" size="14" />
       </RouterLink>
 
@@ -339,6 +365,7 @@ async function remove() {
         >
           {{ post.commentCount }}
         </v-btn>
+        <RepostButton :post="post" />
         <LikeButton :post="post" />
       </div>
     </div>
@@ -387,11 +414,13 @@ async function remove() {
   flex: 1;
   min-width: 0;
 }
-/* 長いグループ名は折り返す */
-.group {
-  display: inline-flex;
+/* カードの上の「リポストした人」と「グループ名」。長い名前は折り返す。
+   2つ並ぶときも縦に積み、押せるのは文字の幅だけにする */
+.context {
+  display: flex;
   align-items: flex-start;
   gap: 4px;
+  width: fit-content;
   max-width: 100%;
   min-height: 24px; /* 押せる広さ */
   font-size: 0.8125rem;
@@ -399,14 +428,14 @@ async function remove() {
   line-height: 1.5;
   text-decoration: none;
 }
-.group:hover .group-name {
+.context:hover .context-name {
   text-decoration: underline;
 }
-.group .v-icon {
+.context .v-icon {
   flex: none;
   margin-top: 2px;
 }
-.group-name {
+.context-name {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -450,6 +479,7 @@ async function remove() {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap; /* 320px で数が多いとき、はみ出させない */
   align-items: center;
   gap: 16px;
   margin: 4px 0 -4px -4px; /* 左端の絵を、本文の左の端にそろえる */

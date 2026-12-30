@@ -2,9 +2,9 @@ import { computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useFollowStore } from '@/features/follows/followStore'
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { onPostEvent } from '@/features/posts/postEvents'
 import { fetchGroupEvents, fetchGroupPosts, type Post } from '@/features/posts/postsApi'
+import { usePostReactions } from '@/features/posts/usePostReactions'
 import { toApiError } from '@/shared/api/errors'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
@@ -22,7 +22,7 @@ export function useGroupContents(clear: () => void) {
   const route = useRoute()
   const router = useRouter()
   const follows = useFollowStore()
-  const likes = usePostLikeStore()
+  const reactions = usePostReactions()
   const pageTitle = usePageTitleStore()
 
   // タブは URL の tab。ない・知らない値は「投稿」
@@ -31,11 +31,11 @@ export function useGroupContents(clear: () => void) {
     return value === 'events' || value === 'members' ? value : 'posts'
   })
 
-  // 投稿の一覧を読み、いいねの状態を覚える
+  // 投稿の一覧を読み、いいねとリポストの状態を覚える
   async function learnedPosts(read: () => Promise<CursorPage<Post>>) {
-    const mark = likes.mark()
+    const mark = reactions.mark()
     const page = await read()
-    likes.learn(page.items, mark)
+    reactions.learn(page.items, mark)
     return page
   }
 

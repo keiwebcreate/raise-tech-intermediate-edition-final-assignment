@@ -7,16 +7,16 @@ import type { EventDetail } from '@/features/events/eventsApi'
 import { toApiError } from '@/shared/api/errors'
 import { useGoBack } from '@/shared/layout/useGoBack'
 import { useFollowStore } from '@/features/follows/followStore'
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from './PostCard.vue'
 import { onPostEvent } from './postEvents'
 import { fetchPost, type Post, type PostDetail } from './postsApi'
+import { usePostReactions } from './usePostReactions'
 
 // 投稿の詳細（S-04）。下に、コメント欄を出す
 const route = useRoute()
 const goBack = useGoBack()
 const follows = useFollowStore()
-const likes = usePostLikeStore()
+const reactions = usePostReactions()
 
 // ほかの画面へ移る途中は null
 const postId = computed(() => (route.name === 'post' ? Number(route.params.id) : null))
@@ -31,12 +31,12 @@ async function read(id: number) {
   generation += 1
   const current = generation
   const followMark = follows.mark()
-  const likeMark = likes.mark()
+  const reactionMark = reactions.mark()
   try {
     const found = await fetchPost(id)
     if (current !== generation) return
     follows.learn([found.author], followMark)
-    likes.learn([found], likeMark)
+    reactions.learn([found], reactionMark)
     post.value = found
     state.value = 'ready'
   } catch (failure) {

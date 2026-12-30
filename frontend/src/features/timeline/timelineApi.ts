@@ -4,7 +4,10 @@ import type { CursorPage } from '@/shared/useCursorList'
 
 // タイムラインの API（docs/features/timeline.md 7章）
 export type TimelineTab = 'all' | 'following' | 'groups'
-export type TimelineItem = { kind: 'post'; post: Post }
+// repost は「〇〇さんがリポスト」の行。post は元の投稿
+export type TimelineItem =
+  | { kind: 'post'; post: Post }
+  | { kind: 'repost'; post: Post; repostedBy: Post['author']; repostedAt: string }
 
 export async function fetchTimeline(
   tab: TimelineTab,

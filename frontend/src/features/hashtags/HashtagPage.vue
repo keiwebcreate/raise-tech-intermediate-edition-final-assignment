@@ -2,10 +2,10 @@
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
 import { fetchHashtagPosts, type Post } from '@/features/posts/postsApi'
+import { usePostReactions } from '@/features/posts/usePostReactions'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useCursorList } from '@/shared/useCursorList'
@@ -13,7 +13,7 @@ import { hashtagNames, normalizeHashtagQuery } from './hashtagText'
 
 // ハッシュタグの投稿一覧（S-10。hashtag.md 4.2）
 const route = useRoute()
-const likes = usePostLikeStore()
+const reactions = usePostReactions()
 const pageTitle = usePageTitleStore()
 
 // URL の言葉をそろえたもの。ほかの画面へ移る途中は null
@@ -26,9 +26,9 @@ const { items, status, loadingMore, moreError, hasMore, load, loadMore } = useCu
   async (cursor) => {
     // ハッシュタグになれない言葉の投稿はないので、呼ばない（「..」が URL の段として読まれないようにもする）
     if (hashtagNames(`#${shown}`)[0] !== shown) return { items: [], nextCursor: null }
-    const mark = likes.mark()
+    const mark = reactions.mark()
     const page = await fetchHashtagPosts(shown, cursor)
-    likes.learn(page.items, mark)
+    reactions.learn(page.items, mark)
     return page
   },
 )

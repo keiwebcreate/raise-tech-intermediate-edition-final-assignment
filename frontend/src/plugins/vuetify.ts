@@ -14,6 +14,7 @@ const hontomo = {
     surface: '#FFFFFF',
     'on-surface': '#1F2430',
     error: '#B3261E',
+    success: '#2F7D5B', // リポスト済みの緑（モックアップの --open）
   },
   // 入力欄の項目名などの薄い文字。初期の濃さだと、白の上でコントラスト 4.5:1 に届かない
   variables: { 'medium-emphasis-opacity': 0.72 },
