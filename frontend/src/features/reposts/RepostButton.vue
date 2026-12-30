@@ -96,4 +96,11 @@ watch(listOpen, async (open) => {
 [aria-disabled='true'] {
   opacity: 0.4;
 }
+/* キーボードの枠まで薄くならないように、フォーカスの間は絵だけを薄くする */
+[aria-disabled='true']:focus-visible {
+  opacity: 1;
+}
+[aria-disabled='true']:focus-visible :deep(.v-icon) {
+  opacity: 0.4;
+}
 </style>
