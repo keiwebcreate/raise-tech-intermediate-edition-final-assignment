@@ -2,6 +2,8 @@
 # 画面が S3 の一時置き場へ直接送り、投稿を保存するときに確かめてから、正式な場所へ置く
 class PostVideo
   MAX_BYTES = 100.megabytes
+  # 詰め直したあとの上限。書き出しの上限（VideoCommand）と同じ
+  MAX_CLEANED_BYTES = VideoCommand::FILE_SIZE_LIMIT
   MAX_SECONDS = 140
   TYPE_MESSAGE = "MP4 の動画を選んでください"
   LIMIT_MESSAGE = "動画は100MB・2分20秒までです"
@@ -38,14 +40,15 @@ class PostVideo
       Tempfile.create([ "cleaned", ".mp4" ]) do |cleaned|
         raise Rejected, TYPE_MESSAGE unless VideoCleaner.call(from: original.path, to: cleaned.path)
 
+        check_size(File.size(cleaned.path), max_bytes: MAX_CLEANED_BYTES)
         File.open(cleaned.path, "rb") { |file| MediaStorage.put(key: to, body: file, content_type: CONTENT_TYPE) }
       end
     end
   end
 
-  def self.check_size(bytes)
+  def self.check_size(bytes, max_bytes: MAX_BYTES)
     raise Rejected, TYPE_MESSAGE if bytes.zero?
-    raise Rejected, LIMIT_MESSAGE if bytes > MAX_BYTES
+    raise Rejected, LIMIT_MESSAGE if bytes > max_bytes
   end
 
   # 中身の確かめ（info は読めなければ nil）。MP4 でないもの（MOV は "qt  "・3GPP は "3g…"）と、H.264 でないものを断る

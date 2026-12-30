@@ -9,6 +9,8 @@ class VideoCommand
   # 同時に流すのは、プロセス全体で1つ（S3 から落とす・上げる間は持たない）
   LOCK = Thread::Mutex.new
   MEMORY_LIMIT = 1.gigabyte
+  # 書き出すファイルの大きさの上限。詰め直しで少し増えても正しい動画が通るよう、100MB より少し大きくする
+  FILE_SIZE_LIMIT = 105.megabytes
   # timeout がコマンドを流せなかったときの終了コード（125：timeout の失敗・126：実行できない・127：ない）
   UNAVAILABLE_CODES = [ 125, 126, 127 ].freeze
 
@@ -16,7 +18,7 @@ class VideoCommand
   def self.run(*command, seconds:)
     stdout, _stderr, status = LOCK.synchronize do
       Open3.capture3({ "PATH" => ENV["PATH"] }, "timeout", "--kill-after=1", seconds.to_s, *command,
-                     unsetenv_others: true, rlimit_as: MEMORY_LIMIT)
+                     unsetenv_others: true, rlimit_as: MEMORY_LIMIT, rlimit_fsize: FILE_SIZE_LIMIT)
     end
     raise Unavailable, "#{command.first} を実行できません" if UNAVAILABLE_CODES.include?(status.exitstatus)
 
