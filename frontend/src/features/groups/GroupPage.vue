@@ -61,6 +61,7 @@ const {
   posts,
   events,
   members,
+  startRead,
   renew,
   change,
   forget,
@@ -101,25 +102,31 @@ function onAction() {
   else if (action.value && action.value !== 'settings') void send(action.value)
 }
 
-// 「退会する」：取り消しになる申し込みの数を出すので、グループを読み直してから確かめる
+// 「退会する」：取り消しになる申し込みの数を出すので、グループを読み直してから確かめる。
+// 返事を待つ間に、あとから始めた読み直しが画面に入ったら、この返事は使わず、確認も開かない
 async function askToLeave() {
   if (acting.value) return
   const asked = visit()
+  const { number, outdated } = startRead()
   acting.value = true
   checkFailed.value = false
   try {
     const latest = await fetchGroup(asked.id, { verifyUser: true })
     if (asked !== visit()) return
-    if (latest.myStatus === 'member') {
-      renew(latest)
-      openConfirm(latest)
-      return
+    if (!outdated()) {
+      if (latest.myStatus === 'member') {
+        renew(latest, number)
+        openConfirm(latest)
+        return
+      }
+      change(latest, number) // もうメンバーでないので、確かめずに画面を新しくする
     }
-    change(latest) // もうメンバーでないので、確かめずに画面を新しくする
   } catch (failure) {
     if (asked !== visit()) return
-    if (toApiError(failure).code === 'GROUP_NOT_FOUND') showNotFound()
-    else checkFailed.value = true
+    if (!outdated()) {
+      if (toApiError(failure).code === 'GROUP_NOT_FOUND') showNotFound()
+      else checkFailed.value = true
+    }
   }
   acting.value = false
   await focusAction()
@@ -160,27 +167,33 @@ async function send(kind: Sendable) {
 }
 
 // 参加・申請・取り下げ・退会ができた
-function finish(kind: Sendable, after: Group) {
+function finish(kind: Sendable, after: Group, number?: number) {
   leftByChoice.value = kind === 'leave'
-  change(after)
+  change(after, number)
   const message = doneMessage(kind, after)
   if (message) snackbar.show(message)
 }
 
 // 退会の返事が届かなかった。済んでいることがあるので、1回だけ確かめる（退会は送り直さない）
 async function checkLeft(asked: ReturnType<typeof visit>, error: ApiError) {
+  const { number, outdated } = startRead()
   try {
     const latest = await fetchGroup(asked.id, { verifyUser: true })
     if (asked !== visit()) return
-    if (!isMember(latest)) return finish('leave', latest)
-    renew(latest)
+    if (!outdated()) {
+      if (!isMember(latest)) return finish('leave', latest, number)
+      renew(latest, number)
+    }
   } catch (failure) {
     if (asked !== visit()) return
-    if (toApiError(failure).code === 'GROUP_NOT_FOUND') return showNotFound()
-    // 承認制は、抜けたかもしれない人の画面に中身を残さない
-    if (group.value?.joinPolicy === 'approval') forget()
+    if (!outdated()) {
+      if (toApiError(failure).code === 'GROUP_NOT_FOUND') return showNotFound()
+      // 承認制は、抜けたかもしれない人の画面に中身を残さない
+      if (group.value?.joinPolicy === 'approval') forget()
+    }
   }
-  snackbar.show(actionFailureMessage(error))
+  // あとの読み直しで、もう外れていると分かっていたら、失敗の文は出さない
+  if (group.value && isMember(group.value)) snackbar.show(actionFailureMessage(error))
 }
 
 // 押したあと、フォーカスの行き先がなくなっていたら、新しいボタンへ移す（ほかの所にあれば動かさない）

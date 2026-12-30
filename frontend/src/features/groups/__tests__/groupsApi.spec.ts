@@ -5,6 +5,7 @@ import { api, identifyUser } from '@/shared/api/client'
 import {
   approveRequest,
   createGroup,
+  deleteGroup,
   exploreGroups,
   fetchGroup,
   fetchPostableGroups,
@@ -14,6 +15,8 @@ import {
   joinGroup,
   leaveGroup,
   rejectRequest,
+  removeGroupMember,
+  updateGroup,
 } from '../groupsApi'
 import { group, joinRequest, member } from './fixtures'
 
@@ -169,5 +172,40 @@ describe('グループの API（group.md 7章）', () => {
       '/api/groups/5/members/a%2Fb%3Fc',
       '/api/groups/5/requests/a%2Fb%3Fc',
     ])
+  })
+
+  describe('管理者の操作（#114）', () => {
+    it.each([
+      ['名前だけ', { name: '新しい名前' }],
+      ['説明を消す（null を送る）', { description: null }],
+      ['参加方法だけ', { joinPolicy: 'approval' as const }],
+      ['全部', { name: '新しい名前', description: '1行目\n2行目', joinPolicy: 'open' as const }],
+    ])('updateGroup は PATCH /groups/{id} に、渡した項目だけを送る（%s）', async (_name, patch) => {
+      await expect(updateGroup(5, patch)).resolves.toEqual(group())
+
+      expect(sent).toStrictEqual([
+        { method: 'patch', path: '/api/groups/5', query: {}, body: patch },
+      ])
+    })
+
+    it('deleteGroup は DELETE /groups/{id}', async () => {
+      reply = ''
+
+      await expect(deleteGroup(5)).resolves.toBeUndefined()
+
+      expect(sent).toEqual([request('delete', '/api/groups/5')])
+    })
+
+    it.each([
+      ['hanako', 'hanako'],
+      ['Hana_Ko99', 'Hana_Ko99'],
+      ['a/b?c#d', 'a%2Fb%3Fc%23d'],
+    ])('removeGroupMember：ユーザー名 %s を URL に入れて DELETE', async (username, encoded) => {
+      reply = ''
+
+      await expect(removeGroupMember(5, username)).resolves.toBeUndefined()
+
+      expect(sent).toEqual([request('delete', `/api/groups/5/members/${encoded}`)])
+    })
   })
 })

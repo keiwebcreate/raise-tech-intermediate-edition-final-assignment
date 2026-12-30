@@ -13,6 +13,7 @@ import {
   validateEvent,
 } from '@/features/events/eventForm'
 import EventFields from '@/features/events/EventFields.vue'
+import { emitGroupRefused } from '@/features/groups/groupEvents'
 import type { GroupOption } from '@/features/groups/groupsApi'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
@@ -201,7 +202,11 @@ async function create(input: Parameters<typeof createPost>[0]) {
   } catch (error) {
     if (toApiError(error).code === 'NOT_GROUP_MEMBER') {
       if (props.fixedGroup) emit('refused')
-      else await placeField.value?.reload()
+      else {
+        // 後ろでそのグループのページが開いていれば、読み直せるように
+        if (input.groupId !== undefined) emitGroupRefused(input.groupId)
+        await placeField.value?.reload()
+      }
     }
     throw error
   }
