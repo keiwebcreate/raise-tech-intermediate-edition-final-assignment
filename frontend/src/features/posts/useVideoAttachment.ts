@@ -13,6 +13,8 @@ export type AttachedVideo = {
   progress: number // 0〜100
 }
 
+export const ONE_VIDEO_MESSAGE = '動画は1本までです'
+
 // 投稿の入力欄の動画（1本だけ）。選ぶとすぐに送る。initial は編集する投稿に付いている動画
 export function useVideoAttachment(initial?: Media) {
   const video = shallowRef<AttachedVideo | null>(
@@ -89,7 +91,7 @@ export function useVideoAttachment(initial?: Media) {
 
   async function add(selected: File) {
     if (video.value && video.value.status !== 'rejected') {
-      error.value = '動画は1本までです'
+      error.value = ONE_VIDEO_MESSAGE
       return
     }
     const invalid = videoFileError(selected)

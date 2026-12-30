@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { mdiBookPlusOutline, mdiClose, mdiImageOutline } from '@mdi/js'
+import { mdiBookPlusOutline, mdiClose, mdiImageOutline, mdiVideoOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
 
 import BookCover from '@/features/books/BookCover.vue'
@@ -24,13 +24,15 @@ import RemainingCount from '@/shared/RemainingCount.vue'
 import { createRequestKey } from '@/shared/requestKey'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
+import AttachedVideo from './AttachedVideo.vue'
 import { placeHint, type DroppedPlace } from './placeHint'
 import { emitPostEvent } from './postEvents'
-import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
+import { IMAGE_TYPES, POST_MAX_LENGTH, VIDEO_TYPE } from './postLimits'
 import PostPlaceField from './PostPlaceField.vue'
 import { createPost, updatePost, type Post, type PostDetail } from './postsApi'
 import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
+import { ONE_VIDEO_MESSAGE, useVideoAttachment } from './useVideoAttachment'
 
 // 投稿の入力欄（タイムラインとグループのページの上の欄と、M-01 で共用）。post があれば編集。
 // initialBook・initialContent・initialGroup・initialEvent は、新しい投稿にはじめから入れておくもの。
@@ -70,28 +72,101 @@ const initial = props.post?.content ?? props.initialContent ?? ''
 const content = ref(initial)
 const trimmed = computed(() => trimContent(content.value))
 const remaining = computed(() => POST_MAX_LENGTH - countCharacters(trimmed.value))
-const attachments = useImageAttachments(props.post?.media)
+// 投稿に付けるのは、画像4枚までか、動画1本（混ぜない）
+const MIXED_MESSAGE = '画像と動画は一緒に投稿できません'
+const media = props.post?.media ?? []
+const attachments = useImageAttachments(media.filter((item) => item.type === 'image'))
 const { images, uploading } = attachments
+const videoAttachment = useVideoAttachment(media.find((item) => item.type === 'video'))
+const { video, changed: videoChanged, blocked: videoBlocked } = videoAttachment
 const { isBroken, markBroken } = useBrokenImages()
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const videoInput = useTemplateRef<HTMLInputElement>('videoInput')
+const videoButton = useTemplateRef<{ $el: HTMLElement }>('videoButton')
+const attachedVideo = useTemplateRef<InstanceType<typeof AttachedVideo>>('attachedVideo')
 // 画面で分かった誤りか、サーバーが media を断った理由
-const mediaError = computed(() => attachments.error.value || errors.value.media)
+const mediaError = computed(
+  () => attachments.error.value || videoAttachment.error.value || errors.value.media,
+)
+const mediaKeys = computed(() => {
+  const videoKey = videoAttachment.key.value
+  return videoKey ? [...attachments.keys.value, videoKey] : attachments.keys.value
+})
+const mediaChanged = computed(() => attachments.changed.value || videoChanged.value)
 
-function pickImages(event: Event) {
+// 画像や動画を選び直す・外すときは、前の誤りを消す
+function clearMediaErrors() {
+  attachments.clearError()
+  videoAttachment.clearError()
+  delete errors.value.media
+}
+
+// 選ばれたファイル。同じファイルをもう一度選べるように、欄は空に戻す
+function takeFiles(event: Event): File[] {
   const input = event.target as HTMLInputElement
   const files = [...(input.files ?? [])]
-  input.value = '' // 同じファイルをもう一度選べるように
-  delete errors.value.media
+  input.value = ''
+  return files
+}
+
+function pickImages(event: Event) {
+  const files = takeFiles(event)
+  if (files.length === 0) return
+  clearMediaErrors()
+  if (video.value) {
+    videoAttachment.error.value = MIXED_MESSAGE
+    return
+  }
   void attachments.add(files)
 }
 
 function removeImage(index: number) {
-  delete errors.value.media
+  clearMediaErrors()
   attachments.remove(index)
 }
 
-// 画像を送っているあいだは投稿できない
-const canSubmit = computed(() => trimmed.value !== '' && remaining.value >= 0 && !uploading.value)
+// 1本付いていれば、選ぶ画面を開かない。サーバーに断られた動画は、選んで入れ替える
+function openVideoPicker() {
+  if (video.value && video.value.status !== 'rejected') {
+    clearMediaErrors()
+    videoAttachment.error.value = ONE_VIDEO_MESSAGE
+    return
+  }
+  videoInput.value?.click()
+}
+
+function pickVideo(event: Event) {
+  const [file] = takeFiles(event)
+  if (!file) return
+  clearMediaErrors()
+  if (images.value.length > 0 || uploading.value) {
+    videoAttachment.error.value = MIXED_MESSAGE
+    return
+  }
+  void videoAttachment.add(file)
+}
+
+// フォーカスは、押したボタンが見えなくなったときだけ動かす
+async function removeVideo() {
+  const pressed = document.activeElement
+  clearMediaErrors()
+  videoAttachment.remove()
+  await nextTick()
+  if (pressed && !pressed.isConnected) videoButton.value?.$el.focus({ preventScroll: true })
+}
+
+async function retryVideo() {
+  const pressed = document.activeElement
+  clearMediaErrors()
+  void videoAttachment.retry() // 送り終わるまでは待たない
+  await nextTick()
+  if (pressed && !pressed.isConnected) attachedVideo.value?.focusRemove()
+}
+
+// 画像か動画を送っているあいだと、動画が送れていないあいだは投稿できない
+const canSubmit = computed(
+  () => trimmed.value !== '' && remaining.value >= 0 && !uploading.value && !videoBlocked.value,
+)
 
 // 付ける本（1冊）。表紙の画像は出さず、いつも色カード（N-25）
 const book = shallowRef<AttachedBook | null>(props.post?.book ?? props.initialBook ?? null)
@@ -126,8 +201,45 @@ function onSubmit() {
   return send(false)
 }
 
+// 投稿か保存の API を呼び、できたら片付ける。失敗は submit（useForm）が受ける
+async function save() {
+  if (props.post) {
+    // イベントは、変えた項目だけを送る。何も変えていなければ、event ごと送らない
+    const changes = eventBefore ? changedInput(eventBefore, eventFields.value) : {}
+    const saved = await updatePost(props.post.id, {
+      content: content.value,
+      bookId: bookChanged.value ? (book.value?.id ?? null) : undefined,
+      media: mediaChanged.value ? mediaKeys.value : undefined,
+      ...(Object.keys(changes).length > 0 && { event: changes }),
+    })
+    emitPostEvent({ type: 'updated', post: saved })
+    snackbar.show('投稿を更新しました')
+  } else {
+    const { value: keys } = mediaKeys
+    const input = {
+      content: content.value,
+      bookId: book.value?.id,
+      media: keys.length > 0 ? keys : undefined,
+      ...(isEvent.value && { event: toEventInput(eventFields.value) }),
+      groupId: props.fixedGroup?.id ?? place.value?.id,
+    }
+    // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
+    const created = await create({ ...input, requestKey: requestKey.keyFor(input) })
+    requestKey.clear()
+    emitPostEvent({ type: 'created', post: created })
+    snackbar.show(created.group ? `${created.group.name}に投稿しました` : '投稿しました')
+    content.value = ''
+    book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
+    attachments.reset()
+    videoAttachment.reset()
+    place.value = initialPlace
+    placeField.value?.clearDropped()
+  }
+  emit('done')
+}
+
 // confirmed は、確認の「投稿する」を選んだあと
-function send(confirmed: boolean) {
+async function send(confirmed: boolean) {
   // 送っている間の送り直しでは、確認も出さない
   if (!canSubmit.value || submitting.value) return
   const invalid = isEvent.value ? validateEvent(eventFields.value, new Date(), eventBefore) : {}
@@ -138,41 +250,25 @@ function send(confirmed: boolean) {
     confirming.value = true
     return
   }
-  attachments.clearError() // 残っていると、サーバーが断った理由が隠れる
-  return submit(invalid, async () => {
-    if (props.post) {
-      // イベントは、変えた項目だけを送る。何も変えていなければ、event ごと送らない
-      const changes = eventBefore ? changedInput(eventBefore, eventFields.value) : {}
-      const saved = await updatePost(props.post.id, {
-        content: content.value,
-        bookId: bookChanged.value ? (book.value?.id ?? null) : undefined,
-        media: attachments.changed.value ? attachments.keys.value : undefined,
-        ...(Object.keys(changes).length > 0 && { event: changes }),
-      })
-      emitPostEvent({ type: 'updated', post: saved })
-      snackbar.show('投稿を更新しました')
-    } else {
-      const { value: keys } = attachments.keys
-      const input = {
-        content: content.value,
-        bookId: book.value?.id,
-        media: keys.length > 0 ? keys : undefined,
-        ...(isEvent.value && { event: toEventInput(eventFields.value) }),
-        groupId: props.fixedGroup?.id ?? place.value?.id,
-      }
-      // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
-      const created = await create({ ...input, requestKey: requestKey.keyFor(input) })
-      requestKey.clear()
-      emitPostEvent({ type: 'created', post: created })
-      snackbar.show(created.group ? `${created.group.name}に投稿しました` : '投稿しました')
-      content.value = ''
-      book.value = null // 上の入力欄は開いたまま。次の投稿に付いていかないように
-      attachments.reset()
-      place.value = initialPlace
-      placeField.value?.clearDropped()
-    }
-    emit('done')
+  // 残っていると、サーバーが断った理由が隠れる
+  attachments.clearError()
+  videoAttachment.clearError()
+  let videoRefused = false
+  await submit(invalid, save, () => {
+    // 断られた動画はサーバーが消しているので、外すか選び直すまで投稿させない
+    if (!errors.value.media || !video.value) return
+    videoAttachment.reject()
+    videoRefused = true
   })
+  if (videoRefused) await focusRemoveVideo()
+}
+
+// 「投稿する」にフォーカスがあったか、押せなくなって外れた（body）ときは「動画を外す」へ
+async function focusRemoveVideo() {
+  await nextTick()
+  if (document.activeElement?.contains(sendButton.value?.$el ?? null)) {
+    attachedVideo.value?.focusRemove()
+  }
 }
 
 // 確認を閉じたあとの戻り先は、いつも「投稿する」（開くボタンがないダイアログなので、自分で戻す）
@@ -189,7 +285,10 @@ async function confirmOutside() {
   // ほかの所を触っているときや、欄の誤りへ移ったときは動かさない
   await nextTick()
   const active = document.activeElement
-  if (active === pressed || active?.contains(sendButton.value?.$el ?? null)) focusSendButton()
+  if (active !== pressed && !active?.contains(sendButton.value?.$el ?? null)) return
+  // 動画を断られたら「投稿する」は押せないので、「動画を外す」へ
+  if (video.value?.status === 'rejected') attachedVideo.value?.focusRemove()
+  else focusSendButton()
 }
 
 // 「戻る」・Esc・外を押す：何も送らない
@@ -236,7 +335,7 @@ defineExpose({
     () =>
       content.value !== initial ||
       bookChanged.value ||
-      attachments.changed.value ||
+      mediaChanged.value ||
       uploading.value ||
       JSON.stringify(eventFields.value) !== JSON.stringify(initialEventFields),
   ),
@@ -292,6 +391,15 @@ defineExpose({
         />
       </li>
     </ul>
+    <AttachedVideo
+      v-if="video"
+      ref="attachedVideo"
+      :video="video"
+      :is-new="videoChanged"
+      :posting="submitting"
+      @remove="removeVideo"
+      @retry="retryVideo"
+    />
     <p v-if="mediaError" role="alert" class="media-error" data-test="media-error">
       {{ mediaError }}
     </p>
@@ -326,18 +434,33 @@ defineExpose({
         <v-btn
           variant="text"
           color="primary"
+          class="media-tool"
           aria-label="画像"
           data-test="attach-image"
           :prepend-icon="mdiImageOutline"
           :loading="uploading"
-          :disabled="submitting || uploading"
+          :disabled="submitting || uploading || video !== null"
           @click="fileInput?.click()"
         >
           画像
         </v-btn>
         <v-btn
+          ref="videoButton"
           variant="text"
           color="primary"
+          class="media-tool"
+          aria-label="動画"
+          data-test="attach-video"
+          :prepend-icon="mdiVideoOutline"
+          :disabled="submitting || uploading || images.length > 0"
+          @click="openVideoPicker"
+        >
+          動画
+        </v-btn>
+        <v-btn
+          variant="text"
+          color="primary"
+          class="media-tool"
           aria-label="本を付ける"
           data-test="attach-book"
           :prepend-icon="mdiBookPlusOutline"
@@ -355,6 +478,15 @@ defineExpose({
           :accept="IMAGE_TYPES.join()"
           aria-label="画像を選ぶ"
           @change="pickImages"
+        />
+        <!-- 画像の欄より後ろに置く（テストは、最初の欄を画像の欄として使う） -->
+        <input
+          ref="videoInput"
+          type="file"
+          class="d-none"
+          :accept="VIDEO_TYPE"
+          aria-label="動画を選ぶ"
+          @change="pickVideo"
         />
       </div>
       <RemainingCount :remaining="remaining" />
@@ -467,13 +599,13 @@ defineExpose({
   justify-content: flex-end;
   gap: 8px 16px;
 }
-/* 「画像」「本を付ける」は左、残りの文字数と投稿のボタンは右 */
+/* 「画像」「動画」「本を付ける」は左、残りの文字数と投稿のボタンは右 */
 .attach {
   display: flex;
   flex-wrap: wrap;
   margin-right: auto;
 }
-/* スマホでも1段に収める：絵を省き、間隔を詰める */
+/* スマホでも1段に収める：間隔を詰め、「画像」「動画」「本を付ける」は絵だけにする（名前は aria-label で読める） */
 @media (max-width: 479px) {
   .tools {
     column-gap: 8px;
@@ -482,17 +614,24 @@ defineExpose({
     min-width: 0;
     padding: 0 8px;
   }
-  .attach :deep(.v-btn__prepend) {
+  .attach .media-tool :deep(.v-btn__prepend) {
+    margin: 0;
+  }
+  .attach .media-tool :deep(.v-btn__content) {
+    display: none;
+  }
+  /* ページが足したボタン（「イベントを開く」）は、字だけ */
+  .attach :deep(.v-btn:not(.media-tool) .v-btn__prepend) {
     display: none;
   }
 }
-/* とても狭い画面（320px など）は、絵だけにする（名前は aria-label で読める） */
+/* とても狭い画面（320px など）は、ページが足したボタンも絵だけにする */
 @media (max-width: 359px) {
-  .attach :deep(.v-btn__prepend) {
+  .attach :deep(.v-btn:not(.media-tool) .v-btn__prepend) {
     display: inline-flex;
     margin: 0;
   }
-  .attach :deep(.v-btn__content) {
+  .attach :deep(.v-btn:not(.media-tool) .v-btn__content) {
     display: none;
   }
   /* 見本が60px ほどになる。2行に収めて、外すボタンと重ねない */
