@@ -1,5 +1,20 @@
 require "rails_helper"
 
+RSpec.describe "記事の長いハッシュタグ（#120）" do
+  it "a と結合記号9,990個は1秒以内で空。TextNormalizer を呼ばない" do
+    text = "#a" + "\u0301" * 9_990
+    expect(TextNormalizer).not_to receive(:call)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    expect(HashtagText.names(text)).to eq([])
+    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.0
+  end
+
+  it "正規化前280文字は今までどおり正規化する" do
+    expect(TextNormalizer).to receive(:call).at_least(:once).and_call_original
+    expect(HashtagText.names("#a" + "\u034F" * 279)).to eq([ "a" ])
+  end
+end
+
 # ハッシュタグの決まり（hashtag.md 3章）。表は画面の hashtagText.spec.ts も読む
 RSpec.describe HashtagText do
   cases = JSON.parse(Rails.root.join("spec/fixtures/hashtag_cases.json").read)

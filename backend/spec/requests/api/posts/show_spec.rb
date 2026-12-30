@@ -1,5 +1,54 @@
 require "rails_helper"
 
+RSpec.describe "記事の詳細（#120）", type: :request, openapi: false do
+  include ArticleHelpers
+  around { |example| freeze_time { example.run } }
+  let(:viewer) { create(:user) }
+  before { sign_in(viewer) }
+
+  it "詳細だけは blocks・imageUrl・headerImageKey を返し、保存値には URL を入れない" do
+    article = published_article(header_image_key: "articles/2026/12/header.webp",
+                                blocks: [ paragraph("<script>ただの文字</script>"), image_block("articles/2026/12/body.webp", "説明") ])
+    get "/api/posts/#{article.post_id}"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("article")).to eq(
+      "title" => article.title, "headerImageUrl" => MediaStorage.url(article.header_image_key),
+      "excerpt" => article.excerpt, "readingMinutes" => article.reading_minutes,
+      "headerImageKey" => article.header_image_key,
+      "blocks" => [ paragraph("<script>ただの文字</script>"),
+                    image_block("articles/2026/12/body.webp", "説明").merge("imageUrl" => MediaStorage.url("articles/2026/12/body.webp")) ]
+    )
+    expect(article.reload.blocks.last).not_to have_key("imageUrl")
+  end
+
+  it "見出し画像なしはキーもURLも null" do
+    article = published_article
+    get "/api/posts/#{article.post_id}"
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("article")).to include("headerImageKey" => nil, "headerImageUrl" => nil)
+  end
+
+  %w[author member stranger pending left].each do |role|
+    it "承認制の記事の詳細：#{role}" do
+      group = create(:group, :approval)
+      author = create(:user)
+      # 既存の見せる相手の守りは、articles 表ができる前でも確認できる。
+      post = article_post(user: author, group: group)
+      create(:group_membership, group: group, user: viewer) if role == "member"
+      create(:group_membership, :pending, group: group, user: viewer) if role == "pending"
+      create(:group_membership, group: group, user: viewer).destroy! if role == "left"
+      sign_in(author) if role == "author"
+      get "/api/posts/#{post.id}"
+      if %w[author member].include?(role)
+        expect(response).to have_http_status(:ok)
+      else
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body.fetch("code")).to eq("POST_NOT_FOUND")
+      end
+    end
+  end
+end
+
 RSpec.describe "保存した動画の詳細API", type: :request do
   let(:user) { create(:user) }
 
