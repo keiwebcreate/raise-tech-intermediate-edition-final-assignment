@@ -134,9 +134,9 @@ export function useGroupContents(clear: () => void) {
       return checking.done
     }
     const at = visit()
-    const number = ++started
+    const { number, outdated } = startRead()
     const refused = new Set([name])
-    const stale = () => at !== visit() || number < applied
+    const stale = () => at !== visit() || outdated()
     const done = fetchGroup(at.id).then(
       (latest) => {
         if (stale()) return
