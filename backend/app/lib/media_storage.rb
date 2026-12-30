@@ -1,9 +1,10 @@
 # S3 とのやりとりはここだけで行う（画像の保存・移す・消す・期限付き URL）。設定は config/initializers/s3.rb
 class MediaStorage
   URL_EXPIRES_IN = 1.hour # 見るための URL の期限（detailed-design.md 2.8）
+  UPLOAD_URL_EXPIRES_IN = 15.minutes # 動画を直接送るための URL の期限
   DELETE_LIMIT = 1000     # DeleteObjects が1回に消せる数
 
-  # 写す元がない（一時置き場は1日で消える）
+  # 写す元・読む元がない（一時置き場は1日で消える）
   class NotFound < StandardError; end
 
   # 消せなかったファイルがある
@@ -39,6 +40,29 @@ class MediaStorage
     # 期限付き URL。作るだけで、S3 は呼ばない
     def url(key)
       presigner.presigned_url(:get_object, bucket: bucket, key: key, expires_in: URL_EXPIRES_IN.to_i)
+    end
+
+    # ブラウザから S3 へ直接送る（PUT）ための期限付き URL。作るだけで、S3 は呼ばない
+    # ★whitelist_headers を外さない。SDK の初めの設定は content-length を署名に入れないので、
+    #   外すと、申告より大きいファイルを送れてしまう
+    def upload_url(key, content_type:, size:)
+      presigner.presigned_url(:put_object, bucket: bucket, key: key, content_type: content_type, content_length: size,
+                                           expires_in: UPLOAD_URL_EXPIRES_IN.to_i,
+                                           whitelist_headers: [ "content-length" ])
+    end
+
+    # 置いてあるファイルの大きさ（バイト）。中身は読まない。もうなければ NotFound
+    def size(key)
+      client.head_object(bucket: bucket, key: key).content_length
+    rescue Aws::S3::Errors::NoSuchKey, Aws::S3::Errors::NotFound
+      raise NotFound
+    end
+
+    # to（ファイルのパス）へ書き出す。中身をメモリーに載せない。もうなければ NotFound
+    def download(key, to:)
+      client.get_object(bucket: bucket, key: key, response_target: to)
+    rescue Aws::S3::Errors::NoSuchKey, Aws::S3::Errors::NotFound
+      raise NotFound
     end
 
     def client

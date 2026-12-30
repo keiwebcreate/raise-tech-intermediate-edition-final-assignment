@@ -1,5 +1,44 @@
 require "rails_helper"
 
+RSpec.describe "動画の編集API", type: :request do
+  let(:user) { create(:user) }
+  let(:target) { create(:post, user: user) }
+  before { sign_in(user) }
+
+  it "動画を足すと200のmediaで返す" do
+    allow(PostVideo).to receive(:store)
+    patch "/api/posts/#{target.id}", params: { media: [ tmp_video_key(user) ] }, as: :json
+    expect(response).to have_http_status(:ok)
+    medium = PostMedium.sole
+    expect(response.parsed_body["media"]).to eq([ { "type" => "video", "key" => medium.s3_key,
+                                                     "url" => MediaStorage.url(medium.s3_key) } ])
+    expect(PostVideo).to have_received(:store).with(tmp_video_key(user), to: medium.s3_key).once
+  end
+
+  [ "MP4 の動画を選んでください", "動画は100MB・2分20秒までです" ].each do |message|
+    it "動画の検査エラー #{message} はmediaの422で、投稿を変えない" do
+      allow(PostVideo).to receive(:store).and_raise(PostVideo::Rejected, message)
+      original = target.content
+      patch "/api/posts/#{target.id}", params: { content: "変更", media: [ tmp_video_key(user) ] }, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "VALIDATION_ERROR",
+        "errors" => [ { "field" => "media", "message" => message } ])
+      expect(target.reload.content).to eq(original)
+    end
+  end
+
+  [ :tool, :s3 ].each do |failure|
+    it "#{failure} 障害は500で、元の投稿を保つ" do
+      error = failure == :tool ? VideoCommand::Unavailable.new : Aws::S3::Errors::ServiceError.new(nil, "失敗")
+      allow(PostVideo).to receive(:store).and_raise(error)
+      original = target.content
+      patch "/api/posts/#{target.id}", params: { content: "変更", media: [ tmp_video_key(user) ] }, as: :json
+      expect(response).to have_http_status(:internal_server_error)
+      expect(target.reload.content).to eq(original)
+    end
+  end
+end
+
 # 投稿を直す（post.md 4.4・7.2）。細かい確かめは PostEditor の spec に書き、ここは API の受け渡しを見る
 RSpec.describe "投稿の API：直す", type: :request do
   let(:user) { create(:user) }
