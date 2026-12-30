@@ -15,9 +15,9 @@ import {
 } from '@/features/bookshelf/bookshelfApi'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import { useFollowStore } from '@/features/follows/followStore'
-import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
+import { usePostReactions } from '@/features/posts/usePostReactions'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
 import { fetchUserPosts, type TimelineItem } from '@/features/timeline/timelineApi'
 import { toApiError } from '@/shared/api/errors'
@@ -34,7 +34,7 @@ const route = useRoute()
 const router = useRouter()
 const pageTitle = usePageTitleStore()
 const follows = useFollowStore()
-const likes = usePostLikeStore()
+const reactions = usePostReactions()
 const auth = useAuthStore()
 
 const FILTERS: { value: ShelfFilter; label: string }[] = [
@@ -83,9 +83,9 @@ const {
   loadMore: loadMorePosts,
   reset: resetPosts,
 } = useCursorList<TimelineItem>(async (cursor) => {
-  const mark = likes.mark()
+  const mark = reactions.mark()
   const page = await fetchUserPosts(shownName, cursor)
-  likes.learn(
+  reactions.learn(
     page.items.map((item) => item.post),
     mark,
   )
