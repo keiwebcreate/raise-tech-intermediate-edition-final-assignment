@@ -70,7 +70,8 @@ async function removeRow(userId: number) {
 
 async function remove() {
   const user = target.value
-  if (!user || sending.value) return
+  // 閉じていく途中の確認の「外す」では送らない
+  if (!user || !confirming.value || sending.value) return
   const asked = props.visit()
   sending.value = true
   try {
