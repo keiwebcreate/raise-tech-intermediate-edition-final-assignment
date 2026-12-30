@@ -136,9 +136,12 @@ async function close() {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
   min-height: 96px;
   padding: 8px;
   font-size: 0.8125rem;
+}
+/* 画像のマスは高さいっぱい。動画の枠には付けない（本文の列の高さまで伸びて、下の行が次の投稿に重なる） */
+.cell .broken {
+  height: 100%;
 }
 </style>
