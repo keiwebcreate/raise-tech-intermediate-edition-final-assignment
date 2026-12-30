@@ -135,7 +135,7 @@ test('承認制のグループで、申請・取り下げ・お断り・承認�
     // A が「設定」からお断りする
     await page.reload()
     await groupAction(page).click()
-    await expect(page).toHaveURL(settings)
+    await expect(page).toHaveURL(`${settings}?tab=requests`)
     await expect(requestRows(page)).toHaveCount(1)
     await page.getByRole('button', { name: `お断りする（@${b.user.username}）` }).click()
     await expect(

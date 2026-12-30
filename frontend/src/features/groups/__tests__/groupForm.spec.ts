@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptyGroupFields, toGroupInput, validateGroup, type GroupFields } from '../groupForm'
+import {
+  emptyGroupFields,
+  groupFields,
+  toGroupInput,
+  toGroupPatch,
+  validateGroup,
+  type GroupFields,
+} from '../groupForm'
+import { group } from './fixtures'
 
 const fields = (values: Partial<GroupFields> = {}): GroupFields => ({
   name: 'SF 読書会',
@@ -90,6 +98,57 @@ describe('グループの入力の決まり（groupForm）', () => {
     expect(toGroupInput(fields({ description }))).toStrictEqual({
       name: 'SF 読書会',
       joinPolicy: 'open',
+    })
+  })
+
+  describe('今のグループを直すとき（#114）', () => {
+    const before = group({ description: '1行目\n2行目' })
+    const same = { name: 'SF 読書会', description: '1行目\n2行目', joinPolicy: 'open' } as const
+
+    it('groupFields は、今の名前・説明・参加方法を欄の値にする', () => {
+      expect(groupFields(group({ description: '説明', joinPolicy: 'approval' }))).toStrictEqual({
+        name: 'SF 読書会',
+        description: '説明',
+        joinPolicy: 'approval',
+      })
+    })
+
+    it('groupFields は、説明の null を空の文字にする', () => {
+      expect(groupFields(group({ description: null })).description).toBe('')
+    })
+
+    it.each([
+      ['名前', { name: '新しい名前' }, { name: '新しい名前' }],
+      ['説明', { description: '新しい説明' }, { description: '新しい説明' }],
+      ['参加方法', { joinPolicy: 'approval' as const }, { joinPolicy: 'approval' }],
+      [
+        '全部',
+        { name: '新しい名前', description: '新しい説明', joinPolicy: 'approval' as const },
+        { name: '新しい名前', description: '新しい説明', joinPolicy: 'approval' },
+      ],
+      [
+        '前後の空白は取ってから送る',
+        { name: '　新しい名前 ', description: '\n新しい\n説明 \n' },
+        { name: '新しい名前', description: '新しい\n説明' },
+      ],
+      ['説明を空にする', { description: '' }, { description: null }],
+      ['説明を空白と改行だけにする', { description: ' 　\n ' }, { description: null }],
+    ])('toGroupPatch は変わった項目だけ：%s', (_name, changes, patch) => {
+      expect(toGroupPatch(before, { ...same, ...changes })).toStrictEqual(patch)
+    })
+
+    it.each([
+      ['何も変えない', {}],
+      ['前後の空白だけの違い', { name: '　SF 読書会 ', description: '\n1行目\n2行目　\n' }],
+    ])('toGroupPatch は {}：%s', (_name, changes) => {
+      expect(toGroupPatch(before, { ...same, ...changes })).toStrictEqual({})
+    })
+
+    it.each(['', ' 　\n'])('説明がないグループで、欄が %j のままなら {}', (description) => {
+      const empty = group({ description: null })
+      const unchanged = { name: empty.name, description, joinPolicy: empty.joinPolicy }
+
+      expect(toGroupPatch(empty, unchanged)).toStrictEqual({})
     })
   })
 })

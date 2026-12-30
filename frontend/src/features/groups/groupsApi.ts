@@ -25,6 +25,8 @@ export type Group = {
 export type GroupMember = { user: UserListItem; joinedAt: string; isOwner: boolean }
 export type GroupJoinRequest = { user: UserListItem; requestedAt: string }
 export type GroupInput = { name: string; description?: string; joinPolicy: JoinPolicy }
+// 直すときは、変わった項目だけ。説明の null は「消す」
+export type GroupPatch = { name?: string; description?: string | null; joinPolicy?: JoinPolicy }
 
 export async function fetchJoinedGroups(cursor: string | null): Promise<CursorPage<Group>> {
   const { data } = await api.get<CursorPage<Group>>('/groups', {
@@ -55,6 +57,20 @@ export async function fetchGroup(id: number, options?: { verifyUser?: boolean })
 export async function createGroup(input: GroupInput): Promise<Group> {
   const { data } = await api.post<Group>('/groups', input)
   return data
+}
+
+// ここから3つは管理者の操作（group.md 7.3）
+export async function updateGroup(id: number, patch: GroupPatch): Promise<Group> {
+  const { data } = await api.patch<Group>(`/groups/${id}`, patch)
+  return data
+}
+
+export async function deleteGroup(id: number): Promise<void> {
+  await api.delete(`/groups/${id}`)
+}
+
+export async function removeGroupMember(id: number, username: string): Promise<void> {
+  await api.delete(`/groups/${id}/members/${encodeURIComponent(username)}`)
 }
 
 // 参加と申請。どちらになるかは、サーバーが参加方法で決める

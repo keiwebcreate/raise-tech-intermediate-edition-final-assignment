@@ -1,11 +1,11 @@
-// グループを作るときの入力の決まり（docs/features/group.md 3章・5章）。サーバー（app/models/group.rb）と同じにする
+// グループを作る・直すときの入力の決まり（docs/features/group.md 3章・5章）。サーバー（app/models/group.rb）と同じにする
 import {
   countCharacters,
   hasVisibleCharacter,
   NAME_FORBIDDEN_CHARACTERS,
   trimContent,
 } from '@/shared/text'
-import type { GroupInput, JoinPolicy } from './groupsApi'
+import type { Group, GroupInput, GroupPatch, JoinPolicy } from './groupsApi'
 
 export const NAME_MAX_LENGTH = 50
 export const DESCRIPTION_MAX_LENGTH = 500
@@ -41,5 +41,21 @@ export function toGroupInput(fields: GroupFields): GroupInput {
     name: trimContent(fields.name),
     ...(description && { description }),
     joinPolicy: fields.joinPolicy,
+  }
+}
+
+export function groupFields({ name, description, joinPolicy }: Group): GroupFields {
+  return { name, description: description ?? '', joinPolicy }
+}
+
+// 変わった項目だけを送る（別のタブで変えた項目を、古い画面の保存で元に戻さないように）。
+// 前後の空白を取ってから比べる。何も変わっていなければ {}
+export function toGroupPatch(before: Group, fields: GroupFields): GroupPatch {
+  const name = trimContent(fields.name)
+  const description = trimContent(fields.description)
+  return {
+    ...(name !== before.name && { name }),
+    ...(description !== (before.description ?? '') && { description: description || null }),
+    ...(fields.joinPolicy !== before.joinPolicy && { joinPolicy: fields.joinPolicy }),
   }
 }

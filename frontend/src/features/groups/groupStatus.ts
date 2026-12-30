@@ -3,12 +3,12 @@ import type { Group, GroupOption } from './groupsApi'
 
 export type GroupAction = 'join' | 'request' | 'withdraw' | 'leave' | 'settings'
 
-// グループのページに出すボタンは1つ。管理者の「設定」は、することがある承認制だけ
-export function groupAction(group: Group): GroupAction | null {
+// グループのページに出すボタンは1つ
+export function groupAction(group: Group): GroupAction {
   if (group.myStatus === null) return group.joinPolicy === 'open' ? 'join' : 'request'
   if (group.myStatus === 'pending') return 'withdraw'
   if (group.myStatus === 'member') return 'leave'
-  return group.joinPolicy === 'approval' ? 'settings' : null
+  return 'settings'
 }
 
 // 管理者も、メンバーの1人。投稿できる人

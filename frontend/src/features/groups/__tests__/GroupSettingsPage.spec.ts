@@ -9,10 +9,24 @@ import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import type { CursorPage } from '@/shared/useCursorList'
 import { user } from '../../follows/__tests__/fixtures'
+import { openConfirms } from '../../posts/__tests__/postPlaceHelpers'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, mountScreen } from '../../../shared/__tests__/mountScreen'
 import * as groupsApi from '../groupsApi'
 import { group, joinRequest, member } from './fixtures'
+import {
+  descriptionBox,
+  nameBox,
+  openSettings,
+  panel,
+  radio,
+  selectedTabIds,
+  selectTab,
+  tabId,
+  tabIds,
+  visible,
+  type Tab,
+} from './settingsHelpers'
 
 vi.mock('../groupsApi')
 vi.mock('@/features/follows/followApi')
@@ -127,8 +141,7 @@ describe('GroupSettingsPage（S-13 グループの設定）', () => {
       expect(follows.isFollowing(user())).toBe(true)
     })
 
-    it('誰でも入れるグループでも読み、0人なら「承認待ちの人はいません」', async () => {
-      fetchGroup.mockResolvedValue(group({ joinPolicy: 'open', myStatus: 'owner' }))
+    it('承認待ちが0人なら「承認待ちの人はいません」', async () => {
       fetchRequests.mockResolvedValue(page([]))
 
       await open()
@@ -490,6 +503,31 @@ describe('GroupSettingsPage（S-13 グループの設定）', () => {
   })
 
   describe('最後の行と続き', () => {
+    it.each(['approve', 'reject'] as const)(
+      '%sの返事が開き直しの読み込み中に届いたら再読込し、古い一覧を戻さない',
+      async (kind) => {
+        const approved = deferred<groupsApi.GroupMember>()
+        const rejected = deferred<void>()
+        if (kind === 'approve') approveRequest.mockReturnValueOnce(approved.promise)
+        else rejectRequest.mockReturnValueOnce(rejected.promise)
+        await open()
+        await press('hanako', kind)
+        await selectTab('edit')
+        const stale = deferred<Requests>()
+        fetchRequests.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(page([jiro]))
+        await selectTab('requests')
+        expect(fetchRequests).toHaveBeenCalledTimes(2)
+        if (kind === 'approve') approved.resolve(member())
+        else rejected.resolve()
+        await flushPromises()
+        expect(fetchRequests).toHaveBeenCalledTimes(3)
+        expect(usernames()).toEqual(['@jiro'])
+        stale.resolve(page([hanako, jiro]))
+        await flushPromises()
+        expect(usernames()).toEqual(['@jiro'])
+      },
+    )
+
     it('続きがなければ「承認待ちの人はいません」', async () => {
       fetchRequests.mockResolvedValue(page([hanako]))
       await open()
@@ -571,5 +609,260 @@ describe('GroupSettingsPage（S-13 グループの設定）', () => {
       expect(usernames()).toEqual(['@jiro'])
       expect(document.activeElement).toBe(other)
     })
+  })
+
+  describe('タブ（#114）', () => {
+    const fetchMembers = vi.mocked(groupsApi.fetchGroupMembers)
+    const gone = () => new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND)
+    const owned = (joinPolicy: groupsApi.JoinPolicy) =>
+      fetchGroup.mockResolvedValue(group({ joinPolicy, myStatus: 'owner' }))
+
+    beforeEach(() => {
+      fetchMembers.mockResolvedValue({ items: [member({ isOwner: true })], nextCursor: null })
+    })
+
+    // ほかの画面から設定へ来た形にする（「戻る」の行き先で、履歴が増えていないと分かる）
+    async function visit(path = '/groups/5/settings') {
+      const mounted = await openSettings('/no-such-page')
+      await mounted.router.push(path)
+      await flushPromises()
+      return mounted
+    }
+
+    it.each([
+      {
+        joinPolicy: 'approval' as const,
+        tabs: ['requests', 'edit', 'members'] as const,
+        labels: ['承認待ち', '基本情報', 'メンバー'],
+      },
+      {
+        joinPolicy: 'open' as const,
+        tabs: ['edit', 'members'] as const,
+        labels: ['基本情報', 'メンバー'],
+      },
+    ])('$joinPolicy のグループのタブは、この順', async ({ joinPolicy, tabs, labels }) => {
+      owned(joinPolicy)
+
+      await openSettings()
+
+      expect(tabIds()).toEqual(tabs.map(tabId))
+      expect(
+        body()
+          .findAll('[role="tab"]')
+          .map((tab) => tab.text()),
+      ).toEqual(labels)
+    })
+
+    it.each([
+      { joinPolicy: 'approval', query: '', shown: 'requests' },
+      { joinPolicy: 'approval', query: '?tab=unknown', shown: 'requests' },
+      { joinPolicy: 'approval', query: '?tab=requests', shown: 'requests' },
+      { joinPolicy: 'approval', query: '?tab=edit', shown: 'edit' },
+      { joinPolicy: 'approval', query: '?tab=members', shown: 'members' },
+      { joinPolicy: 'open', query: '', shown: 'edit' },
+      { joinPolicy: 'open', query: '?tab=unknown', shown: 'edit' },
+      { joinPolicy: 'open', query: '?tab=requests', shown: 'edit' },
+      { joinPolicy: 'open', query: '?tab=members', shown: 'members' },
+    ] as const)(
+      '$joinPolicy で「$query」を開くと「$shown」のタブで、URL にも tab が入る',
+      async ({ joinPolicy, query, shown }) => {
+        owned(joinPolicy)
+
+        const { router } = await openSettings(`/groups/5/settings${query}`)
+
+        await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe(shown))
+        expect(router.currentRoute.value.path).toBe('/groups/5/settings')
+        expect(selectedTabIds()).toEqual([tabId(shown)])
+        expect(panel(shown).isVisible()).toBe(true)
+        // 「承認待ち」のタブがないグループでは、申請を読まない
+        expect(joinPolicy === 'open' && fetchRequests.mock.calls.length > 0).toBe(false)
+      },
+    )
+
+    it.each([
+      ['approval', 'requests'],
+      ['open', 'edit'],
+    ] as const)(
+      '%s：tab がないときの URL は置きかえる（履歴を増やさない）',
+      async (policy, tab) => {
+        owned(policy)
+        const { router } = await visit()
+        await vi.waitFor(() => expect(router.currentRoute.value.query.tab).toBe(tab))
+
+        router.back()
+
+        await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/no-such-page'))
+      },
+    )
+
+    it('タブの切り替えは URL の tab を置きかえるだけで、グループは読み直さない', async () => {
+      const { router } = await visit()
+
+      for (const tab of ['edit', 'members', 'requests', 'edit'] as Tab[]) {
+        await selectTab(tab)
+        expect(router.currentRoute.value.query.tab).toBe(tab)
+        expect(selectedTabIds()).toEqual([tabId(tab)])
+        expect(panel(tab).isVisible()).toBe(true)
+      }
+      expect(fetchGroup).toHaveBeenCalledTimes(1)
+      router.back()
+
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/no-such-page'))
+    })
+
+    it('「承認待ち」は、開くたびにはじめから読む', async () => {
+      fetchRequests
+        .mockResolvedValueOnce(page([hanako, jiro]))
+        .mockResolvedValueOnce(page([saburo]))
+      await openSettings('/groups/5/settings?tab=requests')
+
+      await selectTab('edit')
+      expect(visible('[data-test="request"]')).toHaveLength(0)
+      await selectTab('requests')
+
+      expect(fetchRequests.mock.calls).toEqual([
+        [5, null],
+        [5, null],
+      ])
+      expect(usernames()).toEqual(['@saburo'])
+    })
+
+    it.each(['成功', 'GROUP_NOT_FOUND'] as const)(
+      'タブを速く替えたとき、前に開いたときの返事（%s）は使わない',
+      async (result) => {
+        let resolve!: (value: Requests) => void
+        let reject!: (reason: unknown) => void
+        fetchRequests
+          .mockReturnValueOnce(
+            new Promise((done, fail) => {
+              resolve = done
+              reject = fail
+            }),
+          )
+          .mockResolvedValue(page([saburo]))
+        await openSettings('/groups/5/settings?tab=requests')
+        await selectTab('edit')
+        await selectTab('requests')
+
+        if (result === '成功') resolve(page([hanako]))
+        else reject(gone())
+        await flushPromises()
+
+        expect(usernames()).toEqual(['@saburo'])
+        expect(body().text()).not.toContain(NOT_FOUND)
+      },
+    )
+
+    it('前に開いたときの続きの返事は、開き直した一覧に足さない', async () => {
+      const late = deferred<Requests>()
+      fetchRequests
+        .mockResolvedValueOnce(page([hanako], 'next'))
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue(page([saburo]))
+      const { wrapper } = await openSettings('/groups/5/settings?tab=requests')
+      wrapper.findComponent(InfiniteScroll).vm.$emit('load')
+      await flushPromises()
+      await selectTab('edit')
+      await selectTab('requests')
+
+      late.resolve(page([jiro]))
+      await flushPromises()
+
+      expect(usernames()).toEqual(['@saburo'])
+    })
+
+    it.each(['requests', 'members'] as const)(
+      '「基本情報」の書きかけは、%s のタブへ行っても確認を出さず、戻ると残っている',
+      async (other) => {
+        const { router } = await openSettings('/groups/5/settings?tab=edit')
+        await nameBox().setValue('書きかけの名前')
+        await descriptionBox().setValue('書きかけの説明')
+        await radio('open').setValue()
+
+        await selectTab(other)
+        expect(router.currentRoute.value.query.tab).toBe(other)
+        expect(openConfirms()).toHaveLength(0)
+        await selectTab('edit')
+
+        expect(nameBox().element.value).toBe('書きかけの名前')
+        expect(descriptionBox().element.value).toBe('書きかけの説明')
+        expect(radio('open').element.checked).toBe(true)
+      },
+    )
+
+    it.each(
+      (['member', 'pending', null] as const).flatMap((myStatus) =>
+        (['requests', 'edit', 'members'] as const).map((tab) => ({ myStatus, tab })),
+      ),
+    )(
+      'myStatus=$myStatus が ?tab=$tab を開いても、タブも名前も中身も出さない',
+      async ({ myStatus, tab }) => {
+        fetchGroup.mockResolvedValue(
+          group({
+            name: '秘密の読書会',
+            description: '秘密の説明',
+            joinPolicy: 'approval',
+            myStatus,
+          }),
+        )
+
+        await openSettings(`/groups/5/settings?tab=${tab}`)
+
+        expect(body().text()).toContain(NOT_FOUND)
+        expect(tabIds()).toEqual([])
+        expect(body().text()).not.toContain('秘密の')
+        expect(body().find('input[name="name"]').exists()).toBe(false)
+        expect(fetchRequests).not.toHaveBeenCalled()
+        expect(fetchMembers).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(['はじめ', '続き'] as const)(
+      '承認待ちの%sの読み込みが GROUP_NOT_FOUND なら「見つかりません」で、タブも名前も残さない',
+      async (when) => {
+        if (when === 'はじめ') fetchRequests.mockRejectedValue(gone())
+        else fetchRequests.mockResolvedValueOnce(page([hanako], 'next')).mockRejectedValue(gone())
+
+        const { wrapper } = await openSettings('/groups/5/settings?tab=requests')
+        // 続きの場合は、先に行が出ている
+        expect(usernames()).toEqual(when === '続き' ? ['@hanako'] : [])
+        if (when === '続き') {
+          wrapper.findComponent(InfiniteScroll).vm.$emit('load')
+          await flushPromises()
+        }
+
+        expect(body().text()).toContain(NOT_FOUND)
+        expect(body().text()).not.toContain('花子')
+        expect(body().text()).not.toContain('読み込みに失敗しました')
+        expect(rows()).toHaveLength(0)
+        expect(tabIds()).toEqual([])
+      },
+    )
+
+    it.each(['はじめ', '続き'] as const)(
+      '別のグループへ移ったあとの、前の%sの GROUP_NOT_FOUND は使わない',
+      async (when) => {
+        const late = deferred<Requests>()
+        const failing = late.promise.then(() => Promise.reject(gone()))
+        if (when === 'はじめ') fetchRequests.mockReturnValueOnce(failing)
+        else
+          fetchRequests.mockResolvedValueOnce(page([hanako], 'next')).mockReturnValueOnce(failing)
+        const { wrapper, router } = await openSettings('/groups/5/settings?tab=requests')
+        if (when === '続き') {
+          wrapper.findComponent(InfiniteScroll).vm.$emit('load')
+          await flushPromises()
+        }
+        fetchGroup.mockResolvedValue(group({ id: 8, joinPolicy: 'approval', myStatus: 'owner' }))
+        fetchRequests.mockResolvedValue(page([saburo]))
+        await router.push('/groups/8/settings?tab=requests')
+        await flushPromises()
+
+        late.resolve(page([]))
+        await flushPromises()
+
+        expect(body().text()).not.toContain(NOT_FOUND)
+        expect(usernames()).toEqual(['@saburo'])
+      },
+    )
   })
 })

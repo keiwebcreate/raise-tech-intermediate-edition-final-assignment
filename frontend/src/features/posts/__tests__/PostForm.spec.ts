@@ -1,5 +1,5 @@
 import { config, enableAutoUnmount, flushPromises } from '@vue/test-utils'
-import { defineComponent, h, type EffectScope } from 'vue'
+import { defineComponent, effectScope, h, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
 
@@ -188,6 +188,103 @@ describe('PostForm（投稿の入力欄）', () => {
       const calls = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
       expect(calls.map((input) => input.groupId)).toEqual([5, 5])
       expect(calls[1]!.requestKey).toBe(calls[0]!.requestKey)
+    })
+  })
+
+  // グループのページが後ろで開いていれば、読み直せるように（#114 の 8・実装②）
+  describe('固定の欄でない欄が断られたら、グループの id を知らせる（#114）', () => {
+    const refusal = () => new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません')
+
+    // まだないファイルなので、ここで読む
+    async function listen() {
+      const modulePath = '../../groups/groupEvents'
+      const { onGroupRefused } = (await import(/* @vite-ignore */ modulePath)) as {
+        onGroupRefused: (listener: (id: number) => void) => void
+      }
+      const refused = vi.fn<(id: number) => void>()
+      scope = effectScope()
+      scope.run(() => onGroupRefused(refused))
+      return refused
+    }
+
+    beforeEach(() => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(refusal())
+    })
+
+    it('「＋」で開いた欄：断られたグループの id を1回だけ。場所の読み直しで外れても同じ', async () => {
+      const refused = await listen()
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup])
+      const { textarea, submit } = await setup({ initialGroup: openGroup })
+      vi.mocked(fetchPostableGroups).mockResolvedValue([]) // もう候補にない
+      await textarea.setValue('本文')
+
+      await submit()
+
+      expect(refused).toHaveBeenCalledExactlyOnceWith(openGroup.id)
+      expect((textarea.element as HTMLTextAreaElement).value).toBe('本文')
+      expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+    })
+
+    it('出す場所で選んだグループの id を知らせる。投稿の知らせは出さない', async () => {
+      const refused = await listen()
+      const { events, scope: posts } = collectPostEvents()
+      onTestFinished(() => posts.stop())
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup, approvalGroup])
+      const { wrapper, textarea, submit } = await setup()
+      await choosePlace(wrapper, approvalGroup.name)
+      await textarea.setValue('本文')
+
+      await submit()
+
+      expect(refused).toHaveBeenCalledExactlyOnceWith(approvalGroup.id)
+      expect(events).toEqual([])
+    })
+
+    it('「イベントを開く」の欄も知らせる', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] }) // 開催日は、この日より先にする
+      vi.setSystemTime(new Date('2026-12-27T05:00:00Z'))
+      onTestFinished(() => void vi.useRealTimers())
+      const refused = await listen()
+      vi.mocked(fetchPostableGroups).mockResolvedValue([approvalGroup])
+      const { wrapper, textarea, submit } = await setup({
+        initialGroup: approvalGroup,
+        kind: 'event',
+      })
+      await textarea.setValue('説明')
+      await fillEvent(wrapper.getComponent({ name: 'EventFields' }))
+
+      await submit()
+
+      expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+      expect(refused).toHaveBeenCalledExactlyOnceWith(approvalGroup.id)
+    })
+
+    it.each([
+      new ApiError(409, 'USER_CHANGED', '人が替わりました'),
+      new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+      new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE),
+    ])('$code では知らせない', async (error) => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(error)
+      const refused = await listen()
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup])
+      const { textarea, submit } = await setup({ initialGroup: openGroup })
+      await textarea.setValue('本文')
+
+      await submit()
+
+      expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+      expect(refused).not.toHaveBeenCalled()
+    })
+
+    it('固定の欄は今の refused のままで、知らせない', async () => {
+      const refused = await listen()
+      const { wrapper, textarea, submit } = await setup({ fixedGroup: openGroup })
+      await textarea.setValue('本文')
+
+      await submit()
+
+      expect(wrapper.emitted('refused')).toHaveLength(1)
+      expect(refused).not.toHaveBeenCalled()
     })
   })
 

@@ -7,21 +7,14 @@ import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
-import RemainingCount from '@/shared/RemainingCount.vue'
-import { countCharacters, trimContent } from '@/shared/text'
-import {
-  DESCRIPTION_MAX_LENGTH,
-  emptyGroupFields,
-  NAME_MAX_LENGTH,
-  toGroupInput,
-  validateGroup,
-} from './groupForm'
+import { emptyGroupFields, toGroupInput, validateGroup } from './groupForm'
+import GroupFormFields from './GroupFormFields.vue'
 import { createGroup } from './groupsApi'
 
 // グループを作る（M-06）。スマホは全画面
 const open = defineModel<boolean>({ required: true })
 
-// 返事が届かなくても、できていることがある。そのまま押し直すと2つできて、まだ消せない
+// 返事が届かなくても、できていることがある。そのまま押し直すと同じグループが2つできるので、先に確かめてもらう
 const NO_REPLY_MESSAGE =
   '通信に失敗しました。グループはできていることがあります。「参加中」を確かめてから、もう一度お試しください'
 
@@ -32,7 +25,6 @@ const { errors, message, submitting, submit } = useForm({
 })
 
 const fields = ref(emptyGroupFields())
-const remaining = (text: string, max: number) => max - countCharacters(trimContent(text))
 const changed = computed(() => JSON.stringify(fields.value) !== JSON.stringify(emptyGroupFields()))
 const confirmingDiscard = ref(false)
 
@@ -110,53 +102,7 @@ function onSubmit() {
           @submit.prevent="onSubmit"
           @keydown.enter="ignoreComposingEnter"
         >
-          <v-text-field
-            v-model="fields.name"
-            name="name"
-            label="グループ名"
-            :error-messages="errors.name"
-            hide-details="auto"
-          />
-          <p class="remaining" data-test="name-remaining">
-            <RemainingCount :remaining="remaining(fields.name, NAME_MAX_LENGTH)" />
-          </p>
-          <v-textarea
-            v-model="fields.description"
-            name="description"
-            label="説明"
-            variant="outlined"
-            color="primary"
-            rows="4"
-            :error-messages="errors.description"
-            hide-details="auto"
-          />
-          <p class="remaining" data-test="description-remaining">
-            <RemainingCount :remaining="remaining(fields.description, DESCRIPTION_MAX_LENGTH)" />
-          </p>
-          <v-radio-group
-            v-model="fields.joinPolicy"
-            name="joinPolicy"
-            label="参加方法"
-            color="primary"
-            :error-messages="errors.joinPolicy"
-          >
-            <v-radio value="open">
-              <template #label>
-                <span class="choice">
-                  誰でも入れる
-                  <small>ボタンを押すだけで入れます</small>
-                </span>
-              </template>
-            </v-radio>
-            <v-radio value="approval">
-              <template #label>
-                <span class="choice">
-                  承認制
-                  <small>あなたが承認した人だけが入れます</small>
-                </span>
-              </template>
-            </v-radio>
-          </v-radio-group>
+          <GroupFormFields v-model="fields" :errors="errors" />
           <v-btn
             type="submit"
             color="primary"
@@ -191,17 +137,5 @@ function onSubmit() {
 .heading {
   margin: 0;
   font-size: 1rem;
-}
-.remaining {
-  margin: 4px 0 12px;
-  text-align: right;
-}
-.choice {
-  display: flex;
-  flex-direction: column;
-  padding: 4px 0;
-}
-.choice small {
-  font-size: 0.8125rem;
 }
 </style>

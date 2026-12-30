@@ -205,6 +205,29 @@ async function withApplicant(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  ...(['requests', 'edit', 'members'] as const).map((tab): TargetPage => ({
+    name: `グループの設定（${tab}タブ・長い名前・メンバー2人）`,
+    open: async (page) => {
+      test.slow()
+      const { path, applicant } = await withApplicant(page)
+      await page.goto(`${path}/settings?tab=requests`)
+      await page.getByRole('button', { name: `承認する（@${applicant.username}）` }).click()
+      await requestRows(page).waitFor({ state: 'detached' })
+      const waiting = await signUpAnother(page, { ...newUser(), displayName: LONG_NAME })
+      try {
+        await waiting.page.goto(path)
+        await pressGroupAction(waiting.page, '参加を申請する')
+      } finally {
+        await waiting.page.context().close()
+      }
+      await page.goto(`${path}/settings?tab=${tab}`)
+      const panel = page.locator(`#group-settings-panel-${tab}`)
+      await panel.waitFor()
+      if (tab === 'requests') await requestRows(page).waitFor()
+      if (tab === 'edit') await panel.locator('[data-test="save-group"]').waitFor()
+      if (tab === 'members') await panel.locator('[data-test="remove-member"]').waitFor()
+    },
+  })),
   ...(['posts', 'events', 'members'] as const).map((tab): TargetPage => ({
     name: `グループのページ（管理者・${tab}タブ・50文字の英字名）`,
     open: async (page) => {
@@ -350,6 +373,7 @@ export const TARGET_PAGES: TargetPage[] = [
   {
     name: '参加者の一覧（開催者・長い名前・満席でキャンセル待ちあり）',
     open: async (page) => {
+      test.slow()
       await signUp(page, { ...newUser(), displayName: LONG_NAME })
       const values = await writeEvent(page)
       const path = await openPost(page, values.title)
