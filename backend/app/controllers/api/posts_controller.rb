@@ -32,11 +32,5 @@ module Api
       PostDeletionService.call(user: current_user, post_id: params[:id])
       head :no_content
     end
-
-    private
-
-    def render_post(post, status: :ok)
-      render json: PostResource.new(post, params: post_resource_params([ post ])).serialize, status: status
-    end
   end
 end

@@ -1,5 +1,20 @@
 require "rails_helper"
 
+RSpec.describe "記事の Post（#120）" do
+  it "記事は本文なしで正しく article? が true" do
+    post = build(:post, post_type: "article", content: nil)
+    expect(post).to be_valid
+    expect(post.article?).to be(true)
+  end
+
+  %w[normal event].each do |type|
+    it "#{type} は引き続き本文が必須で280文字まで" do
+      expect(build(:post, post_type: type, content: nil)).not_to be_valid
+      expect(build(:post, post_type: type, content: "a" * 281)).not_to be_valid
+    end
+  end
+end
+
 # 投稿（post.md 3章・3.1）
 RSpec.describe Post do
   def build_post(**attributes)

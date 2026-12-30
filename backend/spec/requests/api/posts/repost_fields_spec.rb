@@ -1,5 +1,9 @@
 require "rails_helper"
 
+RSpec.describe "記事の一覧 repost（#120）", type: :request, openapi: false do
+  include_examples "記事カードの一覧（PR A）", :repost
+end
+
 RSpec.describe "Post のリポスト項目（#112 受け渡し5）", type: :request, openapi: false do
   include AccountDeletionHelpers
 

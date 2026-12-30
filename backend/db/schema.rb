@@ -10,7 +10,19 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_000010) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_000010) do
+  create_table "articles", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.string "title", limit: 100, null: false
+    t.string "header_image_key"
+    t.json "blocks", null: false
+    t.string "excerpt", limit: 101, null: false
+    t.integer "char_count", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["post_id"], name: "index_articles_on_post_id", unique: true
+  end
+
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -259,6 +271,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_000010) do
     t.check_constraint "`username` = lower(`username`)", name: "users_username_lower"
   end
 
+  add_foreign_key "articles", "posts", on_delete: :cascade
   add_foreign_key "bookshelf_entries", "books"
   add_foreign_key "bookshelf_entries", "users", on_delete: :cascade
   add_foreign_key "comment_likes", "comments", on_delete: :cascade

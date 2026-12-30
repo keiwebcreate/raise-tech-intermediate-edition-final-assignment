@@ -1,5 +1,9 @@
 require "rails_helper"
 
+RSpec.describe "記事の一覧 hashtag（#120）", type: :request, openapi: false do
+  include_examples "記事カードの一覧（PR A）", :hashtag
+end
+
 # ハッシュタグの投稿一覧の API（hashtag.md 7章）
 RSpec.describe "ハッシュタグの API：投稿の一覧", type: :request do
   let(:user) { create(:user) }

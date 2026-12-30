@@ -1,6 +1,11 @@
 require "rails_helper"
 
+RSpec.describe "記事の一覧 timeline（#120）", type: :request, openapi: false do
+  include_examples "記事カードの一覧（PR A）", :timeline
+end
+
 RSpec.describe "保存した動画のタイムラインAPI", type: :request do
+  around { |example| freeze_time { example.run } } # 署名付き URL を比べるため、時刻を固定する
   include GroupPostsHelpers
   let(:user) { create(:user) }
 

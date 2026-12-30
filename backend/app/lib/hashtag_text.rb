@@ -3,6 +3,7 @@
 module HashtagText
   MAX_LENGTH = 30
   # そろえる前の言葉の上限。NFKC は、結合する記号が長く続くと時間がかかるので、長すぎる言葉はそろえない
+  # （投稿は280文字まで。記事の本文は10,000文字あるので、本文の言葉にも使う）
   MAX_INPUT_LENGTH = 280
   WORD = '\p{L}\p{M}\p{N}_＿'
   # 絵文字の形を決める印。分類は「結合する記号」だが、この後ろの # は拾う（❤️ や 1️⃣ のすぐあと）
@@ -14,7 +15,7 @@ module HashtagText
 
   # 本文から、そろえた名前を重なりなしで
   def self.names(text)
-    text.to_s.scan(PATTERN).filter_map { |(word)| name(word) if word }.uniq
+    text.to_s.scan(PATTERN).filter_map { |(word)| name(word) if word && word.length <= MAX_INPUT_LENGTH }.uniq
   end
 
   # 検索の言葉・URL の言葉をそろえる

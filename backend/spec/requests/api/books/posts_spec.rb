@@ -1,5 +1,9 @@
 require "rails_helper"
 
+RSpec.describe "記事の一覧 book（#120）", type: :request, openapi: false do
+  include_examples "記事カードの一覧（PR A）", :book
+end
+
 # 本のページの「投稿」タブ（book.md 5.7・8.2）
 RSpec.describe "本の API：投稿の一覧", type: :request do
   let(:user) { create(:user) }

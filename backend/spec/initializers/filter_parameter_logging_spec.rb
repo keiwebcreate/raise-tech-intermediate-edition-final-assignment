@@ -1,5 +1,15 @@
 require "rails_helper"
 
+RSpec.describe "記事の題名と本文のログ（#120）" do
+  it "title と blocks の中身をすべて隠し、subtitle は残す" do
+    params = { "title" => "秘密の題名", "blocks" => [ { "type" => "paragraph", "text" => "秘密の段落" },
+      { "type" => "image", "caption" => "秘密の説明", "imageKey" => "secret-key" } ], "subtitle" => "残る副題" }
+    filtered = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters).filter(params)
+    expect(filtered).to eq("title" => "[FILTERED]", "blocks" => "[FILTERED]", "subtitle" => "残る副題")
+    expect(filtered.to_json).not_to include("秘密", "secret-key")
+  end
+end
+
 # ログに残したくない値（filter_parameters）
 RSpec.describe "ログに出さない項目" do
   context "検索の言葉のとき" do
@@ -75,7 +85,7 @@ RSpec.describe "イベントの題名と会場のログ", type: :request, openap
       expect(response).to have_http_status(method == :post ? :created : :ok)
       filtered = request.filtered_parameters
       expect(filtered.fetch("event")).to include("title" => "[FILTERED]", "venue" => "[FILTERED]", "capacity" => 2)
-      expect(filtered).to include("title" => "本の題名", "venue" => "外の会場")
+      expect(filtered).to include("title" => "[FILTERED]", "venue" => "外の会場")
       expect(filtered.to_json).not_to include("読書会", "会議室")
     end
   end

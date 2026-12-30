@@ -8,16 +8,11 @@ class PostCreator
   def self.call(user:, attributes:)
     request_key = PostInput.request_key(attributes[:request_key])
     # 送り直しなら、ほかの確かめも画像の写しもせずに、前の投稿を返す
-    find_sent(user, request_key) || create(user, attributes, request_key)
+    PostInput.find_sent(user, request_key) || create(user, attributes, request_key)
   rescue ActiveRecord::RecordNotUnique
     # 同じ番号の投稿が、同時に保存された。こちらで写した画像は、copying が消す予約にしている。
     # 見つからなければ別の一意の索引なので、そのまま投げる
-    find_sent(user, request_key) || raise
-  end
-
-  # 番号がなければ探さない（番号なしの投稿が当たってしまうため）
-  def self.find_sent(user, request_key)
-    request_key && Post.find_by(user_id: user.id, request_key: request_key)
+    PostInput.find_sent(user, request_key) || raise
   end
 
   def self.create(user, attributes, request_key)
@@ -59,5 +54,5 @@ class PostCreator
       HashtagRecorder.call(post: post, text: post.content) # 行をつかむ時間を短くするため、最後
     end
   end
-  private_class_method :find_sent, :create, :add_type_errors, :save
+  private_class_method :create, :add_type_errors, :save
 end
