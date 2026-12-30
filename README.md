@@ -29,7 +29,7 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 **これから作るもの**
 
 - 上の「サーバーだけ」の画面
-- AWS へのデプロイ
+- AWS へのデプロイ（AWS の構成は [`terraform/`](terraform/) にコードで書きました。`terraform plan`〔何が作られるかの予告〕まで確かめていて、AWS にはまだ何も作っていません）
 
 | 工程 | 状況 | 成果物 |
 |---|---|---|
@@ -38,7 +38,7 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 | 詳細設計 | 完了 | [詳細設計書](docs/detailed-design.md)（API の共通の決まりと一覧） |
 | 環境構築 | 完了 | Docker の開発環境・CI・E2E テストの土台・API の仕様書を作るしくみ |
 | 実装・テスト | **実装中**（下の「作る機能」の 1〜8 は画面まで。記事（公開・編集・下書き）はサーバーだけ） | [API の仕様書](backend/doc/openapi.yaml) |
-| AWS へのデプロイ | これから | — |
+| AWS へのデプロイ | これから（構成のコードは書いた） | [Terraform のコード](terraform/) |
 
 ## 作る機能
 
@@ -118,6 +118,7 @@ flowchart LR
 | `backend/` | Rails（API） |
 | `frontend/` | Vue（画面） |
 | `e2e/` | E2E テスト（Playwright） |
+| `terraform/` | AWS の構成（Terraform） |
 | `docs/` | 設計書と画面の見本 |
 | `compose.yaml` | 開発用のコンテナ |
 | `.github/workflows/` | CI |
@@ -182,3 +183,25 @@ npm run dev
 | E2E（6種類のブラウザ。公開の前） | `e2e/` で `npx playwright install` → `npm run test:all`（Edge は別に入っている必要があります） |
 
 止めるときは `docker compose stop` です。
+
+## AWS の構成（Terraform）を確かめる
+
+[`terraform/`](terraform/) は AWS の部品を書いたコードです。ここに書くコマンドは、AWS に何も作りません（`apply` と `destroy` は含みません）。必要なもの：Terraform 1.17 以上・[Trivy](https://trivy.dev/)（設定の弱い所を調べる道具）・Node.js 26。リポジトリのいちばん上で流します。
+
+```powershell
+terraform -chdir=terraform init -input=false
+terraform -chdir=terraform fmt -check -recursive
+terraform -chdir=terraform validate
+trivy config --exit-code 1 --skip-files "**/*.tfplan" --ignorefile terraform/.trivyignore terraform
+node --test terraform/functions/spa-rewrite.test.mjs
+```
+
+`plan`（何が作られるかの予告）は AWS の設定を読むので、`aws configure` で AWS の鍵（リージョンはシドニー）を入れておく必要があります。サーバーのイメージを指定しない場合と指定する場合で、作るものが変わるため、2回流します（メールアドレスと digest は、確かめるための仮の値です）。
+
+```powershell
+terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" -out=stage1.tfplan
+$dummy = 'sha256:' + ('0' * 64)
+terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" -var "image_digest=$dummy" -out=stage2.tfplan
+```
+
+`plan` の表示には AWS のアカウント ID が出るので、そのまま人に見せたり貼ったりしないでください。`*.tfplan` は Git に入りません。
