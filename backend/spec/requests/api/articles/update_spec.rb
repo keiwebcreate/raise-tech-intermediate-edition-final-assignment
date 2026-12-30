@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "記事の編集 API", type: :request, openapi: false do
+RSpec.describe "記事の編集 API", type: :request do
   include ArticleHelpers
   let(:user) { create(:user) }
   let(:article) { published_article(user: user) }
@@ -32,13 +32,22 @@ RSpec.describe "記事の編集 API", type: :request, openapi: false do
     expect(response.parsed_body).to eq("code" => "BOOK_NOT_FOUND", "message" => "この本は見つかりません", "errors" => [])
   end
 
-  it "題名と本文の null は両方の422。変更はない" do
+  it "題名と本文の null は両方の422。変更はない", openapi: false do
     original = article.attributes
     patch "/api/articles/#{article.post_id}", params: { title: nil, blocks: nil }, as: :json
     expect(response).to have_http_status(:unprocessable_content)
     expect(response.parsed_body).to eq("code" => "VALIDATION_ERROR", "message" => "入力内容を確認してください", "errors" => [
       field_error("title", "題名を入力してください"), field_error("blocks", "本文を入力してください")
     ])
+    expect(article.reload.attributes).to eq(original)
+  end
+
+  it "空の題名は422で変更しない" do
+    original = article.attributes
+    patch "/api/articles/#{article.post_id}", params: { title: "" }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to eq("code" => "VALIDATION_ERROR", "message" => "入力内容を確認してください",
+      "errors" => [ field_error("title", "題名を入力してください") ])
     expect(article.reload.attributes).to eq(original)
   end
 

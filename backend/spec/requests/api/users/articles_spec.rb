@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "プロフィールの記事 API（UserArticles）", type: :request, openapi: false do
+RSpec.describe "プロフィールの記事 API（UserArticles）", type: :request do
   include ArticleHelpers
   let(:viewer) { create(:user) }
   let(:author) { create(:user) }
@@ -42,7 +42,7 @@ RSpec.describe "プロフィールの記事 API（UserArticles）", type: :reque
   end
 
   %w[author member owner stranger pending left].each do |role|
-    it "承認制の記事を見る #{role}" do
+    it "承認制の記事を見る #{role}", openapi: false do
       group = create(:group, :approval)
       article = published_article(user: author, post_attributes: { group: group })
       actor = case role
@@ -61,7 +61,7 @@ RSpec.describe "プロフィールの記事 API（UserArticles）", type: :reque
     end
   end
 
-  it "me は自分" do
+  it "me は自分", openapi: false do
     article = published_article(user: viewer)
     get "/api/users/me/articles"
     expect(response).to have_http_status(:ok)
@@ -87,7 +87,7 @@ RSpec.describe "プロフィールの記事 API（UserArticles）", type: :reque
     expect(response.parsed_body.fetch("code")).to eq("UNAUTHENTICATED")
   end
 
-  it "UserArticles は viewer・author・position を受け取る" do
+  it "UserArticles は viewer・author・position を受け取る", openapi: false do
     article = published_article(user: author)
     rows, cursor = UserArticles.call(viewer: viewer, author: author, position: nil)
     expect(rows.map(&:id)).to eq([ article.post_id ])

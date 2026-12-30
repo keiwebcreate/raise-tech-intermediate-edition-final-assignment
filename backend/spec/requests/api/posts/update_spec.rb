@@ -21,6 +21,7 @@ RSpec.describe "通常の投稿 API から記事の編集を断る（#120）", t
 end
 
 RSpec.describe "動画の編集API", type: :request do
+  around { |example| freeze_time { example.run } }
   let(:user) { create(:user) }
   let(:target) { create(:post, user: user) }
   before { sign_in(user) }

@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe "記事の公開 API", type: :request, openapi: false do
+RSpec.describe "記事の公開 API", type: :request do
   include ArticleHelpers
   let(:user) { create(:user) }
   before { sign_in(user) }
@@ -15,7 +15,10 @@ RSpec.describe "記事の公開 API", type: :request, openapi: false do
   end
 
   it "201 は Post の正確な項目と ArticleCard。blocks は返さない" do
-    submit(headerImageKey: tmp_image_key(user), blocks: [ paragraph, image_block(tmp_image_key(user, "b"), "説明") ])
+    submit(headerImageKey: tmp_image_key(user), blocks: [
+      { "type" => "heading", "text" => "見出し" }, paragraph, { "type" => "quote", "text" => "引用" },
+      { "type" => "list", "items" => [ "項目1", "項目2" ] }, image_block(tmp_image_key(user, "b"), "説明")
+    ])
     expect(response).to have_http_status(:created)
     json = response.parsed_body
     expect(json.keys).to contain_exactly(*%w[id type content author book media event group article createdAt editedAt mine canDelete likeCount liked commentCount repostCount reposted canRepost])
@@ -54,21 +57,21 @@ RSpec.describe "記事の公開 API", type: :request, openapi: false do
     [ { headerImageKey: "wrong" }, "headerImageKey", "画像・動画が見つかりません。選び直してください" ],
     [ { blocks: [ { "type" => "image", "imageKey" => "wrong", "caption" => "a" * 101 } ] }, "blocks.0", "画像の説明は100文字以内で入力してください" ],
     [ { blocks: [ { "type" => "unknown" } ] }, "blocks.0", "記事の内容が正しくありません" ] ].each do |attributes, field, message|
-    it "422 の #{field}：#{message}" do
+    it "422 の #{field}：#{message}", openapi: (attributes == { title: "" } ? {} : false) do
       submit(**attributes)
       expect_error(:unprocessable_content, "VALIDATION_ERROR", "入力内容を確認してください", [ field_error(field, message) ])
       expect(Post.count).to eq(0)
     end
   end
 
-  it "文中11枚は blocks の枚数エラー" do
+  it "文中11枚は blocks の枚数エラー", openapi: false do
     keys = Array.new(11) { "tmp/#{user.id}/#{SecureRandom.hex(16)}.webp" }
     submit(blocks: [ paragraph ] + keys.map { |key| image_block(key) })
     expect_error(:unprocessable_content, "VALIDATION_ERROR", "入力内容を確認してください",
                  [ field_error("blocks", "記事の中の画像は10枚までです") ])
   end
 
-  it "誤りは題名・見出し画像・全体・元の番号の順" do
+  it "誤りは題名・見出し画像・全体・元の番号の順", openapi: false do
     submit(title: "", headerImageKey: "wrong", blocks: [ paragraph(" "), paragraph("a" * 10_001),
       { "type" => "quote", "text" => 1 }, image_block("wrong") ])
     expect_error(:unprocessable_content, "VALIDATION_ERROR", "入力内容を確認してください", [
@@ -78,7 +81,7 @@ RSpec.describe "記事の公開 API", type: :request, openapi: false do
     ])
   end
 
-  it "同じ requestKey は違う内容でも同じ201を返す" do
+  it "同じ requestKey は違う内容でも同じ201を返す", openapi: false do
     Prosopite.pause do
       submit(requestKey: "a" * 32)
       expect(response).to have_http_status(:created)
