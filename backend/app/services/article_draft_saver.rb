@@ -21,7 +21,7 @@ class ArticleDraftSaver
     group = PostInput.find_group(@attributes[:group_id], @user)
     input = validated_input
     ensure_room! # S3 へ写す前の軽い確かめ。ロックのあとにもう一度確かめる
-    images.copying(input) { |map| insert(book, group, input, map) }
+    article_images.copying(input) { |map| insert(book, group, input, map) }
   end
 
   def update(draft_id)
@@ -30,8 +30,8 @@ class ArticleDraftSaver
     # 出す場所は、今と違うときだけメンバーかを見る（抜けたグループのままの下書きも保存できる）
     PostInput.find_group(@attributes[:group_id], @user) if group_changed?(current)
     input = validated_input(current)
-    saver = images(keep: current.image_keys)
-    saver.copying(input) { |map| save(draft_id, book, input, map, saver) }
+    images = article_images(keep: current.image_keys)
+    images.copying(input) { |map| save(draft_id, book, input, map, images) }
   end
 
   private
@@ -41,7 +41,7 @@ class ArticleDraftSaver
                      required: false, current: current).tap(&:validate!)
   end
 
-  def images(keep: [])
+  def article_images(keep: [])
     ArticleImages.new(directory: "drafts/#{@user.id}", keep: keep)
   end
 
