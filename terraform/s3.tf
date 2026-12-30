@@ -40,9 +40,27 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "web" {
   }
 }
 
-# バケットのポリシーは 1 つしか持てないので、CloudFront（OAC）の読み取りの許可は、
-# 実装②でこの文書に statement を足す（別の aws_s3_bucket_policy を作らない）
+# バケットのポリシーは 1 つしか持てないので、CloudFront（OAC）の読み取りの許可も
+# この文書にまとめる（別の aws_s3_bucket_policy を作らない）
 data "aws_iam_policy_document" "web" {
+  # このアプリの CloudFront からの読み取りだけを許す（ほかの人の CloudFront は SourceArn で断る）
+  statement {
+    sid       = "AllowCloudFrontRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.web.arn}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.main.arn]
+    }
+  }
+
   # HTTPS 以外の通信は断る
   statement {
     sid       = "DenyInsecureTransport"
@@ -134,6 +152,18 @@ resource "aws_s3_bucket_policy" "media" {
   policy = data.aws_iam_policy_document.media.json
 
   depends_on = [aws_s3_bucket_public_access_block.media]
+}
+
+# 動画は、ブラウザが期限付き URL で S3 へ直接送る（PUT）。そのため、画面の住所（CloudFront）からの
+# PUT だけを許す。署名に入るヘッダーのうち、ブラウザに許可が要るのは Content-Type だけ
+resource "aws_s3_bucket_cors_configuration" "media" {
+  bucket = aws_s3_bucket.media.id
+
+  cors_rule {
+    allowed_origins = ["https://${aws_cloudfront_distribution.main.domain_name}"]
+    allowed_methods = ["PUT"]
+    allowed_headers = ["Content-Type"]
+  }
 }
 
 # 投稿されなかった一時置き場（tmp/）のファイルと、途中で止まった送信（マルチパート）を、1 日で消す
