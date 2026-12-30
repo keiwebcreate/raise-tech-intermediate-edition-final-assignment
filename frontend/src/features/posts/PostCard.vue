@@ -19,6 +19,7 @@ import { canCallOff, canEdit } from '@/features/events/eventStatus'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
+import RepostButton from '@/features/reposts/RepostButton.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError, type ApiError } from '@/shared/api/errors'
 import { isCardClick } from '@/shared/cardClick'
@@ -339,6 +340,7 @@ async function remove() {
         >
           {{ post.commentCount }}
         </v-btn>
+        <RepostButton :post="post" />
         <LikeButton :post="post" />
       </div>
     </div>
@@ -450,6 +452,7 @@ async function remove() {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap; /* 320px で数が多いとき、はみ出させない */
   align-items: center;
   gap: 16px;
   margin: 4px 0 -4px -4px; /* 左端の絵を、本文の左の端にそろえる */
