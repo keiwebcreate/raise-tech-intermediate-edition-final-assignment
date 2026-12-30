@@ -48,6 +48,29 @@ RSpec.describe Post do
       expect(Post.visible_to(create(:user))).to match_array(posts)
     end
   end
+
+  describe "#repostable?" do
+    it "グループの外の投稿は true" do
+      expect(build_post(group: nil).repostable?).to be(true)
+    end
+
+    it "誰でも入れるグループの投稿は true" do
+      expect(create(:post, group: create(:group)).repostable?).to be(true)
+    end
+
+    it "承認制グループの投稿は false" do
+      expect(create(:post, group: create(:group, :approval)).repostable?).to be(false)
+    end
+
+    it "group_id があるのにグループの行が消えていたら、例外にならず false" do
+      group = create(:group)
+      post = Post.find(create(:post, group: group).id)
+      Group.where(id: group.id).delete_all
+
+      expect(post.group_id).to eq(group.id)
+      expect(post.repostable?).to be(false)
+    end
+  end
 end
 
 RSpec.describe Post, "グループごとの公開範囲" do

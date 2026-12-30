@@ -12,7 +12,7 @@ class AccountDeletionService
   BATCH_SIZE = 1000
 
   # users より前にロックするもの（ロックする順）と、その id を集めるメソッド。
-  # ★users や posts を指す表を足したら（リポスト・記事など）、ここで指す先を足し、delete_account で消す
+  # ★users や posts を指す表を足したら（記事など）、ここで指す先を足し、delete_account で消す
   REFERENCED = {
     Group => :referenced_group_ids,
     Post => :referenced_post_ids,
@@ -68,8 +68,10 @@ class AccountDeletionService
     raise RowsAdded if REFERENCED.any? { |model, ids_method| (send(ids_method) - locked[model]).any? }
   end
 
+  # リポストした投稿のグループもロックする（参加方法の変更が、中のリポストを消すのと順番にする）
   def referenced_group_ids
-    owned_group_ids | GroupMembership.where(user_id: @user_id).pluck(:group_id) | notified_ids(:group_id)
+    owned_group_ids | GroupMembership.where(user_id: @user_id).pluck(:group_id) | notified_ids(:group_id) |
+      Post.where(id: reposted_post_ids).where.not(group_id: nil).distinct.pluck(:group_id)
   end
 
   # いいねしただけの投稿もロックする（投稿の削除は 通知 → コメント → いいね の順に消すので、待ち合わないように）
@@ -78,9 +80,14 @@ class AccountDeletionService
       Post.where(group_id: owned_group_ids).pluck(:id) |
       Comment.where(user_id: @user_id).distinct.pluck(:post_id) |
       PostLike.where(user_id: @user_id).pluck(:post_id) |
+      reposted_post_ids |
       Comment.where(id: CommentLike.where(user_id: @user_id).select(:comment_id)).distinct.pluck(:post_id) |
       Event.where(id: applied_event_ids).pluck(:post_id) |
       notified_ids(:post_id)
+  end
+
+  def reposted_post_ids
+    Repost.where(user_id: @user_id).pluck(:post_id)
   end
 
   # 中止しておらず終わっていないもののうち、自分が開いた・管理するグループの中の・自分が申し込んだイベント
@@ -124,7 +131,7 @@ class AccountDeletionService
     CommentTreeDeleter.delete_all_by(account) # ほかの人の投稿に書いたコメント。下の返信も消える
     keys += lock_cover_keys(account) + [ account.icon_image_key ].compact # 記事の下書きの画像も、作るときにここへ足す
 
-    # いいね・本棚・フォロー・終わったイベントの申し込み・メンバーの行・トークン・通知は、DB の連鎖削除で消える
+    # いいね・リポスト・本棚・フォロー・終わったイベントの申し込み・メンバーの行・トークン・通知は、DB の連鎖削除で消える
     User.where(id: account.id).delete_all
     S3ObjectsDeleteJob.schedule(keys) if keys.any? # 確定したあとに予約される
   end

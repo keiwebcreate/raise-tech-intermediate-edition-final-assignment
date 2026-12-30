@@ -23,9 +23,9 @@ module Api
 
     # 400（目印の形）→ 404（人）の順に確かめる
     def posts
-      position = PageCursor.decode(params[:cursor], t: :time, i: :id)
-      posts, next_cursor = TimelineQuery.by_author(viewer: current_user, author: target_user, position: position)
-      items = TimelineItemResource.new(posts, params: post_resource_params(posts)).to_h
+      position = PageCursor.decode(params[:cursor], t: :time, k: :kind, i: :id)
+      entries, next_cursor = TimelineQuery.by_author(viewer: current_user, author: target_user, position: position)
+      items = TimelineItemResource.new(entries, params: post_resource_params(entries.map(&:post))).to_h
       render json: { items: items, nextCursor: next_cursor }
     end
 

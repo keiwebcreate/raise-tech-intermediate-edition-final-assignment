@@ -62,6 +62,7 @@ RSpec.describe "退会の本体（AccountDeletionService）" do
     @member_post = create(:post, id: 830_003, user: alice, group: @owned_group)
     create(:post_medium, post: @member_post, s3_key: "posts/2026/12/member.webp")
     @alice_post = create(:post, id: 830_004, user: alice)
+    create(:repost, post: @alice_post, user: leaver)
     create(:post_medium, post: @alice_post, s3_key: "posts/2026/12/alice.webp")
 
     # 自分の投稿の下の20段と、ほかの人の投稿に書いた自分のコメントの下の20段
@@ -410,6 +411,10 @@ RSpec.describe "退会の本体（AccountDeletionService）" do
   end
 end
 
+RSpec.describe "退会のリポスト（#112）" do
+  include_examples "リポストの連鎖削除と原子性", :account
+end
+
 # 別の接続から行を足したり、ロックを確かめたりするので、テストのトランザクションを使わない
 RSpec.describe "退会の本体（AccountDeletionService）：ロックの範囲とやり直し" do
   include AccountDeletionHelpers
@@ -496,6 +501,9 @@ RSpec.describe "退会の本体（AccountDeletionService）：ロックの範囲
     create(:notification, recipient: alice, actor: @leaver, notification_type: "group_join_requested",
                           group_id: asked.id)
 
+    repost_group = create(:group, owner: alice)
+    reposted = create(:post, user: alice, group: repost_group)
+    create(:repost, post: reposted, user: @leaver)
     own = create(:post, user: @leaver)
     in_owned = create(:post, user: alice, group: owned)
     commented = create(:post, user: alice)
@@ -523,8 +531,8 @@ RSpec.describe "退会の本体（AccountDeletionService）：ロックの範囲
     other_token_id = RefreshToken.where(user_id: alice.id).pick(:id)
 
     probed = {
-      "groups" => [ owned, joined, pending, told, asked, free_group ].map(&:id),
-      "posts" => [ own, in_owned, commented, liked, comment_liked, told_post, acted_post, free_post ].map(&:id) +
+      "groups" => [ owned, joined, pending, told, asked, repost_group, free_group ].map(&:id),
+      "posts" => [ own, in_owned, commented, liked, comment_liked, told_post, acted_post, reposted, free_post ].map(&:id) +
                  [ applied, applied_ended, applied_canceled, hosted, in_owned_event, free_event ].map(&:post_id),
       "events" => [ applied, hosted, in_owned_event, free_event ].map(&:id),
       "refresh_tokens" => RefreshToken.where(user_id: [ @leaver.id, alice.id ]).ids

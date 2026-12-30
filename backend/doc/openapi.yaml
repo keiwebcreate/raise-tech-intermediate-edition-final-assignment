@@ -1107,6 +1107,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -1123,6 +1129,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -1307,6 +1316,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -1323,6 +1338,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -2279,6 +2297,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -2295,6 +2319,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -3065,6 +3092,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -3081,6 +3114,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -3755,6 +3791,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -3771,6 +3813,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -4268,6 +4313,12 @@ paths:
                           type: boolean
                         commentCount:
                           type: integer
+                        repostCount:
+                          type: integer
+                        reposted:
+                          type: boolean
+                        canRepost:
+                          type: boolean
                       required:
                       - id
                       - type
@@ -4284,6 +4335,9 @@ paths:
                       - likeCount
                       - liked
                       - commentCount
+                      - repostCount
+                      - reposted
+                      - canRepost
                   nextCursor:
                     type: 'null'
                 required:
@@ -5025,6 +5079,12 @@ paths:
                     type: boolean
                   commentCount:
                     type: integer
+                  repostCount:
+                    type: integer
+                  reposted:
+                    type: boolean
+                  canRepost:
+                    type: boolean
                 required:
                 - id
                 - type
@@ -5041,6 +5101,9 @@ paths:
                 - likeCount
                 - liked
                 - commentCount
+                - repostCount
+                - reposted
+                - canRepost
         '401':
           description: ログインしていなければ 401
           content:
@@ -5352,6 +5415,12 @@ paths:
                     type: boolean
                   commentCount:
                     type: integer
+                  repostCount:
+                    type: integer
+                  reposted:
+                    type: boolean
+                  canRepost:
+                    type: boolean
                 required:
                 - id
                 - type
@@ -5368,6 +5437,9 @@ paths:
                 - likeCount
                 - liked
                 - commentCount
+                - repostCount
+                - reposted
+                - canRepost
         '401':
           description: ログインしていなければ 401
           content:
@@ -5590,6 +5662,12 @@ paths:
                     type: boolean
                   commentCount:
                     type: integer
+                  repostCount:
+                    type: integer
+                  reposted:
+                    type: boolean
+                  canRepost:
+                    type: boolean
                 required:
                 - id
                 - type
@@ -5606,6 +5684,9 @@ paths:
                 - likeCount
                 - liked
                 - commentCount
+                - repostCount
+                - reposted
+                - canRepost
         '401':
           description: ログインしていなければ 401
           content:
@@ -6903,6 +6984,250 @@ paths:
                 - code
                 - message
                 - errors
+  "/api/posts/{id}/repost":
+    delete:
+      summary: destroy
+      tags:
+      - Api::Repost
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: リポストを取り消して、残りの数を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reposted:
+                    type: boolean
+                  repostCount:
+                    type: integer
+                required:
+                - reposted
+                - repostCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    put:
+      summary: update
+      tags:
+      - Api::Repost
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        '200':
+          description: リポストして、ほかの人の分も入った数を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reposted:
+                    type: boolean
+                  repostCount:
+                    type: integer
+                required:
+                - reposted
+                - repostCount
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+  "/api/posts/{id}/reposts":
+    get:
+      summary: index
+      tags:
+      - Api::Repost
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: リポストがなければ空
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        username:
+                          type: string
+                        displayName:
+                          type: string
+                        iconUrl:
+                          type: 'null'
+                        isMe:
+                          type: boolean
+                        following:
+                          type: boolean
+                        followedBy:
+                          type: boolean
+                        bio:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - id
+                      - username
+                      - displayName
+                      - iconUrl
+                      - isMe
+                      - following
+                      - followedBy
+                      - bio
+                  nextCursor:
+                    type: 'null'
+                required:
+                - items
+                - nextCursor
+        '400':
+          description: 読めない目印は、投稿がなくても 400
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '401':
+          description: ログインしていなければ 401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: ない投稿は 404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
   "/api/timeline":
     get:
       summary: index
@@ -7057,6 +7382,12 @@ paths:
                               type: boolean
                             commentCount:
                               type: integer
+                            repostCount:
+                              type: integer
+                            reposted:
+                              type: boolean
+                            canRepost:
+                              type: boolean
                           required:
                           - id
                           - type
@@ -7073,6 +7404,31 @@ paths:
                           - likeCount
                           - liked
                           - commentCount
+                          - repostCount
+                          - reposted
+                          - canRepost
+                        repostedBy:
+                          type:
+                          - object
+                          - 'null'
+                          properties:
+                            id:
+                              type: integer
+                            username:
+                              type: string
+                            displayName:
+                              type: string
+                            iconUrl:
+                              type: 'null'
+                          required:
+                          - id
+                          - username
+                          - displayName
+                          - iconUrl
+                        repostedAt:
+                          type:
+                          - string
+                          - 'null'
                       required:
                       - kind
                       - post
@@ -8180,6 +8536,12 @@ paths:
                               type: boolean
                             commentCount:
                               type: integer
+                            repostCount:
+                              type: integer
+                            reposted:
+                              type: boolean
+                            canRepost:
+                              type: boolean
                           required:
                           - id
                           - type
@@ -8196,6 +8558,9 @@ paths:
                           - likeCount
                           - liked
                           - commentCount
+                          - repostCount
+                          - reposted
+                          - canRepost
                       required:
                       - kind
                       - post

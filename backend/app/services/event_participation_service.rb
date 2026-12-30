@@ -59,15 +59,16 @@ class EventParticipationService
   # 承認制に変えるときに、member の行がない人（承認待ち・抜けた人も）の申し込みを取り消す（group.md 4.8）。
   # 中止していない、終わっていないイベントが対象（始まっているものも）。
   # ★グループの行を排他ロックした、READ COMMITTED のトランザクションの中から呼ぶ
-  # （申し込みはグループの行を共有ロックするので、この間に、メンバーでない人の行は増えない）
-  def self.withdraw_non_members(group:)
+  # （申し込みはグループの行を共有ロックするので、この間に、メンバーでない人の行は増えない）。
+  # locked_posts は、呼ぶ側がロックした投稿 { id => Post }（グループの中のイベントの投稿を全部含むこと）
+  def self.withdraw_non_members(group:, locked_posts: nil)
     members = GroupMembership.where(group_id: group.id, status: "member").select(:user_id)
     applications = EventParticipation.where.not(user_id: members)
     ids = Event.in_group(group).active(Time.current).where(id: applications.select(:event_id)).pluck(:id)
     return if ids.empty?
 
     # ロックを待っている間に、中止・終了になったイベントは、何もしない
-    targets = lock_events(ids).select { |event| event.active?(Time.current) }
+    targets = lock_events(ids, posts: locked_posts).select { |event| event.active?(Time.current) }
     rows = applications.where(event_id: targets.map(&:id)).lock.to_a
     return if rows.empty?
 
@@ -110,9 +111,9 @@ class EventParticipationService
 
   # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）。
   # 先に、そのイベントの投稿を id の小さい順に共有ロックする。JOIN したままロックしない（行の順番が決まらないため）
-  def self.lock_events(ids)
-    post_ids = Event.where(id: ids).pluck(:post_id)
-    posts = Post.where(id: post_ids).order(:id).lock("FOR SHARE").index_by(&:id)
+  # 投稿をもうロックしてあるときは posts に渡す
+  def self.lock_events(ids, posts: nil)
+    posts ||= Post.where(id: Event.where(id: ids).pluck(:post_id)).order(:id).lock("FOR SHARE").index_by(&:id)
     Event.where(id: ids).order(:id).lock.to_a.each { |event| event.association(:post).target = posts[event.post_id] }
   end
 

@@ -35,6 +35,88 @@ RSpec.describe GroupEditor, "通知（②）" do
   end
 end
 
+RSpec.describe "承認制への変更とリポスト（#112 受け渡し7）" do
+  include AccountDeletionHelpers
+  let(:owner) { create(:user) }
+  let(:group) { create(:group, owner: owner) }
+
+  def edit(**attributes)
+    GroupEditor.call(owner: owner, group_id: group.id, attributes: attributes)
+  end
+
+  def fixture
+    @inside = create(:post, group: group, user: owner)
+    @gone = create_list(:repost, 2, post: @inside)
+    @kept = [ create(:repost), create(:repost, post: create(:post, group: create(:group))) ]
+  end
+
+  it "中のリポストだけ消し、別グループと外は残し、openへ戻しても復活しない" do
+    fixture
+    edit(join_policy: "approval")
+    expect(Repost.ids).to match_array(@kept.map(&:id))
+    expect(Post.exists?(@inside.id)).to be(true)
+    edit(join_policy: "open")
+    expect(Repost.ids).to match_array(@kept.map(&:id))
+  end
+
+  it "名前だけ・参加方法の送り直しではリポストを消さない" do
+    fixture
+    before = Repost.order(:id).map(&:attributes)
+    edit(name: "名前だけ", join_policy: "open")
+    expect(Repost.order(:id).map(&:attributes)).to eq(before)
+  end
+
+  it "リポストを消したあとに失敗したら名前・参加方法・申し込み・通知・全リポストを戻す" do
+    fixture
+    event = group_event(group: group)
+    create(:event_participation, event: event)
+    before = [ table_counts, Repost.order(:id).map(&:attributes), group.reload.attributes ]
+    hook = sql_hook(/\ADELETE FROM `reposts`/, on: :finish) { raise "リポスト削除の失敗" }
+    expect { with_sql_hook(hook) { edit(name: "変更後", join_policy: "approval") } }
+      .to raise_error(RuntimeError, "リポスト削除の失敗")
+    expect(hook.count).to eq(1)
+    expect([ table_counts, Repost.order(:id).map(&:attributes), group.reload.attributes ]).to eq(before)
+  end
+
+  it "対象投稿とイベント投稿を重複なくid順に1回で共有ロックし、申し込みの取り消しのあとidで消す" do
+    fixture
+    event = group_event(group: group)
+    create(:repost, post: event.post)
+    create(:event_participation, event: event)
+    create(:post, group: group, user: owner) # 対象外の投稿
+    queries = recorded_sql { edit(join_policy: "approval") }
+    locks = queries.grep(/\ASELECT .*FROM `posts`.*FOR SHARE/)
+    expect(locks.size).to eq(1)
+    expect(locks.sole).to match(/ORDER BY `posts`.`id` ASC/)
+    lock = queries.index(locks.sole)
+    withdrawal = queries.index { |sql| sql.start_with?("DELETE FROM `event_participations`") }
+    deletion = queries.index { |sql| sql.start_with?("DELETE FROM `reposts`") }
+    expect([ lock, withdrawal, deletion ]).to all(be_present)
+    expect(lock).to be < withdrawal
+    expect(withdrawal).to be < deletion
+    expect(queries[deletion]).to include("`reposts`.`id`")
+    expect(queries[deletion]).not_to include("`post_id`")
+    expect(Repost.ids).to match_array(@kept.map(&:id))
+  end
+
+  it "1001行を1000件ずつidで消す" do
+    owner
+    group
+    Post.insert_all!(Array.new(1001) do |i|
+      { user_id: owner.id, group_id: group.id, post_type: "normal", content: "一括#{i}", created_at: Time.current }
+    end)
+    Repost.insert_all!(Post.where(group: group).ids.map do |id|
+      { post_id: id, user_id: owner.id, created_at: Time.current }
+    end)
+    kept = create(:repost)
+    queries = recorded_sql { edit(join_policy: "approval") }
+    deletes = queries.grep(/\ADELETE FROM `reposts`/)
+    expect(deletes.size).to eq(2)
+    expect(deletes).to all(include("`reposts`.`id`"))
+    expect(Repost.ids).to eq([ kept.id ])
+  end
+end
+
 # グループの名前・説明・参加方法の変更（GR-08。group.md 4.8・7.3）。
 # まだないクラスを読み込み時に参照すると全部のテストが止まるので、説明は文字列にする
 RSpec.describe "グループの変更（GroupEditor）" do

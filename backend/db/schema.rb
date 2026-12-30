@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_000020) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_000010) do
   create_table "books", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "source", limit: 10, null: false
     t.string "ndl_id"
@@ -233,6 +233,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_000020) do
     t.index ["user_id"], name: "index_refresh_tokens_on_user_id"
   end
 
+  create_table "reposts", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "post_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["created_at", "id"], name: "index_reposts_on_created_at_and_id"
+    t.index ["post_id", "id"], name: "index_reposts_on_post_id_and_id"
+    t.index ["post_id", "user_id"], name: "index_reposts_on_post_id_and_user_id", unique: true
+    t.index ["user_id", "created_at", "id"], name: "index_reposts_on_user_id_and_created_at_and_id"
+  end
+
   create_table "users", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.string "email", limit: 254, null: false
     t.string "password_digest", null: false
@@ -279,4 +289,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_000020) do
   add_foreign_key "posts", "groups", on_delete: :cascade
   add_foreign_key "posts", "users", on_delete: :cascade
   add_foreign_key "refresh_tokens", "users", on_delete: :cascade
+  add_foreign_key "reposts", "posts", on_delete: :cascade
+  add_foreign_key "reposts", "users", on_delete: :cascade
 end

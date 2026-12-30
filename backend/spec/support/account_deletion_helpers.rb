@@ -10,7 +10,7 @@ module AccountDeletionHelpers
     %w[bookshelf_entries user_id], %w[comment_likes user_id], %w[comments user_id],
     %w[event_participations user_id], %w[follows follower_id], %w[follows following_id],
     %w[group_memberships user_id], %w[groups owner_id], %w[notifications actor_id],
-    %w[notifications recipient_id], %w[post_likes user_id], %w[posts user_id], %w[refresh_tokens user_id]
+    %w[notifications recipient_id], %w[post_likes user_id], %w[posts user_id], %w[refresh_tokens user_id], %w[reposts user_id]
   ].freeze
 
   NEW_REFERENCE_MESSAGE = "users を指す外部キーが変わりました。退会（docs/plan/107-account-deletion-api.md）の " \
