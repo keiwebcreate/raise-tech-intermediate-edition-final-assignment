@@ -8,6 +8,7 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
 import { mountPart } from './mountPosts'
 import { approvalGroup, choosePlace, deferred, openGroup, placeCombobox } from './postPlaceHelpers'
+import { COPY_MESSAGE } from '../../events/__tests__/copyFixtures'
 
 vi.mock('@/features/groups/groupsApi', () => ({
   fetchPostableGroups: vi.fn<() => Promise<GroupOption[]>>(),
@@ -30,6 +31,68 @@ describe('PostPlaceField（出す場所、#103）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('はじめから外れている', () => {
+    async function droppedSetup(
+      initialDropped = { from: approvalGroup.name, message: COPY_MESSAGE },
+    ) {
+      const Host = defineComponent(() => {
+        const place = ref<GroupOption | null>(null)
+        return () =>
+          h(PostPlaceField, {
+            modelValue: place.value,
+            'onUpdate:modelValue': (value: GroupOption | null) => {
+              place.value = value
+            },
+            initialDropped,
+          })
+      })
+      const mounted = await mountPart(Host)
+      return mounted.wrapper.getComponent(PostPlaceField)
+    }
+
+    it.each([{ groups: [] }, { groups: [openGroup] }])(
+      '候補 $groups でも欄と案内、元の名前を出す',
+      async ({ groups }) => {
+        fetchPlaces.mockResolvedValue(groups)
+        const field = await droppedSetup()
+        expect(field.get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+        expect(field.get('.v-select__selection').text()).toBe(outside)
+        expect((field.vm as unknown as { droppedFrom: string }).droppedFrom).toBe(
+          approvalGroup.name,
+        )
+      },
+    )
+
+    it.each([true, false])('候補の遅い返事（成功=%s）でも案内が残る', async (success) => {
+      const pending = deferred<GroupOption[]>()
+      fetchPlaces.mockReturnValue(pending.promise)
+      const field = await droppedSetup()
+      expect(field.get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+      if (success) pending.resolve([openGroup])
+      else pending.reject(failure)
+      await flushPromises()
+      expect(field.get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+      expect(field.get('.v-select__selection').text()).toBe(outside)
+    })
+
+    it('グループを選び直せば案内と droppedFrom は消え、外に戻しても復活しない', async () => {
+      const field = await droppedSetup()
+      expect(field.get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+      await choosePlace(field, openGroup.name)
+      expect(field.find('[data-test="place-dropped"]').exists()).toBe(false)
+      expect((field.vm as unknown as { droppedFrom?: string }).droppedFrom).toBeUndefined()
+      await choosePlace(field, outside)
+      expect(field.find('[data-test="place-dropped"]').exists()).toBe(false)
+      expect((field.vm as unknown as { droppedFrom?: string }).droppedFrom).toBeUndefined()
+    })
+
+    it('initialDropped なしでは従来どおり案内がない', async () => {
+      const { field } = await setup()
+      expect(field.find('[data-test="place-dropped"]').exists()).toBe(false)
+      expect((field.vm as unknown as { droppedFrom?: string }).droppedFrom).toBeUndefined()
+    })
+  })
 
   async function setup(initial: GroupOption | null = null, disabled = false) {
     const Host = defineComponent({

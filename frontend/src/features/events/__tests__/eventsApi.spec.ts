@@ -6,9 +6,11 @@ import {
   fetchParticipants,
   toSummary,
   fetchMyEvents,
+  fetchEventCopy,
 } from '../eventsApi'
 import { api } from '@/shared/api/client'
 import { eventDetail } from './fixtures'
+import { copySource } from './copyFixtures'
 
 vi.mock('@/shared/api/client', () => ({
   api: {
@@ -21,6 +23,13 @@ vi.mock('@/shared/api/client', () => ({
 
 describe('イベントの申し込み API', () => {
   beforeEach(() => vi.resetAllMocks())
+
+  it('複製元を本人確認つきで1回だけ読み、返事をそのまま返す', async () => {
+    const result = copySource()
+    vi.mocked(api.get).mockResolvedValue({ data: result })
+    await expect(fetchEventCopy(92)).resolves.toBe(result)
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/posts/92/event_copy', { verifyUser: true }]])
+  })
 
   it.each(['upcoming', 'hosting', 'past'] as const)(
     '%s の一覧は tab と続きの目印だけ送る',

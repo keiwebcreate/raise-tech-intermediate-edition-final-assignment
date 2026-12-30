@@ -21,6 +21,48 @@ describe('MyEventCard', () => {
   })
   enableAutoUnmount(afterEach)
 
+  describe('複製（EV-10）', () => {
+    it.each(
+      (['open', 'full', 'closed', 'ongoing', 'ended', 'canceled'] as const).flatMap((status) =>
+        (['host', 'participating', 'waiting', null] as const).map((myRole) => ({ status, myRole })),
+      ),
+    )('$status × $myRole は開催者だけ複製できる', async ({ status, myRole }) => {
+      const { wrapper } = await mountPart(MyEventCard, {
+        post: eventPost({ mine: false, event: eventSummary({ status, myRole }) }),
+      })
+      expect(wrapper.find('[data-test="copy-event"]').exists()).toBe(myRole === 'host')
+    })
+
+    it.each([false, true])(
+      'copying=%s で押しても詳細へ移らず、複製を1回知らせる',
+      async (copying) => {
+        const { wrapper, router } = await mountPart(MyEventCard, {
+          post: eventPost({ id: 92, event: eventSummary({ myRole: 'host' }) }),
+          copying,
+        })
+        const push = vi.spyOn(router, 'push')
+        const button = wrapper.get('[data-test="copy-event"]')
+        expect(button.text()).toBe('複製')
+        expect(button.attributes('id')).toBe('copy-event-92')
+        expect(button.attributes('aria-label')).toBe('複製（1月の読書会）')
+        expect(button.attributes('disabled')).toBeUndefined()
+        expect(button.classes()).toContain('rounded-pill')
+        expect(button.classes()).toContain('v-btn--variant-outlined')
+        expect(button.classes()).toContain('text-primary')
+        expect(button.classes().includes('v-btn--loading')).toBe(copying)
+        if (copying) {
+          // loading のボタンを押すと親へ抜けるブラウザの動きを再現する。
+          button.element.parentElement!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        } else {
+          await button.trigger('click')
+        }
+        await flushPromises()
+        expect(wrapper.emitted('copy')).toEqual(copying ? undefined : [[]])
+        expect(push).not.toHaveBeenCalled()
+      },
+    )
+  })
+
   it('題名・課題本・立場を1つずつ出し、本文・いいね・メニュー・開催者・URL は出さない', async () => {
     const secret = 'https://secret.example/reading'
     const { wrapper } = await mountPart(MyEventCard, {
