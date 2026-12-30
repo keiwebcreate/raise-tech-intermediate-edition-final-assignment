@@ -1,0 +1,75 @@
+# Trivy（設定の弱い所を調べる道具）の指摘のうち、ほんともの今の構成で承知のうえで選んでいるもの。
+# 理由と決めた日を書いて外す。構成を変えたら、ここも見直す（docs/infrastructure.md）。
+# 使い方（リポジトリのいちばん上で。--exit-code 1 がないと、指摘があっても成功になる）：
+#   trivy config --exit-code 1 --skip-files "**/*.tfplan" --ignorefile terraform/.trivyignore terraform
+
+# ALB がインターネットに公開されている（alb.tf）
+# CloudFront の行き先にするため。入れるのは CloudFront の住所の一覧からの 80 番だけで、
+# 合言葉のヘッダー（X-Origin-Verify）がない通信は固定の 403（infrastructure.md 6.1）。2026-12-31
+AWS-0053
+
+# ALB のリスナーが HTTP（alb.tf）
+# 独自ドメインを使わず、ALB に付ける証明書がないため。CloudFront → ALB の区間は暗号化されない
+# （infrastructure.md 2章に明記。利用者 → CloudFront は HTTPS）。独自ドメインを使うときに HTTPS にする。2026-12-31
+AWS-0054
+
+# CloudFront のアクセスの記録がない（cloudfront.tf）
+# 記録を置くバケットが要り、料金と片付けるものが増える。/api のリクエストは Rails のログが
+# CloudWatch Logs に残る。画面（S3 から配る分）の記録は残らないことを承知している。2026-12-31
+AWS-0010
+
+# CloudFront に WAF（攻撃の型を見て止める仕組み）がない（cloudfront.tf）
+# 有料で、月の上限 20 USD の中では重い。ログインの総当たりは、アプリが失敗の回数を数えて断る（N-23）。2026-12-31
+AWS-0011
+
+# ECR のイメージを自分の鍵（KMS）で暗号化していない（ecr.tf）
+# AWS が持つ鍵で暗号化されている。自分の鍵は月ごとの料金がかかる。2026-12-31
+AWS-0033
+
+# CloudWatch のロググループを自分の鍵（KMS）で暗号化していない（ecs.tf）
+# AWS が持つ鍵で暗号化されている。自分の鍵は月ごとの料金がかかる。
+# ログにはパスワード・トークン・メールアドレスを出さない（N-42）。2026-12-31
+AWS-0017
+
+# ECS の Container Insights（詳しいメトリクス）がない（ecs.tf）
+# 有料のメトリクスが増える。メモリーと正常なタスクは、無料のメトリクスのアラーム（monitoring.tf）で見る。2026-12-31
+AWS-0034
+
+# SNS のトピックを暗号化していない（monitoring.tf）
+# AWS が持つ SNS 用の鍵（aws/sns）で暗号化すると、CloudWatch のアラームが知らせを送れなくなる。
+# 自分の鍵は有料で、送る中身はアラームの名前と状態だけ。2026-12-31
+AWS-0095
+
+# VPC フローログ（通信の記録）がない（network.tf）
+# 記録の保存に料金がかかる。使うときだけ作って消す前提（N-44）。2026-12-31
+AWS-0178
+
+# RDS の Performance Insights（性能の記録）がない（rds.tf）
+# db.t4g.micro の MySQL 8.4.13 は対応していない（シドニーで aws rds describe-orderable-db-instance-options を確認）。2026-12-31
+AWS-0133
+
+# RDS で IAM による DB 認証を使っていない（rds.tf）
+# Rails は Parameter Store のパスワードでつなぐ形にした（infrastructure.md 6.2）。
+# RDS は Fargate のタスクからしかつなげない。2026-12-31
+AWS-0176
+
+# RDS の削除の保護がない（rds.tf）
+# 使い終わったら terraform destroy で片付ける前提（N-44）。保護があると消せない。2026-12-31
+AWS-0177
+
+# S3 のアクセスの記録がない（s3.tf。画面用・画像と動画用）
+# 記録を置くバケットが要り、料金と片付けるものが増える。2026-12-31
+AWS-0089
+
+# S3 のバージョン管理がない（s3.tf。画面用・画像と動画用）
+# 古い版の保管料が増え、投稿の削除や退会で消した画像・動画も残ってしまう。画面は何度でも作り直せる。2026-12-31
+AWS-0090
+
+# S3 を自分の鍵（KMS）で暗号化していない（s3.tf。画面用・画像と動画用）
+# S3 の標準の暗号化（SSE-S3）がかかっている。自分の鍵は有料。2026-12-31
+AWS-0132
+
+# タスクから外への 443 番を、すべての住所に許している（security_groups.tf）
+# ECR・Parameter Store・CloudWatch Logs・S3 の AWS の API と、本の検索の NDL サーチへ、パブリック IP から出るため。
+# AWS の分を絞るには有料の VPC エンドポイントが要る。開けるのは 443 番だけ。2026-12-31
+AWS-0104
