@@ -77,6 +77,7 @@ describe('PostPage（S-04）', () => {
       const { router } = await mountScreen('/posts/1')
       await router.push('/posts/2')
       await flushPromises()
+      router.options.history.state.back = '/posts/1'
       await click('[data-test="repost"]')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/1'))
     })
