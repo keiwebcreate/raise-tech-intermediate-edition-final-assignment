@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.6 |
+| 版 | 1.7 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -92,7 +92,7 @@ flowchart LR
 | サービス | 役割 | 現時点の案 |
 |---|---|---|
 | CloudFront | 画面と API の入口 | 1つ。HTTP は HTTPS へ移す。S3 と ALB の2つのオリジン（配信元）。詳細は5章 |
-| CloudFront Functions | Vue Router の画面の URL の書き換え | S3 向けのビヘイビアにだけ付け、画面の URL を `/index.html` に書き換える。API と静的ファイルは対象外 |
+| CloudFront Functions | Vue Router の画面の URL の書き換え | 画面用の S3 の既定のビヘイビアにだけ付け、画面の URL を `/index.html` に書き換える。API・`/assets/*`・静的ファイルは対象外 |
 | VPC | AWS の中の自分専用のネットワーク | 2つの AZ にパブリックサブネット2つ・プライベートサブネット2つ。RDS の DB サブネットグループは2つの AZ を含める（RDS の決まり） |
 | ALB（Application Load Balancer） | CloudFront から受けて Rails へ渡す | 1つ。HTTP（80）。ターゲットグループは `ip` 型、行き先はタスクのプライベート IP の **3000** 番 |
 | ECS Fargate | Rails のコンテナを動かす | ECS クラスター1つ・サービス1つ・常時1タスク。詳細は4章 |
@@ -102,9 +102,9 @@ flowchart LR
 | S3（画像・動画用） | 投稿・記事の画像、動画、アイコン、本の表紙 | 非公開のバケット1つ。`tmp/` は1日で自動で消す（[database-design.md](database-design.md) の S3 のキー）。動画を画面から直接送るため、CloudFront の住所からの PUT を CORS で許す |
 | IAM | 権限の管理 | タスク実行ロールとタスクロールを分ける（6.2） |
 | Systems Manager Parameter Store | 秘密の情報の保管 | `SecureString`（暗号化して保存）。ECS が起動時にコンテナの環境変数へ入れる |
-| CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、ECS のタスクの数、RDS の空き容量・CPU を見張る |
+| CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、RDS の空き容量・CPU、Fargate のメモリーを見張る。ECS のタスクの数そのものは有料の機能（Container Insights）が要るので、常時1タスクのこのアプリでは正常なターゲットの数で同じことを見る |
 | SNS | 知らせ | アラームの知らせをメールで送る。トピック1つ。メールアドレスは Terraform の変数で渡し、Git には書かない |
-| AWS Budgets | 料金の見張り | 料金が出そうなときにメール |
+| AWS Budgets | 料金の見張り | **初めは作らない**（Terraform の変数 `create_budget` の初期値は `false`。ユーザーの決定）。`true` にすると、月 20 USD の 50%・80% でメール（8章） |
 
 ---
 
@@ -117,13 +117,13 @@ flowchart LR
 | 中で動くもの | Puma（スレッド3本。`RAILS_MAX_THREADS` の初期値）と、Puma の中から起動する Solid Queue（見張り役・時刻の仕事・仕事の受け渡し・仕事をする係の4つのプロセス）。手元の測定は12章 |
 | タスク数 | 常時1タスク。ECS のサービスが、異常なタスクを入れ替える。更新のときは、少しのあいだ新旧のタスクが重なる |
 | 大きさ | **1 vCPU・2 GB**（ユーザーの決定。前の SNS アプリと同じ）。手元では、何もしていないときで約 440 MB（部品を入れたときのファイルのキャッシュも含む、多めの目安。12章 #6）。デプロイのときに AWS で実際の使われ方を測り、この文書に書く |
-| 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を投稿に付けるときに、S3 から一時的に落として ffprobe で調べ、ffmpeg で付録を消して詰め直し、S3 へ置く（版1.6。1本で、元と詰め直しの合わせて最大約200 MB。終われば消す）。開発の PC（S3Mock・CPU 16）では、約103 MB の動画で 1.3〜2.0 秒（[tech-stack.md](tech-stack.md) 6章 #71）。**本番の 1 vCPU・2 GB と本物の S3 では未計測**（デプロイのときに測る） |
+| 一時的な置き場 | Fargate の初期の 20 GB。動画（100 MB まで）を投稿に付けるときに、S3 から一時的に落として ffprobe で調べ、ffmpeg で付録を消して詰め直し、S3 へ置く（版1.6。1本で、元と詰め直しの合わせて最大約205 MB。終われば消す）。開発の PC（S3Mock・CPU 16）では、約103 MB の動画で 1.3〜2.0 秒（[tech-stack.md](tech-stack.md) 6章 #71）。**本番の 1 vCPU・2 GB と本物の S3 では未計測**（デプロイのときに測る） |
 | ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチへは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
 | 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・画像・動画用の S3 のバケットの名前 `S3_BUCKET`（本番はないと Rails が起動しない）・`AWS_REGION`（`S3_ENDPOINT` と `S3_PUBLIC_ENDPOINT` は開発だけで、本番では設定しない）・`SOLID_QUEUE_IN_PUMA=1`・`TRUST_CLOUDFRONT=1`（`CloudFront-Viewer-Address` を信じる。[detailed-design.md](detailed-design.md) 4.4）・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
 | DB の準備 | コンテナの起動時に、Rails の `bin/docker-entrypoint` が `bin/rails db:prepare` を流す（Rails の初期の形）。DB がなければ作り、表を作り、新しい migration があれば当てる（7.1）。SNS アプリの Flyway の役目 |
 | ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID 付き）。`awslogs` で CloudWatch Logs へ送る。パスワード・トークン・メールアドレスは出さない（N-42） |
-| ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8） |
-| 更新 | 新しいイメージのタスク定義を登録し、ECS のサービスを更新する。デプロイサーキットブレーカーと自動のロールバック（新しいタスクが起動しないとき、前の版に戻す）を有効にする |
+| ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8）。ALB は15秒おき・時間切れ5秒・正常2回・異常3回。ECS のサービスの起動の猶予は **180秒**（はじめての起動で DB を3つ作るため。長くしても料金は変わらず、起動の途中で止められるのを防ぐ） |
+| 更新 | 新しいイメージのタスク定義を登録し、ECS のサービスを更新する。デプロイサーキットブレーカーと自動のロールバック（新しいタスクが起動しないとき、前の版に戻す）を有効にする。古いタスクは、処理中の通信を60秒まで待ってから止める（ターゲットグループの登録解除の待ち時間と `stopTimeout`。CloudFront が返事を待つ時間に合わせる。5章） |
 
 - Rails の本番の設定は初期のまま `config.assume_ssl = true`（前に HTTPS を受け持つ中継がいる、と Rails に教える）・`config.force_ssl = true`。ALB からは HTTP で届くが、Rails は HTTPS で来たものとして扱うので、HTTP へ戻す転送はせず、Cookie には自動で Secure が付く。手元で、この設定のまま HTTP の `/up` が 200 を返すこと（12章 #5）と、HTTP で返した Cookie に `secure` が付くこと（12章 #11）を確かめた。SNS アプリでは Cookie の Secure を自分の設定で付けたが、Rails は初期の設定で済む
 - `force_ssl` は、HSTS（このサイトは HTTPS だけで開く、とブラウザに覚えさせるヘッダー。`max-age=63072000; includeSubDomains`）も自分で付ける（12章 #11）。CloudFront の側で HSTS を重ねて付けない（5章）
@@ -135,18 +135,22 @@ flowchart LR
 
 | URL・対象 | 行き先 | 設定 |
 |---|---|---|
-| `/api/*` | ALB → Rails | 画面より先に見る。`CachingDisabled`（キャッシュしない）。GET・HEAD・OPTIONS・PUT・POST・PATCH・DELETE を許す |
-| `/assets/*` | 画面用の S3 | Vite が名前にハッシュを付けた JS・CSS を長くキャッシュする |
-| `/index.html` | 画面用の S3 | 短いキャッシュか、毎回確かめる。更新したときに古い HTML が残らないようにする |
-| `/`・Vue Router の画面の URL | 画面用の S3 | S3 向けの CloudFront Functions で `/index.html` に書き換える。静的ファイルのパス（`.` を含むもの）は書き換えない |
+| `/api`・`/api/*` | ALB → Rails | 画面より先に見る。`CachingDisabled`（キャッシュしない）。GET・HEAD・OPTIONS・PUT・POST・PATCH・DELETE を許す。レスポンスヘッダーポリシーは付けない |
+| `/assets/*` | 画面用の S3 | Vite が名前にハッシュを付けた JS・CSS を長くキャッシュする。セキュリティのヘッダーを付ける。書き換えはしない |
+| そのほか（`/`・Vue Router の画面の URL・`/index.html`） | 画面用の S3 | 既定のビヘイビア。セキュリティのヘッダーを付ける。S3 向けの CloudFront Functions で、画面の URL を `/index.html` に書き換える。静的ファイルのパス（最後の部分に `.` があるもの）は書き換えない |
 
+- どのビヘイビアも、HTTP は HTTPS へ移す。料金の区分は `PriceClass_200`（日本とオーストラリアを含む）、IPv6 は有効
+- **`/index.html` 専用のビヘイビアは作らない**。ビヘイビアは書き換える前の URL で選ばれるので、専用のものを作っても `/` や `/users/…` には効かない。更新したときに古い HTML が残らないようにすること（短いキャッシュ）は、S3 に置くときに `index.html` に `Cache-Control: no-cache` を付けて行う（9章。デプロイのスクリプトで行う。まだ作っていない）
 - API へのリクエストには、AWS の管理ポリシー **`Managed-AllViewerAndCloudFrontHeaders-2022-06`** を使い、Cookie・ヘッダー（CSRF の `X-CSRF-Token` を含む）・クエリ文字列と、CloudFront が付ける `CloudFront-Viewer-Address` を ALB へ渡す。Rails が返す `Set-Cookie` もブラウザへ届く。API の返事は共有のキャッシュに入れない
 - 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
 - 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
-- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails が付ける（分け方の表と CSP の案は [detailed-design.md](detailed-design.md) 4.5。CSP の細かい値はデプロイのときに確かめる）
+- セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）は CloudFront のレスポンスヘッダーポリシー（既定と `/assets/*` の2つのビヘイビア。`nosniff` は JS・CSS にこそ要るため）、API は Rails が付ける（分け方の表と CSP は [detailed-design.md](detailed-design.md) 4.5。CSP の細かい値はデプロイのときに確かめる）
 - **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails では、**自分の小さな部品 `ClientIp` で読む**（信頼する中継の設定は、CloudFront の拠点の住所が多く変わるので使わない）。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする（詳細設計で試して決めた。[detailed-design.md](detailed-design.md) 4.4）
 - 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
-- **時間切れ**：いちばん長い API は本の検索で、NDL サーチの答えを20秒まで待つ（つなぐ3秒を合わせておおむね23秒。[detailed-design.md](detailed-design.md) 7.2）。CloudFront のオリジンの応答の待ち時間（初期30秒）も、ALB のアイドルタイムアウト（初期60秒）もこれより長いので、**どちらも初期のままにする**。NDL を待つ時間を長くするときは、ここを見直す（2026-12-26 に公式の文書で確かめた：[CloudFront の上限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html)・[ALB の属性](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)）
+- **時間切れ**：CloudFront がオリジン（ALB）の返事を待つ時間は **60秒**（初期の30秒から延ばす。ユーザーの決定。2026-12-31）、ALB のアイドルタイムアウトは **60秒**。長くかかる API は2つ
+  - **動画の投稿**：サーバーが S3 から落として、ffprobe で調べ（10秒で打ち切り）、ffmpeg で詰め直し（15秒で打ち切り）、S3 へ置く。この2つだけで25秒になりうるうえ、S3 との出し入れと順番待ちが加わるので、30秒では足りないことがある。30秒で打ち切ると、画面には失敗と出たのに投稿はできている、ということが起きうる。**本番の 1 vCPU で60秒に収まるかは未計測**（デプロイのときに測る）
+  - **本の検索**：NDL サーチの答えを20秒まで待つ（つなぐ3秒を合わせておおむね23秒。[detailed-design.md](detailed-design.md) 7.2）
+- **ALB の方は延ばさない**。Puma の keep-alive（65秒）より ALB のアイドルタイムアウト（60秒）を短く保つ。逆になると、Puma が先に切った接続を ALB が使い回して、ときどき 502 になる。どちらかの API を長くするときは、ここを見直す（上限は公式の文書：[CloudFront の上限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html)・[ALB の属性](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)）
 
 ---
 
@@ -187,7 +191,7 @@ flowchart LR
 
 | DB | 中身 | 作り方 |
 |---|---|---|
-| `hontomo_production` | アプリの表（[database-design.md](database-design.md) の20テーブル） | RDS を作るときに Terraform の `db_name` で作る。表はコンテナの起動時の `db:prepare` が migration で作る |
+| `hontomo_production` | アプリの表（[database-design.md](database-design.md) の20テーブル） | コンテナの起動時の `db:prepare` が、DB ごと作って migration で表を作る。**Terraform の `db_name` は書かない**（RDS に作らせると、`database.yml` の照合順序の指定がこの DB にだけ効かないため） |
 | `hontomo_production_cache` | Solid Cache の表 | コンテナの起動時の `db:prepare` が、DB ごと作って `db/cache_schema.rb` を読み込む |
 | `hontomo_production_queue` | Solid Queue の表 | 同じく `db/queue_schema.rb` を読み込む |
 
@@ -207,7 +211,16 @@ flowchart LR
 - そこで次の2つで守る
   - RDS のパラメータグループで **`require_secure_transport = 1`**（暗号化しない接続を断る）
   - Rails の `database.yml`（本番）で trilogy の TLS を必須にし、AWS が配る RDS の CA 証明書（`global-bundle.pem`）をイメージに入れて、相手が本物の RDS かも確かめる
-- trilogy の設定の書き方と、RDS につながることは、環境構築・デプロイで確かめる（まだ試していない）
+- trilogy の設定は、本番の `database.yml` の primary に次の2つを書く（`cache`・`queue` は `<<: *primary_production` で引き継ぐ）。`verify_identity` は、暗号化に加えて、証明書と住所の名前まで確かめる指定
+
+  ```yaml
+  ssl_mode: verify_identity
+  ssl_ca: /rails/config/certs/rds-global-bundle.pem   # Dockerfile が入れている
+  ```
+
+  手元の MySQL で確かめたのは、何も書かないと暗号化されない・暗号化を必須にすると TLSv1.3 になる・知らない証明書は断る、の3つ（[tech-stack.md](tech-stack.md) 6章 #82）
+- **この2行は、まだ `database.yml` に入っていない**（別のイシューで入れる）。`require_secure_transport = 1` の RDS は暗号化しない接続を断るので、**入れるまで `terraform apply` しても Rails は起動しない**
+- まだ確かめていないこと：RDS につながること、正しい証明書は通ること、名前が違う相手は断ること
 
 ### 7.4 そのほか
 
@@ -236,6 +249,7 @@ flowchart LR
 - このほか、ECR のイメージの置き場・CloudWatch Logs・S3・CloudFront は、使う量が少ないので小さい（CloudFront は無料の範囲に収まる見込み）。NAT Gateway は使わない
 - SNS アプリの記録では、組織（AWS Projects）の**月の支出の上限は 20 USD**。動かしっぱなしだと約6日で届くので、**確かめるときだけ作り、終わったら `terraform destroy` で片付ける**（N-44）。クレジットの残りは約 159.83 USD（2026-12-20。`aws freetier get-account-plan-state`）
 - 費用は「動かした時間 × 約 0.136 USD」で見積もる。Cost Explorer に出るのは翌日以降
+- **料金の知らせ**：アカウントにすでにある「0.01 USD を超えたらメール」に頼り、**予算（AWS Budgets）は初めは作らない**（`create_budget = false`。ユーザーの決定。2026-12-31）。`true` にすると月 20 USD の 50%・80% でメールする予算を作る（クレジットで払っている間も鳴るように、クレジットは含めずに数える）。月の上限に近づいたことは知らせないので、消し忘れに注意する
 
 ---
 
@@ -248,7 +262,7 @@ flowchart LR
 3. 登録したイメージを指す ECS のタスク定義とサービスを作り、ALB の `ip` 型のターゲットグループへ 3000 番でつなぐ。ECR にイメージがないまま最初のタスクを起動しないよう、作る段階を分ける
 4. コンテナの起動時に `db:prepare` が DB を作り、表を作る（7.1）
 5. CloudFront に S3・ALB のオリジン、ビヘイビア、OAC、画面の URL の書き換え、ALB への秘密のヘッダーを設定する。画像・動画用の S3 の CORS に CloudFront の住所を入れる
-6. Vue を Node.js 26 でビルドし、`dist/` を画面用の S3 に置く。静的ファイルを先に、`index.html` を最後に置き、CloudFront のキャッシュを消す。前の画面が使うハッシュ付きのファイルは、すぐには消さない
+6. Vue を Node.js 26 でビルドし、`dist/` を画面用の S3 に置く。静的ファイルを先に、`index.html` を最後に置き（`Cache-Control: no-cache` を付ける。5章）、CloudFront のキャッシュを消す。前の画面が使うハッシュ付きのファイルは、すぐには消さない
 7. 確かめる：ログイン・トークンの更新・ログアウト・投稿・画像と動画の送信と表示・画面の URL を直接開く・再読み込み・API のエラーの返事・決まった時刻の仕事が動くこと・ALB や Fargate へ直接つなぐと断られること・監視とログ・Rails → RDS が暗号化されていること
 
 更新に失敗したら、API は前の正常なイメージを指すタスク定義へ、画面は取っておいた前のビルド結果へ戻す。DB の変更は ECS のロールバックでは戻らないので、前のアプリでも動く形にするか、スナップショットから戻すかを別に判断する。
@@ -260,10 +274,10 @@ flowchart LR
 | 項目 | 現時点の案・決める時期 |
 |---|---|
 | ビルド・デプロイを流す場所 | **デプロイのときに決める**。今の案は SNS アプリと同じ「PC から PowerShell 7 のスクリプト」（組織の制限で GitHub の OIDC〈鍵を置かずに AWS へ入る仕組み〉が作れず、GitHub Actions から流すと AWS の鍵を GitHub に置くことになるため）。そのときに制限が今も同じかを確かめる |
-| ヘルスチェックの数字 | Terraform を書くときに決める。案は SNS アプリと同じ（ALB は15秒おき・時間切れ5秒・正常2回・異常3回、ECS の起動の猶予120秒） |
+| ヘルスチェックの数字 | ~~Terraform を書くときに決める~~ → ALB は15秒おき・時間切れ5秒・正常2回・異常3回、ECS の起動の猶予は180秒（4章） |
 | 接続元の IP の Rails での読み方 | ~~詳細設計で試して決める~~ → 自分の部品 `ClientIp`（[detailed-design.md](detailed-design.md) 4.4） |
 | セキュリティのヘッダーの分け方 | ~~詳細設計で決める~~ → 画面は CloudFront、API は Rails（[detailed-design.md](detailed-design.md) 4.5）。CSP の細かい値はデプロイのときに確かめる |
-| Rails → RDS の TLS の書き方 | 環境構築・デプロイで確かめる（7.3） |
+| Rails → RDS の TLS の書き方 | ~~環境構築・デプロイで確かめる~~ → `ssl_mode: verify_identity` と `ssl_ca`（7.3）。`database.yml` に入れるのは別のイシュー、RDS につながることはデプロイのときに確かめる |
 | 実際の使われ方 | デプロイのときに Fargate のメモリ・CPU・起動の時間、RDS の接続の数を測り、ここに書く |
 | 可用性・スケール | 初めは常時1タスク・RDS Single-AZ。増やすときの準備は4章 |
 | 動画の配信 | 今は S3 の期限付きの URL から直接。見る人が増えて費用や速さが気になったら、S3 も CloudFront から配る |
@@ -291,8 +305,8 @@ flowchart LR
 15. ログは Rails の初期のまま標準出力。CloudWatch Logs に14日保存
 16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。動かしている間に migration で DB の形を変えるときは、その前に手でスナップショットを取る（destroy のときは残さない。7.4）
 17. 画像・動画用の S3 は `tmp/` を1日で消す・CloudFront の住所からの PUT を CORS で許す（SNS アプリと同じ）
-18. CloudFront のビヘイビアは5章のとおり（`/api/*` はキャッシュしない・`/assets/*` は長く・`index.html` は短く・Vue Router の URL は CloudFront Functions で書き換え）
-19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ。細かい数字は運用設計で決める）
+18. CloudFront のビヘイビアは5章のとおり（`/api/*` はキャッシュしない・`/assets/*` は長く・`index.html` は短く・Vue Router の URL は CloudFront Functions で書き換え）→ 版1.7：`index.html` 専用のビヘイビアは作らず、`Cache-Control: no-cache` で行う（5章）
+19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ。細かい数字は運用設計で決める）→ 版1.7：予算は初めは作らない（8章）
 20. ビルド・デプロイを流す場所は、デプロイのときに決める（10章。今の案は PC のスクリプト）
 
 ---
@@ -315,7 +329,7 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 | 10 | #9 で、引数なしの `./bin/rails server`（本番。Dockerfile の最後の行と同じ形） | `Listening on http://0.0.0.0:3000` |
 | 11 | #9 に Cookie を返すだけの小さな動作を足し、HTTP で `curl -i` | `set-cookie: ...; httponly; samesite=lax; secure`（`secure` が自動で付いた）。`strict-transport-security: max-age=63072000; includeSubDomains` も返った |
 
-ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試していない。環境構築・デプロイで確かめる。
+ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試していない。環境構築・デプロイで確かめる。（版1.7：trilogy の TLS の指定は手元の MySQL で確かめた。RDS への接続は未確認。7.3）
 
 ---
 
@@ -351,3 +365,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 1.4 | 2026-12-26 | 本・本棚の実装（#31）の反映：5章に時間切れ（本の検索は約23秒。CloudFront の30秒・ALB の60秒は初期のまま） |
 | 1.5 | 2026-12-27 | 本の表紙の実装（#35）の反映：4章に S3 の環境変数の名前、6.2 のタスクロールに `s3:ListBucket`（本物の S3 ではまだ確かめていない。デプロイのときに確かめる） |
 | 1.6 | 2026-12-30 | 動画のサーバー（#116）の反映：4章の一時的な置き場に、S3 からの読み取り・詰め直しと、開発の PC で測った時間 |
+| 1.7 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：CloudFront が ALB の返事を待つ時間を60秒に（ALB は60秒のまま。5章）・DB は3つとも `db:prepare` が作り、Terraform の `db_name` は書かない（7.1）・起動の猶予180秒とヘルスチェックの数字（4章・10章）・ヘッダーは `/assets/*` にも付ける・`/index.html` 専用のビヘイビアは作らない（5章）・タスクの数は正常なターゲットの数で見る・Fargate のメモリーのアラーム（3章）・予算は初めは作らない（3章・8章）・TLS の書き方（7.3。`database.yml` への反映は別のイシュー）・一時的な置き場は約205 MB（4章） |

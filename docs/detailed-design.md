@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.35 |
+| 版 | 1.36 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -157,7 +157,7 @@
 - 版1.11：画像を受ける所は `TemporaryImage`（確かめる・縮める・置く）にまとめ、`PostImage`・`CoverImage` が種類・大きさ・文言を持つ。投稿への付け外しは `PostMediaChange`（キーを確かめる → 正式な場所へ写す → 行をロックして保存 → 確定のあとに古いファイルを消す。保存できなければ写した分を消す）。写すのはほかの項目をすべて確かめたあとで、S3 を待つ間は行をロックしない
 - 版1.13：アイコン（`IconImage`）は、真ん中を正方形に切ってから 400×400 にそろえる（小さい画像は切ったあとに広げる）。`TemporaryImage` は、1辺が 65,535px を超える画像も断り、縮めるのはプロセス全体で1枚ずつにする（終わるたびに `GC.start`。libvips のスレッドは1つ）。一時置き場のキーの確かめと写しは `TemporaryImage.own_key?`・`copy`（表紙とアイコンで使う）
 - 版1.30：動画の送る URL（`MediaStorage.upload_url`）は、大きさ（`content-length`）・種類・キー・期限を署名に入れる。**`whitelist_headers: [ "content-length" ]` を外さない**（SDK の初めの設定は大きさを署名に入れないので、外すと申告より大きいファイルを送れてしまう）。動画のキーは `tmp/{利用者 ID}/{16進32文字}.mp4` で、`PostVideo.own_key?` が確かめる（`TemporaryImage.own_key?` は広げない。アイコンと表紙に動画が通ってしまうため）。投稿への付け外しは、画像と同じ `PostMediaChange`
-- 版1.35（画面）：送り先の URL は共通の `api`（Cookie・CSRF・`X-User-Id` が付く）でもらう。**S3 へは共通の `api` を使わず**、別の axios インスタンス（`withCredentials: false`・`withXSRFToken: false`）で `PUT` し、付けるヘッダーは `Content-Type: video/mp4` だけにする（Cookie・CSRF のトークン・利用者の ID を、よその場所へ送らない）。`uploadUrl` は、状態・ログ・`localStorage`・エラーの文に残さない。外す・投稿の画面を閉じる・使う人が替わると `AbortController` で中断し、番号で古い返事と進み具合を捨てる。自動では送り直さない（「もう一度送る」は送り先をもらい直す）
+- 版1.36（画面）：送り先の URL は共通の `api`（Cookie・CSRF・`X-User-Id` が付く）でもらう。**S3 へは共通の `api` を使わず**、別の axios インスタンス（`withCredentials: false`・`withXSRFToken: false`）で `PUT` し、付けるヘッダーは `Content-Type: video/mp4` だけにする（Cookie・CSRF のトークン・利用者の ID を、よその場所へ送らない）。`uploadUrl` は、状態・ログ・`localStorage`・エラーの文に残さない。外す・投稿の画面を閉じる・使う人が替わると `AbortController` で中断し、番号で古い返事と進み具合を捨てる。自動では送り直さない（「もう一度送る」は送り先をもらい直す）
 
 ---
 
@@ -521,17 +521,17 @@ end
 
 **決定：画面（S3 から配るもの）には CloudFront のレスポンスヘッダーポリシー、API（`/api/*`）には Rails が付ける。同じヘッダーを2か所で付けない。**
 
-| ヘッダー | 画面（CloudFront の既定の振り分け＝S3） | API（`/api/*` の振り分け＝ALB → Rails） |
+| ヘッダー | 画面（CloudFront の S3 への振り分け＝既定と `/assets/*`） | API（`/api`・`/api/*` の振り分け＝ALB → Rails） |
 |---|---|---|
 | `Strict-Transport-Security` | CloudFront：`max-age=63072000; includeSubDomains` | Rails の `force_ssl`（同じ値。[infrastructure.md](infrastructure.md) 4章） |
 | `X-Content-Type-Options: nosniff` | CloudFront | Rails の初期のヘッダー |
 | `X-Frame-Options` | CloudFront：`DENY` | Rails の初期のヘッダー（`SAMEORIGIN`） |
 | `Referrer-Policy` | CloudFront：`strict-origin-when-cross-origin` | Rails の初期のヘッダー（同じ値） |
-| `Content-Security-Policy` | CloudFront（下の案） | 付けない（JSON しか返さない） |
+| `Content-Security-Policy` | CloudFront（下の内容） | 付けない（JSON しか返さない） |
 | `Permissions-Policy` | CloudFront：`camera=(), microphone=(), geolocation=()` | 付けない |
 
-- CloudFront のレスポンスヘッダーポリシーは、**既定の振り分け（S3）にだけ**付け、`/api/*` の振り分けには付けない
-- CSP の案：`default-src 'self'; img-src 'self' data: blob: https://{画像用バケット}.s3.ap-southeast-2.amazonaws.com; media-src 'self' blob: https://{同じ}; connect-src 'self' https://{同じ}; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`。画像・動画は署名付き URL で S3 から直接読むので、そのバケットを許す。**Vuetify が `<style>` を足すかなど、細かい値はデプロイのときにブラウザのエラーを見て確かめて決める**（ここでは確かめていない）
+- CloudFront のレスポンスヘッダーポリシーは、**S3 への2つの振り分け（既定と `/assets/*`）**に付け、`/api`・`/api/*` の振り分けには付けない（`nosniff` は JS・CSS にこそ要るため）
+- CSP（`terraform/cloudfront.tf`）：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://{画像用バケット}.s3.ap-southeast-2.amazonaws.com; media-src 'self' blob: https://{同じ}; connect-src 'self' https://{同じ}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。画像・動画は署名付き URL で S3 から直接読み、動画は直接送るので、そのバケットを許す。`'unsafe-inline'` はスタイルだけ（Vuetify のため）で、JavaScript には付けない。**Vuetify が `<style>` を足すかなど、細かい値はデプロイのときにブラウザのエラーを見て確かめて決める**（ここでは確かめていない）
 
 ---
 
@@ -971,7 +971,7 @@ production:
 14. 送り元（Origin）の確かめを有効にする。開発の Vite の proxy は `changeOrigin: false`。本番で Host が渡ることはデプロイのときに確かめる
 15. JWT の Cookie の名前は `access_token`（Path `/api`）・`refresh_token`（Path `/api/auth`）。401 のときの refresh は1本にまとめる
 16. 接続元の IP は自分の部品 `ClientIp` で `CloudFront-Viewer-Address` を読む。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする
-17. セキュリティのヘッダーは、画面は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails。CSP の細かい値はデプロイのときに確かめる
+17. セキュリティのヘッダーは、画面は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails。CSP の細かい値はデプロイのときに確かめる → 版1.35：`/assets/*` の振り分けにも付ける（4.5）
 
 **サーバーのクラス（5章）**
 18. 5.1 の13のクラスの名前・置き場所・役目・必ず書くテスト
@@ -1204,4 +1204,5 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.32 | 2026-12-30 | 退会の画面（#122）の反映：退会の下見と退会は例外で `X-User-Id` を付け、人が替わったら返事を渡さない（4.3） |
 | 1.33 | 2026-12-31 | 記事の下書き（#124）の反映：UserProfile の `draftCount`（3.1）・ArticleDraft の形（3.5）・`ArticleDraftSaver`・`ArticleDraftRemover` と公開・退会の変化（5.1）・下書きの API（11.1） |
 | 1.34 | 2026-12-31 | イベントの複製の画面（#126）の反映：複製の元の GET に `X-User-Id` を付ける。グループのページの一覧などに付けていることを書き足す（4.3） |
-| 1.35 | 2026-12-31 | 投稿の動画の画面（#129）の反映：S3 へ直接送るときは共通の `api` を使わない・付けるヘッダー・中断（2.8） |
+| 1.35 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：画面のセキュリティのヘッダーは `/assets/*` の振り分けにも付ける・CSP に `script-src 'self'` と `form-action 'self'`（4.5） |
+| 1.36 | 2026-12-31 | 投稿の動画の画面（#129）の反映：S3 へ直接送るときは共通の `api` を使わない・付けるヘッダー・中断（2.8） |
