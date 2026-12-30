@@ -627,6 +627,10 @@ defineExpose({
 }
 /* とても狭い画面（320px など）は、ページが足したボタンも絵だけにする */
 @media (max-width: 359px) {
+  /* 絵のボタン3つと「投稿する」が、1段に収まる余白にする（押せる大きさの 24px は超える） */
+  .attach .v-btn {
+    padding: 0 6px;
+  }
   .attach :deep(.v-btn:not(.media-tool) .v-btn__prepend) {
     display: inline-flex;
     margin: 0;
