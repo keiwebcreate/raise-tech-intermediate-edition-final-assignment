@@ -121,6 +121,7 @@ Rails.application.routes.draw do
         post "images" # 投稿の画像を一時置き場へ（post.md 7.1）
         post "covers" # 表紙の画像を一時置き場へ（同上）
         post "icons" # アイコンの画像を一時置き場へ（同上）
+        post "videos" # 動画を一時置き場へ直接送るための URL（同上）
       end
       scope :users, controller: :users do
         get "/", action: :index # 検索（user-search.md 7章）
