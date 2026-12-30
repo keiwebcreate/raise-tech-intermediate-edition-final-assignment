@@ -45,12 +45,17 @@ paths:
                         - 'null'
                     required:
                     - type
+                groupId:
+                  type: integer
+                bookId:
+                  type: integer
+                requestKey:
+                  type: string
                 headerImageKey:
                   type: string
               required:
               - title
               - blocks
-              - headerImageKey
       responses:
         '201':
           description: 201 は Post の正確な項目と ArticleCard。blocks は返さない
@@ -82,7 +87,32 @@ paths:
                     - displayName
                     - iconUrl
                   book:
-                    type: 'null'
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
                   media:
                     type: array
                     items: {}
@@ -94,7 +124,9 @@ paths:
                       title:
                         type: string
                       headerImageUrl:
-                        type: string
+                        type:
+                        - string
+                        - 'null'
                       excerpt:
                         type: string
                       readingMinutes:
@@ -105,7 +137,20 @@ paths:
                     - excerpt
                     - readingMinutes
                   group:
-                    type: 'null'
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
                   createdAt:
                     type: string
                   editedAt:
@@ -262,10 +307,39 @@ paths:
             schema:
               type: object
               properties:
+                headerImageKey:
+                  type: string
+                bookId:
+                  type: integer
+                blocks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      text:
+                        type:
+                        - string
+                        - 'null'
+                      items:
+                        type:
+                        - array
+                        - 'null'
+                        items:
+                          type: string
+                      imageKey:
+                        type:
+                        - string
+                        - 'null'
+                      caption:
+                        type:
+                        - string
+                        - 'null'
+                    required:
+                    - type
                 title:
                   type: string
-              required:
-              - title
       responses:
         '200':
           description: 200 はカードだけで、送っていない本文は保つ
@@ -297,7 +371,32 @@ paths:
                     - displayName
                     - iconUrl
                   book:
-                    type: 'null'
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
                   media:
                     type: array
                     items: {}
@@ -309,7 +408,9 @@ paths:
                       title:
                         type: string
                       headerImageUrl:
-                        type: 'null'
+                        type:
+                        - string
+                        - 'null'
                       excerpt:
                         type: string
                       readingMinutes:
