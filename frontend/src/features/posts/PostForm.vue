@@ -11,6 +11,7 @@ import {
   fromEvent,
   toEventInput,
   validateEvent,
+  type EventFormFields,
 } from '@/features/events/eventForm'
 import EventFields from '@/features/events/EventFields.vue'
 import { emitGroupRefused } from '@/features/groups/groupEvents'
@@ -23,7 +24,7 @@ import RemainingCount from '@/shared/RemainingCount.vue'
 import { createRequestKey } from '@/shared/requestKey'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { countCharacters, trimContent } from '@/shared/text'
-import { placeHint } from './placeHint'
+import { placeHint, type DroppedPlace } from './placeHint'
 import { emitPostEvent } from './postEvents'
 import { IMAGE_TYPES, POST_MAX_LENGTH } from './postLimits'
 import PostPlaceField from './PostPlaceField.vue'
@@ -32,8 +33,8 @@ import { useBrokenImages } from './useBrokenImages'
 import { useImageAttachments } from './useImageAttachments'
 
 // 投稿の入力欄（タイムラインとグループのページの上の欄と、M-01 で共用）。post があれば編集。
-// initialBook・initialContent・initialGroup は、新しい投稿にはじめから入れておくもの。
-// notice は入力の上に出す注意。出す場所は新しい投稿だけで選べる（あとから変えられない）。
+// initialBook・initialContent・initialGroup・initialEvent は、新しい投稿にはじめから入れておくもの。
+// initialDropped は、はじめから外れているグループ（複製）。notice は入力の上に出す注意。出す場所は新しい投稿だけで選べる（あとから変えられない）。
 // fixedGroup は、出す場所を選ばせず、いつもそのグループに出す（グループのページの欄）。
 // そのグループが別のグループに替わるときは、呼ぶ側が部品を作り直す（:key）。
 // 新しい投稿で kind が event か、イベントの投稿を直すときは、本文は「説明」になり、イベントの欄を出す。
@@ -43,6 +44,8 @@ const props = defineProps<{
   initialBook?: AttachedBook
   initialContent?: string
   initialGroup?: GroupOption
+  initialEvent?: EventFormFields
+  initialDropped?: DroppedPlace
   fixedGroup?: GroupOption
   notice?: string
   kind?: 'normal' | 'event'
@@ -106,7 +109,9 @@ const placeField = useTemplateRef<InstanceType<typeof PostPlaceField>>('placeFie
 // 「ふつう」に戻しても、入れた項目は残す（送らないだけ）
 const isEvent = computed(() => (props.post ? editingEvent !== null : props.kind === 'event'))
 // はじめの欄。入力のたびに欄は丸ごと入れ替わるので、書き換わらない
-const initialEventFields = editingEvent ? fromEvent(editingEvent) : emptyEventFields()
+const initialEventFields = editingEvent
+  ? fromEvent(editingEvent)
+  : (props.initialEvent ?? emptyEventFields())
 const eventFields = ref(initialEventFields)
 // 直すときだけ、はじめの欄と比べる
 const eventBefore = editingEvent ? initialEventFields : undefined
@@ -248,6 +253,7 @@ defineExpose({
       ref="placeField"
       v-model="place"
       :disabled="submitting"
+      :initial-dropped="initialDropped"
     />
     <v-textarea
       v-bind="describedBy"

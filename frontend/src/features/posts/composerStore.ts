@@ -3,7 +3,9 @@ import { shallowRef, watch } from 'vue'
 
 import { useAuthStore } from '@/features/auth/authStore'
 import type { AttachedBook } from '@/features/books/booksApi'
+import type { EventFormFields } from '@/features/events/eventForm'
 import type { GroupOption } from '@/features/groups/groupsApi'
+import type { DroppedPlace } from './placeHint'
 import type { Post, PostDetail } from './postsApi'
 
 // 新しい投稿に、はじめから入れておくもの（本のページから開いたときの本など）
@@ -13,6 +15,8 @@ export type ComposerDraft = {
   notice?: string
   group?: GroupOption // はじめの出す場所。なければ自分のタイムライン
   kind?: 'normal' | 'event' // はじめの投稿の種類。なければ「ふつう」
+  event?: EventFormFields // はじめのイベントの欄（複製）
+  dropped?: DroppedPlace // はじめから外れているグループ（複製）。group とは一緒に入れない
 }
 
 // M-01（投稿・編集）の開け閉め。target があるあいだ開く。
