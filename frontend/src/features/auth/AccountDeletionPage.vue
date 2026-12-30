@@ -149,9 +149,9 @@ function goToSettings() {
             グループの中の投稿とイベントも、すべて消えます。メンバーと、イベントに申し込んでいる人に通知します。
           </p>
           <ul>
+            <!-- 見本のとおり、名前と人数は1行（間は全角の空白）。長ければ折り返す -->
             <li v-for="group in preview.groups" :key="group.id">
-              <span class="name">{{ group.name }}</span>
-              <span class="detail">メンバー {{ group.memberCount }}人</span>
+              {{ group.name }}{{ '　' }}メンバー {{ group.memberCount }}人
             </li>
           </ul>
         </template>
