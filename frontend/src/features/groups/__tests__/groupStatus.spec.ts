@@ -8,7 +8,7 @@ describe('立場で変わること（groupStatus）', () => {
     ['open', null, 'join'],
     ['open', 'pending', 'withdraw'],
     ['open', 'member', 'leave'],
-    ['open', 'owner', null],
+    ['open', 'owner', 'settings'],
     ['approval', null, 'request'],
     ['approval', 'pending', 'withdraw'],
     ['approval', 'member', 'leave'],
