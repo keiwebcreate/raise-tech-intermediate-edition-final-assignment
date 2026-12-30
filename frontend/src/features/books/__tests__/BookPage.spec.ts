@@ -24,6 +24,7 @@ import { deferred, eventPage, eventPost } from '../../events/__tests__/myEventsF
 import type { Post } from '@/features/posts/postsApi'
 import type { CursorPage } from '@/shared/useCursorList'
 import PostCard from '@/features/posts/PostCard.vue'
+import { mockRepostRequests, expectReposts } from '../../posts/__tests__/repostHelpers'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
@@ -38,6 +39,37 @@ const review = {
 }
 
 describe('本のページ（S-09）', () => {
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+    it.each(['posts', 'events'] as const)(
+      '%sで読み直した値で、覚えていた色と数を上書きする',
+      async (tab) => {
+        const read = vi.mocked(tab === 'posts' ? postsApi.fetchBookPosts : postsApi.fetchBookEvents)
+        const target = () =>
+          post({
+            id: 7,
+            book,
+            type: tab === 'events' ? 'event' : 'normal',
+            event: tab === 'events' ? eventSummary() : null,
+            repostCount: 2,
+          })
+        read.mockResolvedValue({ items: [target()], nextCursor: null })
+        const { wrapper, router } = await mountScreen(`/books/7?tab=${tab}`)
+        await click('[data-test="repost"]')
+        expectReposts(wrapper, 3, true)
+        read
+          .mockResolvedValueOnce({ items: [], nextCursor: null })
+          .mockResolvedValue({ items: [post({ ...target(), repostCount: 8 })], nextCursor: null })
+        await router.push(`/books/8?tab=${tab}`)
+        await flushPromises()
+        await router.push(`/books/7?tab=${tab}`)
+        await flushPromises()
+        expect(read).toHaveBeenLastCalledWith(7, null)
+        expectReposts(wrapper, 8, false)
+      },
+    )
+  })
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(fetchPostableGroups).mockResolvedValue([])

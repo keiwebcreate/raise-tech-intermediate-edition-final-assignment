@@ -13,6 +13,9 @@ import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { book, entry } from '../../books/__tests__/fixtures'
 import { post } from '../../posts/__tests__/fixtures'
+import { expectReposts, mockRepostRequests } from '../../posts/__tests__/repostHelpers'
+import { repostRowCases } from '../../posts/__tests__/repostRowCases'
+import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
@@ -44,6 +47,12 @@ const posts = (items: ReturnType<typeof post>[], nextCursor: string | null = nul
   nextCursor,
 })
 const hanako = { id: 2, username: 'hanako', displayName: '花子', iconUrl: null }
+const repostRow = (target: ReturnType<typeof post>, id: number): timelineApi.TimelineItem => ({
+  kind: 'repost',
+  post: target,
+  repostedBy: { id, username: `reader${id}`, displayName: `読者${id}`, iconUrl: null },
+  repostedAt: '2026-12-30T20:00:00Z',
+})
 const mine = entry({ status: 'read', rating: 4, review: '後半の展開に驚いた。', isPublic: false })
 
 describe('プロフィール（S-05）', () => {
@@ -61,6 +70,57 @@ describe('プロフィール（S-05）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('リポストのボタン', () => {
+    beforeEach(() => mockRepostRequests())
+    afterEach(() => vi.restoreAllMocks())
+    it('投稿タブで読み直した値を使い、覚えていた色と数を上書きする', async () => {
+      vi.mocked(timelineApi.fetchUserPosts).mockResolvedValue(posts([post({ repostCount: 2 })]))
+      const { wrapper, router } = await mountScreen('/users/taro')
+      await click('[data-test="repost"]')
+      expectReposts(wrapper, 3, true)
+      vi.mocked(timelineApi.fetchUserPosts).mockResolvedValue(posts([post({ repostCount: 8 })]))
+      await router.push('/users/hanako')
+      await flushPromises()
+      expect(timelineApi.fetchUserPosts).toHaveBeenLastCalledWith('hanako', null)
+      expectReposts(wrapper, 8, false)
+    })
+    it('投稿の続きを読み始めてから押した分は古い値で戻さない', async () => {
+      vi.mocked(timelineApi.fetchUserPosts).mockResolvedValueOnce(posts([post()], 'next'))
+      const { wrapper } = await mountScreen('/users/taro')
+      let finish!: (value: ReturnType<typeof posts>) => void
+      vi.mocked(timelineApi.fetchUserPosts).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      wrapper.getComponent(InfiniteScroll).vm.$emit('load')
+      await click('[data-test="repost"]')
+      finish(posts([post()]))
+      await flushPromises()
+      expect(timelineApi.fetchUserPosts).toHaveBeenLastCalledWith('taro', 'next')
+      expectReposts(wrapper, 3, true, 2)
+    })
+  })
+
+  describe('リポストの行', () => {
+    repostRowCases({
+      mount: () => mountScreen('/users/taro'),
+      setPage: (value) => vi.mocked(timelineApi.fetchUserPosts).mockResolvedValue(value),
+      readCount: () => vi.mocked(timelineApi.fetchUserPosts).mock.calls.length,
+      row: repostRow,
+    })
+    it('自分のプロフィールの投稿ではリポストしましたと出す', async () => {
+      vi.mocked(timelineApi.fetchUserPosts).mockResolvedValue({
+        items: [repostRow(post(), 1)],
+        nextCursor: null,
+      })
+      const { wrapper } = await mountScreen('/users/taro')
+      expect(wrapper.get('#profile-tab-posts').attributes('aria-selected')).toBe('true')
+      expect(wrapper.get('[data-test="reposted-by"]').text()).toBe('リポストしました')
+      expect(wrapper.get('[data-test="reposted-by"]').attributes('href')).toBe('/users/reader1')
+    })
+  })
 
   // jsdom は高さを測らないので、「全部の高さ」と「見えている高さ」を決めて渡す
   function stubTextHeight(full: number, shown: number) {
