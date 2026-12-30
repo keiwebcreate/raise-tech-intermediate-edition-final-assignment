@@ -2678,6 +2678,38 @@ describe('PostForm（投稿の入力欄）', () => {
     })
 
     describe('フォーカス', () => {
+      it('出す場所の確認から送って動画を断られたら、見本と理由を残して「動画を外す」へ', async () => {
+        vi.mocked(postsApi.createPost).mockRejectedValue(rejection(422, { media: REFUSED }))
+        const {
+          wrapper,
+          textarea,
+          pickVideo,
+          preview,
+          errorText,
+          removeButton,
+          sendDisabled,
+          submit,
+        } = await videoSetup({ initialGroup: openGroup })
+        await textarea.setValue('確認してから動画を投稿')
+        await pickVideo()
+        const source = preview().attributes('src')
+        expect(wrapper.find('[data-test="place-dropped"]').exists()).toBe(true)
+
+        await submit()
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        const confirm = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+        expect(confirm.text()).toBe('投稿する')
+        confirm.element.focus()
+        await confirm.trigger('click')
+        await flushPromises()
+
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(preview().attributes('src')).toBe(source)
+        expect(errorText().text()).toBe(REFUSED)
+        expect(sendDisabled()).toBe(true)
+        expect(document.activeElement).toBe(removeButton().element)
+      })
+
       it('外したあとは「動画」ボタンへ', async () => {
         const { pickVideo, removeButton, removeVideo, videoButton } = await videoSetup()
         await pickVideo()

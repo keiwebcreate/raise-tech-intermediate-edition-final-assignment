@@ -6,13 +6,14 @@ import {
 } from '../../fixtures/account-deletion.ts'
 import { createDialog } from '../../fixtures/groups.ts'
 import { eventDialog } from '../../fixtures/events.ts'
-import { newText, writePost } from '../../fixtures/posts.ts'
+import { composeDialog, newText, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
 import {
   openCreateGroup,
   openDroppedEventCopy,
   openLikedUsers,
   openRepostedUsers,
+  openVideoComposer,
   TARGET_PAGES,
 } from './pages.ts'
 
@@ -36,6 +37,14 @@ test.describe('横幅 320px（N-01）', () => {
   }
 
   // モーダルの中のはみ出しも、ページの幅には表れない
+  test('動画の送信に失敗した投稿モーダルの中が横にはみ出さない', async ({ page }) => {
+    await openVideoComposer(page, true)
+    const widths = await composeDialog(page)
+      .locator('.v-card-text')
+      .evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+    expect(widths.scroll, `中身の幅 ${widths.scroll}px`).toBeLessThanOrEqual(widths.client)
+  })
+
   test('複製で開いた入力の中が横にはみ出さない', async ({ page }) => {
     await openDroppedEventCopy(page)
     const widths = await eventDialog(page)
@@ -106,3 +115,28 @@ test.describe('横幅 320px（N-01）', () => {
     expect(widths.snackbar, `お知らせの幅 ${widths.snackbar}px`).toBeLessThan(widths.client)
   })
 })
+
+for (const width of [320, 360, 390]) {
+  test(`幅 ${width}px で画像・動画・本のボタンが同じ高さの1段に並ぶ`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 })
+    await openVideoComposer(page, true)
+    const dialog = composeDialog(page)
+    const boxes = []
+    for (const name of ['画像', '動画', '本を付ける', '投稿する']) {
+      const button = dialog.getByRole('button', { name, exact: true })
+      await expect(button).toBeVisible()
+      const box = await button.boundingBox()
+      expect(box).not.toBeNull()
+      boxes.push(box!)
+    }
+    // 「投稿する」まで同じ段で、ボタン同士も重ならない。
+    const first = boxes[0]!
+    for (const box of boxes) {
+      expect(Math.abs(box.y - first.y)).toBeLessThanOrEqual(1)
+      expect(Math.abs(box.height - first.height)).toBeLessThanOrEqual(1)
+    }
+    for (let index = 1; index < boxes.length; index += 1) {
+      expect(boxes[index]!.x).toBeGreaterThanOrEqual(boxes[index - 1]!.x + boxes[index - 1]!.width)
+    }
+  })
+}

@@ -39,6 +39,7 @@ import {
 } from '../../fixtures/posts.ts'
 import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
+import { attachVideo, postVideo, videoFixture } from '../../fixtures/videos.ts'
 import { writeBookEvent } from '../../fixtures/my-events.ts'
 import { COPY_DROPPED_MESSAGE, writeEventThenLeave } from '../../fixtures/event-copy.ts'
 import {
@@ -76,6 +77,23 @@ import {
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
 export type TargetPage = { name: string; open: (page: Page) => Promise<void> }
+
+export async function openVideoComposer(page: Page, failed = false) {
+  await signUp(page)
+  await openCompose(page)
+  const dialog = composeDialog(page)
+  await dialog.getByRole('textbox', { name: '本文', exact: true }).fill(longText())
+  if (failed) {
+    await page.route('http://127.0.0.1:9091/**', (route) =>
+      route.request().method() === 'PUT' ? route.abort('failed') : route.continue(),
+    )
+    await dialog.getByLabel('動画を選ぶ', { exact: true }).setInputFiles(videoFixture())
+    await dialog.getByRole('alert').filter({ hasText: '動画の送信に失敗しました' }).waitFor()
+    await dialog.getByRole('button', { name: 'もう一度送る', exact: true }).waitFor()
+  } else {
+    await attachVideo(page)
+  }
+}
 
 // 長い題名と感想と表紙を持つ記録を1つ作り、本の ID と利用者を返す（はみ出しも確かめられるように）
 async function withRecord(page: Page) {
@@ -650,6 +668,28 @@ export const TARGET_PAGES: TargetPage[] = [
       const text = longText()
       await writePost(page, `${text} #読書会 の感想`)
       await like(page, text)
+    },
+  },
+  {
+    name: 'タイムライン（動画の投稿）',
+    open: async (page) => {
+      await openVideoComposer(page)
+      const dialog = composeDialog(page)
+      const text = await dialog.getByRole('textbox', { name: '本文', exact: true }).inputValue()
+      await dialog.getByRole('button', { name: '投稿する', exact: true }).click()
+      await postVideo(postCard(page, text)).waitFor()
+    },
+  },
+  {
+    name: '投稿のモーダル（動画を付けた形）',
+    open: async (page) => {
+      await openVideoComposer(page)
+    },
+  },
+  {
+    name: '投稿のモーダル（動画の送信に失敗した形）',
+    open: async (page) => {
+      await openVideoComposer(page, true)
     },
   },
   {
