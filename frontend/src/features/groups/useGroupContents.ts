@@ -8,6 +8,7 @@ import { fetchGroupEvents, fetchGroupPosts, type Post } from '@/features/posts/p
 import { toApiError } from '@/shared/api/errors'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import { useCursorList, type CursorPage } from '@/shared/useCursorList'
+import { onGroupRefused } from './groupEvents'
 import { fetchGroup, fetchGroupMembers, type Group, type GroupMember } from './groupsApi'
 import { canSeeMembers, isMember } from './groupStatus'
 import { useRouteGroup } from './useRouteGroup'
@@ -92,9 +93,17 @@ export function useGroupContents(clear: () => void) {
     group.value = latest
   }
 
-  // 参加・退会などの返事や、たった今読んだグループを、画面に入れる
-  function renew(latest: Group) {
-    accept(++started, latest)
+  // グループを読みに行く前に取る番号。返事が届いたとき、あとから始めた読み直しが
+  // 先に画面に入っていたら outdated（古い返事は使わない）
+  function startRead() {
+    const number = ++started
+    return { number, outdated: () => number < applied }
+  }
+
+  // 参加・退会などの返事や、たった今読んだグループを、画面に入れる。
+  // 読みに行ったグループは、送る前に取った番号を渡す
+  function renew(latest: Group, number = ++started) {
+    accept(number, latest)
   }
 
   // 立場が変わったとき：見られるなら「メンバー」を読み直し（投稿とイベントは残す）、
@@ -105,8 +114,8 @@ export function useGroupContents(clear: () => void) {
     loadTab()
   }
 
-  function change(latest: Group) {
-    renew(latest)
+  function change(latest: Group, number?: number) {
+    renew(latest, number)
     settle(latest)
   }
 
@@ -163,18 +172,23 @@ export function useGroupContents(clear: () => void) {
     }
   }
 
-  // 投稿が「このグループには投稿できません」と断られた。書きかけを消さないように、
-  // 読めないときは何も変えない
+  // 投稿が「このグループには投稿できません」と断られた
   async function recheckAfterRefusal() {
     const at = visit()
-    const number = ++started
+    const { number, outdated } = startRead()
+    const stale = () => at !== visit() || outdated()
     let latest: Group
     try {
       latest = await fetchGroup(at.id)
-    } catch {
+    } catch (failure) {
+      if (stale()) return
+      // 承認制（消えていたら、どちらでも）は、抜けたかもしれない人の画面に中身を残さない。
+      // showNotFound() は書きかけごと消えるので呼ばない
+      const gone = toApiError(failure).code === 'GROUP_NOT_FOUND'
+      if (gone || group.value?.joinPolicy === 'approval') forget()
       return
     }
-    if (at !== visit() || number < applied) return
+    if (stale()) return
     accept(number, latest)
     if (!isMember(latest)) settle(latest)
   }
@@ -212,6 +226,11 @@ export function useGroupContents(clear: () => void) {
   const replaced = (list: Post[], post: Post) =>
     list.map((item) => (item.id === post.id ? post : item))
 
+  // 「＋」や「イベントを開く」の投稿が断られたのが、このグループだった
+  onGroupRefused((id) => {
+    if (group.value?.id === id) void recheckAfterRefusal()
+  })
+
   onPostEvent((event) => {
     if (event.type === 'deleted') {
       posts.items = without(posts.items, event.id)
@@ -240,6 +259,7 @@ export function useGroupContents(clear: () => void) {
     posts,
     events,
     members,
+    startRead,
     renew,
     change,
     forget,
