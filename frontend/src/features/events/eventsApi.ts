@@ -1,4 +1,6 @@
 // イベントの API と型（docs/features/event.md 7章、形は detailed-design.md 3.4）
+import type { Book } from '@/features/books/booksApi'
+import type { GroupOption } from '@/features/groups/groupsApi'
 import type { Post } from '@/features/posts/postsApi'
 import type { UserListItem } from '@/features/users/usersApi'
 import { api } from '@/shared/api/client'
@@ -50,6 +52,25 @@ export async function applyToEvent(postId: number): Promise<EventDetail> {
 
 export async function cancelParticipation(postId: number): Promise<EventDetail> {
   const { data } = await api.delete<EventDetail>(`/posts/${postId}/participation`)
+  return data
+}
+
+// 複製の元（detailed-design.md 3.7）。開催者本人にだけ返る
+export type EventCopy = {
+  title: string
+  content: string
+  locationType: 'venue' | 'online'
+  venue: string | null
+  onlineUrl: string | null
+  capacity: number
+  book: Book | null
+  group: GroupOption | null // 抜けたあとも入る
+  groupPostable: boolean
+}
+
+// 開催者だけの URL が入るので、GET でも画面を開いている人を確かめる（X-User-Id）
+export async function fetchEventCopy(postId: number): Promise<EventCopy> {
+  const { data } = await api.get<EventCopy>(`/posts/${postId}/event_copy`, { verifyUser: true })
   return data
 }
 

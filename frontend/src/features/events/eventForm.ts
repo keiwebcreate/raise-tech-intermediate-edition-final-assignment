@@ -2,7 +2,7 @@
 // 文言と境目は、サーバーの確かめと同じにする
 import { toJapanFields } from '@/shared/date'
 import { countCharacters, trimContent } from '@/shared/text'
-import type { EventDetail, EventInput } from './eventsApi'
+import type { EventCopy, EventDetail, EventInput } from './eventsApi'
 
 export type DateTimeFields = { date: string; hour: string; minute: string } // 空は ''
 
@@ -50,6 +50,18 @@ export function fromEvent(event: EventDetail): EventFormFields {
     onlineUrl: event.onlineUrl ?? '',
     capacity: String(event.capacity),
     deadline: toJapanFields(event.deadlineAt),
+  }
+}
+
+// 複製の元を、入力の欄の形にする。開始・終了・締め切りは空（入れ直してもらう）
+export function fromCopy(copy: EventCopy): EventFormFields {
+  return {
+    ...emptyEventFields(),
+    title: copy.title,
+    locationType: copy.locationType,
+    venue: copy.venue ?? '',
+    onlineUrl: copy.onlineUrl ?? '',
+    capacity: String(copy.capacity),
   }
 }
 
