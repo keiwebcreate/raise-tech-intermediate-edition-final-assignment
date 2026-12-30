@@ -37,6 +37,14 @@ Rails.application.routes.draw do
         patch ":id", action: :update, constraints: { id: /\d+/ }
         delete ":id", action: :destroy, constraints: { id: /\d+/ }
       end
+      # 記事の下書き（article.md 7.1）。本人だけ
+      scope "articles/drafts", controller: :article_drafts do
+        get "/", action: :index
+        post "/", action: :create
+        get ":id", action: :show, constraints: { id: /\d+/ }
+        patch ":id", action: :update, constraints: { id: /\d+/ }
+        delete ":id", action: :destroy, constraints: { id: /\d+/ }
+      end
       # 記事（article.md 7.2）。読む・消すは、上の投稿の API
       scope :articles, controller: :articles do
         post "/", action: :create

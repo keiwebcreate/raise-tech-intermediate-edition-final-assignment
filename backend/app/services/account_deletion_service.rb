@@ -1,10 +1,11 @@
 # 退会の本体（A-05。authentication.md 4.5、database-design.md 6.1・7.2）。本人のものをすべて消し、
 # 開いたイベントと管理するグループにかかわる人に知らせ、空いた席は繰り上げる。途中で失敗したら、何も消えない。
 #
-# ロックの順は グループ → 投稿 → イベント → トークン → users（どれも id の小さい順）。
-# ★users は最後にする。通知やいいねを足すと、外部キーのために users の行に共有ロックがかかる。
+# ロックの順は グループ → 投稿 → イベント → トークン → users → 下書き（どれも id の小さい順）。
+# ★users は、自分の行が指すものの中では最後にする。通知やいいねを足すと、外部キーのために users の行に共有ロックがかかる。
 # ほかの処理は グループ・投稿・イベントを先につかんでから users を待つので、退会が先に users をつかむと待ち合う。
-# そのため、users より前に、自分の行が指しているものを全部つかむ
+# そのため、users より前に、自分の行が指しているものを全部つかむ。
+# 下書きは users のあと（下書きからの公開が、投稿を足して users に共有ロックをかけてから、下書きをロックするため）
 class AccountDeletionService
   # ロックを取り直すのは、合わせて3回まで
   MAX_ATTEMPTS = 3
@@ -12,7 +13,7 @@ class AccountDeletionService
   BATCH_SIZE = 1000
 
   # users より前にロックするもの（ロックする順）と、その id を集めるメソッド。
-  # ★users や posts を指す表を足したら（記事など）、ここで指す先を足し、delete_account で消す
+  # ★users や posts を指す表を足したら、ここで指す先を足し、delete_account で消す
   REFERENCED = {
     Group => :referenced_group_ids,
     Post => :referenced_post_ids,
@@ -68,10 +69,12 @@ class AccountDeletionService
     raise RowsAdded if REFERENCED.any? { |model, ids_method| (send(ids_method) - locked[model]).any? }
   end
 
-  # リポストした投稿のグループもロックする（参加方法の変更が、中のリポストを消すのと順番にする）
+  # リポストした投稿のグループもロックする（参加方法の変更が、中のリポストを消すのと順番にする）。
+  # 下書きが指すグループは、抜けたグループもある（グループの削除が、消す途中の下書きを書き換えないように）
   def referenced_group_ids
     owned_group_ids | GroupMembership.where(user_id: @user_id).pluck(:group_id) | notified_ids(:group_id) |
-      Post.where(id: reposted_post_ids).where.not(group_id: nil).distinct.pluck(:group_id)
+      Post.where(id: reposted_post_ids).where.not(group_id: nil).distinct.pluck(:group_id) |
+      ArticleDraft.where(user_id: @user_id).where.not(group_id: nil).distinct.pluck(:group_id)
   end
 
   # いいねしただけの投稿もロックする（投稿の削除は 通知 → コメント → いいね の順に消すので、待ち合わないように）
@@ -129,9 +132,9 @@ class AccountDeletionService
     # ここで作る取り消しの知らせは、した人が本人なので、下の users の削除で消える
     EventParticipationService.withdraw_all(user: account, events: Event.all)
     CommentTreeDeleter.delete_all_by(account) # ほかの人の投稿に書いたコメント。下の返信も消える
-    keys += lock_cover_keys(account) + [ account.icon_image_key ].compact # 記事の下書きの画像も、作るときにここへ足す
+    keys += lock_cover_keys(account) + lock_draft_keys(account) + [ account.icon_image_key ].compact
 
-    # いいね・リポスト・本棚・フォロー・終わったイベントの申し込み・メンバーの行・トークン・通知は、DB の連鎖削除で消える
+    # いいね・リポスト・本棚・下書き・フォロー・終わったイベントの申し込み・メンバーの行・トークン・通知は、DB の連鎖削除で消える
     User.where(id: account.id).delete_all
     S3ObjectsDeleteJob.schedule(keys) if keys.any? # 確定したあとに予約される
   end
@@ -159,5 +162,10 @@ class AccountDeletionService
   # 本棚の記録を全部ロックしてから表紙のキーを読む（同時の差し替えで、新しいファイルが残らないように）
   def lock_cover_keys(account)
     BookshelfEntry.where(user_id: account.id).order(:id).lock.pluck(:cover_image_key).compact
+  end
+
+  # 下書きも全部ロックしてから画像のキーを読む（保存や公開と同時でも、ファイルを残さない）
+  def lock_draft_keys(account)
+    ArticleDraft.where(user_id: account.id).order(:id).lock.to_a.flat_map(&:image_keys)
   end
 end

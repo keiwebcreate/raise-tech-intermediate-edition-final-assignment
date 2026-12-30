@@ -1,5 +1,42 @@
 require "rails_helper"
 
+RSpec.describe "退会の途中で下書きのグループが増える（PR B）" do
+  include ArticleDraftHelpers
+  include_context "記事の確定と後始末（PR A）"
+
+  around do |example|
+    deadlocks = Queue.new
+    listener = ->(*args) do
+      deadlocks << args.last[:sql] if args.last[:exception]&.first == "ActiveRecord::Deadlocked"
+    end
+    ActiveSupport::Notifications.subscribed(listener, "sql.active_record") { example.run }
+    expect(deadlocks.size).to eq(0), "やり直し中のデッドロック: #{deadlocks.size}件"
+  end
+
+  [ false, true ].each do |cached|
+    it "ロックの間に増えた下書きのグループを最初からロックし直す（キャッシュ#{cached}）" do
+      user = create(:user)
+      group = create(:group)
+      draft = create(:article_draft, user: user)
+      checked = nil
+      hook = sql_hook(AccountDeletionHelpers::USERS_LOCK) do |count|
+        if count == 1
+          on_another_connection { ArticleDraft.where(id: draft.id).update_all(group_id: group.id) }
+        elsif count == 2
+          checked = on_another_connection { |connection| unlocked_ids(connection, "groups", [ group.id ]) }
+        end
+      end
+      action = -> { with_sql_hook(hook) { AccountDeletionService.call(user: user) } }
+      cached ? User.cache { action.call } : action.call
+      expect(hook.count).to eq(2)
+      expect(checked).to eq([])
+      expect_user_gone(user.id)
+      expect(ArticleDraft.exists?(draft.id)).to be(false)
+      expect(Group.exists?(group.id)).to be(true)
+    end
+  end
+end
+
 # 退会と、ほかの操作の同時の動き（docs/plan/107-account-deletion-api.md の「同時のテスト」の12行）。
 # 毎回5回。接続は本体を含め5つなので、スレッドは4つまで。
 # 出てよい失敗はそれぞれの例に書く。デッドロックなど、ほかの例外は不合格

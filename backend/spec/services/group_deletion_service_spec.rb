@@ -1,5 +1,21 @@
 require "rails_helper"
 
+RSpec.describe "グループ削除と下書き（PR B）" do
+  include ArticleDraftHelpers
+  include_context "記事の確定と後始末（PR A）"
+
+  it "予定の下書きは残り、group_id だけNULL。本文・日時・画像は変わらず画像を消さない" do
+    owner = create(:user)
+    group = create(:group, owner: owner)
+    draft = draft_with_images(user: create(:user), group: group, updated_at: 1.day.ago)
+    before = draft.attributes
+    GroupDeletionService.call(owner: owner, group_id: group.id)
+    expect(draft.reload.attributes).to eq(before.merge("group_id" => nil))
+    expect(scheduled_s3_keys).to be_empty
+    expect(s3_copies).to be_empty
+  end
+end
+
 RSpec.describe "記事画像の削除 group（#120）" do
   include ArticleHelpers
   include_context "記事の確定と後始末（PR A）"

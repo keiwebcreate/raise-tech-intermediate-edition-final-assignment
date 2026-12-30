@@ -25,7 +25,7 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
       expect(response.parsed_body).to eq(
         "id" => taro.id, "username" => "taro", "displayName" => "山田太郎", "iconUrl" => nil, "isMe" => false,
         "following" => true, "followedBy" => true, "bio" => "本が好き", "joinedAt" => taro.created_at.iso8601(3),
-        "followingCount" => 2, "followerCount" => 1, "readCount" => 2
+        "followingCount" => 2, "followerCount" => 1, "readCount" => 2, "draftCount" => nil
       )
     end
 
@@ -34,7 +34,7 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
 
       get "/api/users/myself"
 
-      expect(response.parsed_body).to include("isMe" => true, "readCount" => 0)
+      expect(response.parsed_body).to include("isMe" => true, "readCount" => 0, "draftCount" => 0)
     end
 
     it "大文字で指定しても同じ人", openapi: false do
@@ -52,6 +52,22 @@ RSpec.describe "ユーザーの API：プロフィール", type: :request do
 
       expect(response.parsed_body).to include("username" => "myself", "isMe" => true, "following" => false,
                                               "followedBy" => false, "followingCount" => 1, "followerCount" => 0)
+    end
+
+    it "下書きの数は本人の件数だけで、他人には必ず null", openapi: false do
+      create_list(:article_draft, 2, user: user)
+      create_list(:article_draft, 3, user: taro)
+      Prosopite.pause do
+        get "/api/users/me"
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body.fetch("draftCount")).to eq(2)
+        get "/api/users/#{user.username}"
+        expect(response.parsed_body.fetch("draftCount")).to eq(2)
+        get "/api/users/#{taro.username}"
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to have_key("draftCount")
+        expect(response.parsed_body.fetch("draftCount")).to be_nil
+      end
     end
 
     it "いない人は 404" do

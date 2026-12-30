@@ -10,7 +10,21 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_000010) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_000010) do
+  create_table "article_drafts", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "group_id"
+    t.bigint "book_id"
+    t.string "title", limit: 100, null: false
+    t.string "header_image_key"
+    t.json "blocks", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id"], name: "index_article_drafts_on_book_id"
+    t.index ["group_id"], name: "index_article_drafts_on_group_id"
+    t.index ["user_id", "updated_at"], name: "index_article_drafts_on_user_id_and_updated_at"
+  end
+
   create_table "articles", charset: "utf8mb4", collation: "utf8mb4_0900_bin", force: :cascade do |t|
     t.bigint "post_id", null: false
     t.string "title", limit: 100, null: false
@@ -271,6 +285,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_000010) do
     t.check_constraint "`username` = lower(`username`)", name: "users_username_lower"
   end
 
+  add_foreign_key "article_drafts", "books"
+  add_foreign_key "article_drafts", "groups", on_delete: :nullify
+  add_foreign_key "article_drafts", "users", on_delete: :cascade
   add_foreign_key "articles", "posts", on_delete: :cascade
   add_foreign_key "bookshelf_entries", "books"
   add_foreign_key "bookshelf_entries", "users", on_delete: :cascade

@@ -1,5 +1,41 @@
 require "rails_helper"
 
+RSpec.describe "退会と下書き（PR B）" do
+  include ArticleDraftHelpers
+  include_context "記事の確定と後始末（PR A）"
+
+  it "本人の下書きの画像を全て1回ずつ予約し、他人の下書きと画像は残す" do
+    user = create(:user)
+    draft = draft_with_images(user: user)
+    other = draft_with_images(user: create(:user))
+    other_keys = other.image_keys
+    AccountDeletionService.call(user: user)
+    expect_user_gone(user.id)
+    expect(scheduled_s3_keys).to contain_exactly(*draft.image_keys)
+    expect(other.reload.image_keys).to eq(other_keys)
+    expect(scheduled_s3_keys & other.image_keys).to be_empty
+  end
+
+  it "下書きだけが指す抜けたグループを users より先にロックし、下書きは users のあとでID順にロック" do
+    user = create(:user)
+    group = create(:group)
+    drafts = create_list(:article_draft, 2, user: user, group: group)
+    unlocked = nil
+    hook = sql_hook(AccountDeletionHelpers::USERS_LOCK) do
+      unlocked = on_another_connection { |connection| unlocked_ids(connection, "groups", [ group.id ]) }
+    end
+    queries = recorded_sql { with_sql_hook(hook) { AccountDeletionService.call(user: user) } }
+    expect(hook.count).to eq(1)
+    expect(unlocked).to eq([])
+    user_lock = queries.index { |sql| sql.match?(AccountDeletionHelpers::USERS_LOCK) }
+    draft_lock = queries.index { |sql| sql.match?(/FROM `article_drafts`.*ORDER BY `article_drafts`\.`id` ASC.*FOR UPDATE/m) }
+    expect(draft_lock).to be_present
+    expect(user_lock).to be < draft_lock
+    expect(ArticleDraft.where(id: drafts.map(&:id))).to be_empty
+    expect(Group.exists?(group.id)).to be(true)
+  end
+end
+
 RSpec.describe "記事画像の削除 account（#120）" do
   include ArticleHelpers
   include_context "記事の確定と後始末（PR A）"
@@ -76,8 +112,9 @@ RSpec.describe "退会の本体（AccountDeletionService）" do
     Notification.where(notification_type: type).pluck(:recipient_id, :subject_text).sort
   end
 
-  # users を指す13本の外部キーのすべてに行がある状態と、残るはずのほかの人のもの
+  # users を指す外部キーのすべてに行がある状態と、残るはずのほかの人のもの
   def build_account
+    create(:article_draft, user: leaver)
     @owned_group = create(:group, id: 820_001, owner: leaver, name: "退会する人のグループ")
     [ alice, bob ].each { |user| create(:group_membership, group: @owned_group, user: user) }
     create(:group_membership, :pending, group: @owned_group, user: carol)
