@@ -201,6 +201,13 @@ function onSubmit() {
       </v-btn>
     </form>
 
+    <!-- プロフィールが読めなくても退会できるように、読み込み中・失敗のときも出す -->
+    <div class="account">
+      <RouterLink to="/settings/account" data-test="account-deletion-link">
+        アカウントの退会
+      </RouterLink>
+    </div>
+
     <ConfirmDialog
       v-model="confirming"
       message="編集内容を破棄しますか？"
@@ -242,5 +249,16 @@ function onSubmit() {
 .count.over {
   color: rgb(var(--v-theme-error));
   font-weight: 700;
+}
+.account {
+  margin-top: 16px;
+  padding: 16px;
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.account a {
+  display: inline-block;
+  min-height: 24px;
+  color: rgb(var(--v-theme-error));
+  text-decoration: underline;
 }
 </style>
