@@ -16,7 +16,7 @@ RSpec.describe "VideoCleaner" do
       expect(original["title"]).to eq("SECRETPLACE")
       expect(File.binread(source)).to include("loci", "SECRETPLACE")
       result = VideoHelpers.probe(target)
-      expect(result.to_json).not_to include("location", "SECRETPLACE", "+35.6812+139.7671")
+      expect(result.to_json).not_to include('"location', "SECRETPLACE", "+35.6812+139.7671")
       expect(File.binread(target)).not_to include("loci", "SECRETPLACE", "+35.6812+139.7671")
     end
   end

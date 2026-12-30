@@ -6,19 +6,23 @@ RSpec.describe "保存した動画のタイムラインAPI", type: :request do
 
   it "通常とイベントの動画付き投稿をまとめて読み、videoとキーと閲覧URLを返す" do
     allow(PostVideo).to receive(:store)
-    saved = %w[normal event].map.with_index do |type, index|
-      PostCreator.call(user: user, attributes: { type: type, content: "動画#{index}",
-        media: [ tmp_video_key(user, index == 0 ? "a" : "b") ], event: (event_input if type == "event") })
+    saved = Prosopite.pause do
+      %w[normal event].map.with_index do |type, index|
+        PostCreator.call(user: user, attributes: { type: type, content: "動画#{index}",
+          media: [ tmp_video_key(user, index == 0 ? "a" : "b") ], event: (event_input if type == "event") })
+      end
     end
     sign_in(user)
     get "/api/timeline", params: { tab: "all" }
     expect(response).to have_http_status(:ok)
     items = response.parsed_body["items"].map { |item| item.fetch("post") }
     expect(items.map { |item| item["id"] }).to contain_exactly(*saved.map(&:id))
-    saved.each do |post|
-      medium = post.media.sole
-      expect(items.find { |item| item["id"] == post.id }.fetch("media"))
-        .to eq([ { "type" => "video", "key" => medium.s3_key, "url" => MediaStorage.url(medium.s3_key) } ])
+    Prosopite.pause do
+      saved.each do |post|
+        medium = post.media.sole
+        expect(items.find { |item| item["id"] == post.id }.fetch("media"))
+          .to eq([ { "type" => "video", "key" => medium.s3_key, "url" => MediaStorage.url(medium.s3_key) } ])
+      end
     end
   end
 end

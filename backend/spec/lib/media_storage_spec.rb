@@ -117,7 +117,8 @@ RSpec.describe MediaStorage, "動画の直接送信と読み取り" do
     Tempfile.create("download") do |file|
       described_class.download("tmp/1/video.mp4", to: file.path)
       expect(File.binread(file.path)).to eq("video bytes")
-      expect(described_class.client.api_requests.last[:params]).to include(bucket: "hontomo-test", key: "tmp/1/video.mp4", response_target: file.path)
+      expect(described_class.client.api_requests.last[:params]).to include(bucket: "hontomo-test", key: "tmp/1/video.mp4")
+      expect(described_class.client.api_requests.last[:context][:response_target]).to eq(file.path)
     end
   end
 
