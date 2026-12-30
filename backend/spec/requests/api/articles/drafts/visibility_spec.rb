@@ -23,7 +23,7 @@ RSpec.describe "下書きは一覧と検索に漏れない", type: :request, ope
       when "hashtag" then get "/api/hashtags/#{secret}/posts"
       when "hashtag_search" then get "/api/hashtags", params: { q: secret }
       when "user_search" then get "/api/users", params: { q: secret }
-      when "group_search" then get "/api/groups", params: { q: secret }
+      when "group_search" then get "/api/groups", params: { tab: "explore", q: secret }
       end
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body.fetch("items")).to eq([])

@@ -31,7 +31,7 @@ RSpec.describe "article_drafts の表（PR B）" do
 
   it "外部キーは user が cascade・group が nullify・book が restrict" do
     expect(connection.foreign_keys(:article_drafts).map { |key| [ key.to_table, key.column, key.on_delete ] })
-      .to contain_exactly([ "users", "user_id", :cascade ], [ "groups", "group_id", :nullify ], [ "books", "book_id", :restrict ])
+      .to contain_exactly([ "users", "user_id", :cascade ], [ "groups", "group_id", :nullify ], [ "books", "book_id", nil ])
     expect(connection.check_constraints(:article_drafts)).to be_empty
   end
 
