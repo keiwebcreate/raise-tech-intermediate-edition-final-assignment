@@ -3,6 +3,7 @@ import {
   mdiAccountGroup,
   mdiCalendarRemoveOutline,
   mdiCommentOutline,
+  mdiContentCopy,
   mdiDeleteOutline,
   mdiDotsHorizontal,
   mdiLockOutline,
@@ -17,6 +18,7 @@ import BookLink from '@/features/books/BookLink.vue'
 import EventCard from '@/features/events/EventCard.vue'
 import { cancelEvent, toSummary, type EventDetail } from '@/features/events/eventsApi'
 import { canCallOff, canEdit } from '@/features/events/eventStatus'
+import { useEventCopy } from '@/features/events/useEventCopy'
 import FollowButton from '@/features/follows/FollowButton.vue'
 import HashtagText from '@/features/hashtags/HashtagText.vue'
 import LikeButton from '@/features/likes/LikeButton.vue'
@@ -72,7 +74,9 @@ const repostedLabel = computed(() => {
 const confirming = ref(false)
 const removing = ref(false)
 
-// 「…」の中身（event.md 4.6・4.7）。イベントでない投稿は、本人ならいつでも直せる
+// 「…」の中身（event.md 4.6・4.7・4.11）。イベントでない投稿は、本人ならいつでも直せる。
+// 複製は、自分が開いたイベントなら、どの状態でも出す
+const copyable = computed(() => props.post.mine && !!props.post.event)
 const editable = computed(() => {
   const { mine, event } = props.post
   return mine && (!event || canEdit(event))
@@ -96,7 +100,7 @@ const deleteMessage = computed(() => {
 })
 
 let opening = false // 詳細を読んでいる間は、もう一度読まない
-let editingEvent = false // このカードから、イベントの編集を開いている
+let openedHere = false // このカードから、M-01 を開いている（イベントの編集・複製）
 let unmounted = false
 onBeforeUnmount(() => {
   unmounted = true
@@ -106,7 +110,7 @@ onBeforeUnmount(() => {
 async function edit() {
   const { id, event } = props.post
   if (!event) return composer.openEdit(props.post)
-  if (opening) return
+  if (opening || copyingId.value !== null) return
   opening = true
   const viewer = auth.user?.id
   // 待つ間にカードがなくなった・ログイン中の人が替わった・別の M-01 が開いたら、何もしない
@@ -127,7 +131,7 @@ function openFound(found: PostDetail) {
   // 自分の投稿でなければ、別の人に切り替わっているかもしれないので、何も知らせない
   if (!found.mine || !found.event) return snackbar.show('読み込みに失敗しました')
   if (canEdit(found.event)) {
-    editingEvent = true
+    openedHere = true
     return composer.openEdit(found)
   }
   // もう直せない。カードを新しくして、理由を出す
@@ -143,6 +147,22 @@ function editFailed({ code, message }: ApiError) {
   if (code !== 'POST_NOT_FOUND') return snackbar.show('読み込みに失敗しました')
   snackbar.show(message)
   emitPostEvent({ type: 'deleted', id: props.post.id })
+}
+
+// 「複製」。「編集」を読んでいる間は始めない
+const {
+  copyingId,
+  copy,
+  cancel: cancelCopy,
+} = useEventCopy({
+  onOpen: () => {
+    openedHere = true
+  },
+})
+watch(() => props.post.id, cancelCopy)
+
+function startCopy() {
+  if (!opening) void copy(props.post.id)
 }
 
 const confirmingCallOff = ref(false)
@@ -164,12 +184,12 @@ watch(confirmingCallOff, (open) => {
   if (!open) void restoreFocus(`.${callOffClass}`)
 })
 
-// このカードの「編集」から開いた M-01 が閉じたとき
+// このカードの「編集」「複製」から開いた M-01 が閉じたとき
 watch(
   () => composer.target,
   (target) => {
-    if (target !== null || !editingEvent) return
-    editingEvent = false
+    if (target !== null || !openedHere) return
+    openedHere = false
     void restoreFocus('.v-overlay')
   },
 )
@@ -306,6 +326,14 @@ async function remove() {
               @click="edit"
             >
               編集
+            </v-list-item>
+            <v-list-item
+              v-if="copyable"
+              :prepend-icon="mdiContentCopy"
+              data-test="copy"
+              @click="startCopy"
+            >
+              複製
             </v-list-item>
             <v-list-item
               v-if="callable"
