@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
 
 import * as authApi from '@/features/auth/authApi'
 import { useAuthStore } from '@/features/auth/authStore'
@@ -137,6 +138,177 @@ describe('authStore', () => {
     await expect(auth.logout()).rejects.toBe(serverError)
 
     expect(auth.user).toEqual(me)
+  })
+
+  describe('退会（#122）', () => {
+    const other = { ...me, id: 2, username: 'jiro' }
+    const credentials = { email: 'a@example.com', password: 'password1' } as never
+
+    function loggedIn() {
+      const auth = useAuthStore()
+      auth.user = me
+      return auth
+    }
+
+    // 返事をテストから決める退会
+    function held() {
+      let resolve!: () => void
+      vi.mocked(authApi.withdraw).mockReturnValue(new Promise<void>((done) => (resolve = done)))
+      return { resolve: () => resolve() }
+    }
+
+    it('初めは「退会しました」を出さない', () => {
+      expect(useAuthStore().withdrawn).toBe(false)
+    })
+
+    it('ログインしていなければ、送らずに 401 UNAUTHENTICATED で失敗する', async () => {
+      const auth = useAuthStore()
+
+      const failure = await auth.withdraw('password1').then(
+        () => null,
+        (error: unknown) => error,
+      )
+
+      expect(failure).toBeInstanceOf(ApiError)
+      expect(failure).toMatchObject({ status: 401, code: 'UNAUTHENTICATED' })
+      expect(authApi.withdraw).not.toHaveBeenCalled()
+      expect(auth.withdrawn).toBe(false)
+    })
+
+    it('204 なら、user を空にして「退会しました」の印を立てる（期限切れではない）', async () => {
+      const auth = loggedIn()
+      auth.sessionExpired = true
+
+      await auth.withdraw(' password1 ')
+
+      expect(authApi.withdraw).toHaveBeenCalledExactlyOnceWith(' password1 ')
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(false)
+      expect(auth.withdrawn).toBe(true)
+    })
+
+    // user が空になると画面が作り直されるので、ログイン画面が出る時には印がないといけない
+    it('user を空にするより先に、「退会しました」の印を立てる', async () => {
+      const auth = loggedIn()
+      const seen: boolean[] = []
+      watch(
+        () => auth.user,
+        () => seen.push(auth.withdrawn),
+        { flush: 'sync' },
+      )
+
+      await auth.withdraw('password1')
+
+      expect(seen).toEqual([true])
+    })
+
+    it('送っている間の expire() は何もせず、届いた 204 で退会になる', async () => {
+      const auth = loggedIn()
+      const reply = held()
+      const sending = auth.withdraw('password1')
+
+      auth.expire()
+
+      expect(auth.user).toEqual(me)
+      expect(auth.sessionExpired).toBe(false)
+      reply.resolve()
+      await sending
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(false)
+      expect(auth.withdrawn).toBe(true)
+    })
+
+    it('送っている間でも、別の人になっていれば expire() は効く', () => {
+      const auth = loggedIn()
+      held()
+      void auth.withdraw('password1')
+      auth.user = other
+
+      auth.expire()
+
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(true)
+    })
+
+    it.each([
+      [
+        '422',
+        new ApiError(422, 'VALIDATION_ERROR', '誤り', {
+          password: 'パスワードが正しくありません',
+        }),
+      ],
+      ['429', new ApiError(429, 'TOO_MANY_LOGIN_ATTEMPTS', 'しばらくしてから再度お試しください')],
+      ['409', new ApiError(409, 'USER_CHANGED', '別の人です')],
+      ['403', new ApiError(403, 'CSRF_TOKEN_INVALID', '画面を読み込み直してください')],
+      ['500', serverError],
+      ['502', new ApiError(502, 'UNKNOWN', '中継の失敗')],
+      ['通信の失敗', new ApiError(null, 'NETWORK_ERROR', '通信に失敗しました')],
+    ])('%s はそのまま投げて user を残し、そのあとの expire() は効く', async (_name, failure) => {
+      vi.mocked(authApi.withdraw).mockRejectedValue(failure)
+      const auth = loggedIn()
+
+      await expect(auth.withdraw('password1')).rejects.toBe(failure)
+
+      expect(auth.user).toEqual(me)
+      expect(auth.sessionExpired).toBe(false)
+      expect(auth.withdrawn).toBe(false)
+      auth.expire()
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(true)
+    })
+
+    // 実際には、更新が 401 になった時（送っている間）にも expire() が呼ばれる
+    it('401 は期限切れにして、失敗をそのまま投げる', async () => {
+      const auth = loggedIn()
+      vi.mocked(authApi.withdraw).mockImplementation(async () => {
+        auth.expire()
+        throw unauthenticated
+      })
+
+      await expect(auth.withdraw('password1')).rejects.toBe(unauthenticated)
+
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(true)
+      expect(auth.withdrawn).toBe(false)
+    })
+
+    // 返事が捨てられると、退会の処理は終わらない。次のログインの期限切れを止めないこと
+    it.each([
+      ['login', '別の人', other],
+      ['login', '同じ人', me],
+      ['signup', '別の人', other],
+      ['signup', '同じ人', me],
+    ] as const)(
+      '返事が来ないまま %s で%sがログインしたら、expire() は効く',
+      async (action, _who, next) => {
+        const auth = loggedIn()
+        held()
+        void auth.withdraw('password1')
+        vi.mocked(authApi[action]).mockResolvedValue(next)
+        await auth[action](credentials)
+
+        auth.expire()
+
+        expect(auth.user).toBeNull()
+        expect(auth.sessionExpired).toBe(true)
+      },
+    )
+
+    it.each(['login', 'signup', 'expire'] as const)(
+      '%s で「退会しました」の印は消える',
+      async (action) => {
+        vi.mocked(authApi.login).mockResolvedValue(other)
+        vi.mocked(authApi.signup).mockResolvedValue(other)
+        const auth = loggedIn()
+        await auth.withdraw('password1')
+        expect(auth.withdrawn).toBe(true)
+
+        if (action === 'expire') auth.expire()
+        else await auth[action](credentials)
+
+        expect(auth.withdrawn).toBe(false)
+      },
+    )
   })
 
   describe('プロフィールを直したあと', () => {

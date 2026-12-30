@@ -62,12 +62,18 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   return then.year === japanTime(now).year ? day : `${then.year}年${day}`
 }
 
+// イベントの開始の日時。例：「2027年1月10日（日）14:00」
+export function formatEventStart(startsAt: string): string {
+  const start = japanTime(new Date(startsAt))
+  return `${start.year}年${eventDay(start)}${eventTime(start)}`
+}
+
 // イベントの日時（features.md 2.3）。例：「2027年1月10日（日）14:00〜16:00」。
 // 終わりが別の日なら日付も、年が違うなら年も付ける
 export function formatEventPeriod(startsAt: string, endsAt: string): string {
   const start = japanTime(new Date(startsAt))
   const end = japanTime(new Date(endsAt))
-  const from = `${start.year}年${eventDay(start)}${eventTime(start)}`
+  const from = formatEventStart(startsAt)
   const sameDay = start.year === end.year && start.month === end.month && start.day === end.day
   if (sameDay) return `${from}〜${eventTime(end)}`
   const year = start.year === end.year ? '' : `${end.year}年`

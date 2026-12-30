@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchCsrfToken, fetchMe, login, logout, signup } from '@/features/auth/authApi'
+import {
+  fetchCsrfToken,
+  fetchMe,
+  fetchWithdrawalPreview,
+  login,
+  logout,
+  signup,
+  withdraw,
+} from '@/features/auth/authApi'
 import { withAuthLock } from '@/shared/api/authLock'
 import { api } from '@/shared/api/client'
 
@@ -59,5 +67,28 @@ describe('authApi', () => {
 
     expect(api.post).toHaveBeenCalledWith('/auth/logout')
     expect(sentWhileLocked).toBe(true)
+  })
+
+  it('退会の下見は、X-User-Id を付ける指定で聞いて、返事の中身を返す', async () => {
+    const preview = { groups: [], hostedEvents: [], applications: [] }
+    vi.mocked(api.get).mockResolvedValue({ data: preview })
+
+    await expect(fetchWithdrawalPreview()).resolves.toEqual(preview)
+
+    expect(vi.mocked(api.get).mock.calls).toEqual([
+      ['/auth/withdrawal_preview', { verifyUser: true }],
+    ])
+  })
+
+  // 鍵の中で送ると、401 のあとの更新が同じ鍵を待って、お互いに止まる
+  it('退会は、入れたままのパスワードを X-User-Id を付ける指定で送り、鍵で囲まない', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: '' })
+
+    await withdraw(' password1 ')
+
+    expect(vi.mocked(api.post).mock.calls).toEqual([
+      ['/auth/withdraw', { password: ' password1 ' }, { verifyUser: true }],
+    ])
+    expect(withAuthLock).not.toHaveBeenCalled()
   })
 })

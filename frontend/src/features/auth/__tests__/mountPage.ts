@@ -8,9 +8,15 @@ import { createAppVuetify } from '@/plugins/vuetify'
 import { routes } from '@/router'
 
 // ログイン・新規登録の画面を、指定の URL で開く（ガードは入れない）
-export async function mountPage(page: Component, path: string, expired = false) {
+export async function mountPage(
+  page: Component,
+  path: string,
+  expired = false,
+  withdrawn = false, // 退会して来たとき
+) {
   const pinia = createPinia()
   if (expired) useAuthStore(pinia).expire()
+  if (withdrawn) useAuthStore(pinia).withdrawn = true
   const router = createRouter({ history: createMemoryHistory(), routes })
   await router.push(path)
   const wrapper = mount(page, {

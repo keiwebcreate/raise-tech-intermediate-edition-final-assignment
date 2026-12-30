@@ -32,8 +32,8 @@ export function identifyUser(getId: () => number | null) {
 
 api.interceptors.request.use(
   (config) => {
-    // 認証の API は、ログイン中の利用者が変わっても完了させる
-    if (config.url?.startsWith('/auth/')) return config
+    // 認証の API は、ログイン中の利用者が変わっても完了させる（verifyUser を付けた退会だけは別）
+    if (config.url?.startsWith('/auth/') && !config.verifyUser) return config
     if (config.sentBy === undefined) config.sentBy = getUserId()
 
     const reads = config.method === 'get' || config.method === 'head'

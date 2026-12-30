@@ -227,6 +227,140 @@ describe('api', () => {
     })
   })
 
+  // 認証の API の中で、退会の2つだけは verifyUser を付け、別の人のアカウントを消さないようにする（#122）
+  describe('退会の要求', () => {
+    const requests = [
+      [
+        '下見（GET）',
+        '/api/auth/withdrawal_preview',
+        () => api.get('/auth/withdrawal_preview', { verifyUser: true }),
+      ],
+      [
+        '退会（POST）',
+        '/api/auth/withdraw',
+        () => api.post('/auth/withdraw', { password: 'password1' }, { verifyUser: true }),
+      ],
+    ] as const
+    const userIds = () => sent.map((request) => request.headers['x-user-id'])
+    const badGateway = { status: 502 }
+
+    describe.each(requests)('%s', (_name, url, send) => {
+      beforeEach(() => {
+        userId = 7
+      })
+
+      it('ログイン中の人の X-User-Id を付ける', async () => {
+        await send()
+
+        expect(urls()).toEqual([url])
+        expect(userIds()).toEqual(['7'])
+      })
+
+      it('401 は更新してから、同じ ID で1回だけ送り直す（更新の要求には付けない）', async () => {
+        expiredAccessToken()
+
+        await send()
+
+        expect(urls()).toEqual([url, '/api/auth/refresh', url])
+        expect(userIds()).toEqual(['7', undefined, '7'])
+        expect(sent[2]?.body).toBe(sent[0]?.body)
+      })
+
+      it('送り直しても 401 なら、そこで止まる', async () => {
+        reply = (request) =>
+          request.url === '/api/auth/refresh' ? { status: 204 } : unauthenticated
+
+        await expect(send()).rejects.toMatchObject({ status: 401 })
+
+        expect(urls()).toEqual([url, '/api/auth/refresh', url])
+        expect(userIds()).toEqual(['7', undefined, '7'])
+      })
+
+      it('CSRF の 403 と更新のあとも、同じ ID で送り直す', async () => {
+        const replies: Reply[] = [csrfInvalid, unauthenticated, ok]
+        reply = (request) =>
+          request.url === '/api/auth/refresh' ? { status: 204 } : (replies.shift() ?? ok)
+
+        await send()
+
+        expect(urls()).toEqual([url, url, '/api/auth/refresh', url])
+        expect(userIds()).toEqual(['7', '7', undefined, '7'])
+      })
+
+      it.each([ok, serverError, unauthenticated, csrfInvalid, 'network-error'] as const)(
+        '別の人に切り替わったら返事を渡さず、送り直しもしない (%j)',
+        async (result) => {
+          reply = () => {
+            userId = 8
+            return result
+          }
+          const settled = vi.fn<() => void>()
+
+          void send().then(settled, settled)
+          await flushPromises()
+
+          expect(settled).not.toHaveBeenCalled()
+          expect(urls()).toEqual([url])
+          expect(userIds()).toEqual(['7'])
+          expect(expired).not.toHaveBeenCalled()
+        },
+      )
+
+      it.each([ok, unauthenticated, serverError])(
+        '更新を待つ間に人が替わっても、返事を渡さず送り直さない (%j)',
+        async (result) => {
+          reply = (request) => {
+            if (request.url !== '/api/auth/refresh') return unauthenticated
+            userId = 8
+            return result
+          }
+          const settled = vi.fn<() => void>()
+
+          void send().then(settled, settled)
+          await flushPromises()
+
+          expect(settled).not.toHaveBeenCalled()
+          expect(urls()).toEqual([url, '/api/auth/refresh'])
+          expect(userIds()).toEqual(['7', undefined])
+          expect(expired).not.toHaveBeenCalled()
+        },
+      )
+
+      it.each([serverError, badGateway, 'network-error'] as const)(
+        '500 台と通信の失敗は、送り直さない（送るのは1回）(%j)',
+        async (result) => {
+          reply = () => result
+
+          await expect(send()).rejects.toMatchObject({
+            status: result === 'network-error' ? null : result.status,
+          })
+
+          expect(urls()).toEqual([url])
+          expect(userIds()).toEqual(['7'])
+        },
+      )
+    })
+
+    it.each([
+      ['get', '/auth/me'],
+      ['get', '/auth/csrf'],
+      ['post', '/auth/login'],
+      ['post', '/auth/signup'],
+      ['post', '/auth/logout'],
+      ['post', '/auth/refresh'],
+    ])('%s %s には今までどおり X-User-Id を付けず、人が替わっても完了する', async (method, url) => {
+      userId = 7
+      reply = () => {
+        userId = 8
+        return ok
+      }
+
+      await expect(api.request({ method, url })).resolves.toMatchObject({ data: ok.body })
+
+      expect(userIds()).toEqual([undefined])
+    })
+  })
+
   describe('403 CSRF_TOKEN_INVALID', () => {
     it('新しいトークンで、同じ内容を1回だけ送り直す', async () => {
       reply = () => {
