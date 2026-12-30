@@ -35,3 +35,35 @@ export async function signup(input: SignupInput): Promise<Me> {
 export async function logout(): Promise<void> {
   await withAuthLock(() => api.post('/auth/logout'))
 }
+
+// 退会の下見。退会すると消えるもの（authentication.md 8章）
+export type AccountDeletionPreview = {
+  groups: { id: number; name: string; memberCount: number }[]
+  hostedEvents: {
+    postId: number
+    title: string
+    startsAt: string
+    endsAt: string
+    participantCount: number
+    waitingCount: number
+  }[]
+  applications: {
+    postId: number
+    title: string
+    startsAt: string
+    myRole: 'participating' | 'waiting'
+  }[]
+}
+
+// 下見と退会は、開いている人の ID を付ける（別の人に替わっていたら断られる）
+export async function fetchWithdrawalPreview(): Promise<AccountDeletionPreview> {
+  const { data } = await api.get<AccountDeletionPreview>('/auth/withdrawal_preview', {
+    verifyUser: true,
+  })
+  return data
+}
+
+// withAuthLock で囲まない（401 のあとの更新が同じ鍵を待って、お互いに止まる）
+export async function withdraw(password: string): Promise<void> {
+  await api.post('/auth/withdraw', { password }, { verifyUser: true })
+}
