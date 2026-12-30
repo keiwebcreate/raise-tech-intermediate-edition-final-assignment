@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test'
+import {
+  openAccountDeletion,
+  openWithdrawConfirm,
+  withdrawConfirmation,
+} from '../../fixtures/account-deletion.ts'
 import { createDialog } from '../../fixtures/groups.ts'
 import { newText, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
@@ -50,6 +55,27 @@ test.describe('横幅 320px（N-01）', () => {
       .locator('.v-card-text')
       .evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
     expect(widths.scroll, `中身の幅 ${widths.scroll}px`).toBeLessThanOrEqual(widths.client)
+  })
+
+  test('退会の確認の中が横にはみ出さない', async ({ page }) => {
+    await signUp(page)
+    await openAccountDeletion(page)
+    await openWithdrawConfirm(page)
+
+    // ボタンの並びも含めて、カード全体を見る。scrollWidth と offsetWidth は、出るときの拡大の動きに左右されない
+    const card = withdrawConfirmation(page).locator('.v-card')
+    for (const part of [card, card.locator('.v-card-text'), card.locator('.v-card-actions')]) {
+      const widths = await part.evaluate((element) => ({
+        scroll: element.scrollWidth,
+        client: element.clientWidth,
+      }))
+      expect(widths.scroll, `中身の幅 ${widths.scroll}px`).toBeLessThanOrEqual(widths.client)
+    }
+    const widths = await card.evaluate((element) => ({
+      card: (element as HTMLElement).offsetWidth,
+      client: document.documentElement.clientWidth,
+    }))
+    expect(widths.card, `確認の幅 ${widths.card}px`).toBeLessThanOrEqual(widths.client)
   })
   // 画面の下のお知らせは固定の位置に出るので、はみ出してもページの幅には表れない
   test('画面の下のお知らせが横にはみ出さない', async ({ page }) => {
