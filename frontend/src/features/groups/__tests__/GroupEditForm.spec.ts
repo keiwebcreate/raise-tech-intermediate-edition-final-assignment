@@ -188,6 +188,19 @@ describe('グループの設定の「基本情報」（#114・実装①）', () 
   })
 
   describe('参加方法を変えるときの確認', () => {
+    it('キャンセルして閉じていく確認の「変更する」を押しても送らない', async () => {
+      await open()
+      await radio('approval').setValue()
+      await pressSave()
+      const closingButton = confirmButton()
+      await cancelButton().trigger('click')
+      await closingButton.trigger('click')
+      await flushPromises()
+      notSent()
+      expect(radio('approval').element.checked).toBe(true)
+      noConfirm()
+    })
+
     const directions = [
       { from: 'open', to: 'approval', message: TO_APPROVAL },
       { from: 'approval', to: 'open', message: TO_OPEN },
@@ -722,6 +735,34 @@ describe('グループの設定の「基本情報」（#114・実装①）', () 
   })
 
   describe('書きかけのまま離れるとき', () => {
+    it.each(['保存成功', '404'] as const)(
+      '破棄確認の間に%sが届いたら、確認なしで行こうとした画面へ進む',
+      async (result) => {
+        const held = deferred<groupsApi.Group>()
+        updateGroup.mockReturnValueOnce(held.promise)
+        const { router } = await open()
+        await nameBox().setValue('保存する名前')
+        await pressSave()
+        await startMove(router)
+        expect(confirmMessage()).toBe(DISCARD)
+        if (result === '保存成功') held.resolve({ ...current, name: '保存する名前' })
+        else held.reject(new ApiError(404, 'GROUP_NOT_FOUND', NOT_FOUND))
+        await flushPromises()
+        await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/no-such-page'))
+        noConfirm()
+        expect(updateGroup).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('前後の空白だけを変えて離れるときは、破棄確認を出さない', async () => {
+      const { router } = await open()
+      await nameBox().setValue(`  ${current.name}  `)
+      await startMove(router)
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/no-such-page'))
+      noConfirm()
+      notSent()
+    })
+
     it.each([
       ['名前', () => nameBox().setValue('新しい名前')],
       ['説明', () => descriptionBox().setValue('新しい説明')],

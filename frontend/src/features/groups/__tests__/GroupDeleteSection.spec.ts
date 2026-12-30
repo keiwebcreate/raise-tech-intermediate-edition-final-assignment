@@ -107,6 +107,18 @@ describe('グループの削除（#114・実装②）', () => {
   enableAutoUnmount(afterEach)
 
   describe('出すものと確認', () => {
+    it('キャンセルして閉じていく確認の「削除する」を押しても送らない', async () => {
+      await open()
+      await pressDelete()
+      const closingButton = confirmButton()
+      await cancelButton().trigger('click')
+      await closingButton.trigger('click')
+      await flushPromises()
+      expect(deleteGroup).not.toHaveBeenCalled()
+      expect(openConfirms()).toHaveLength(0)
+      expect(deleteButton().attributes('disabled')).toBeUndefined()
+    })
+
     it('「基本情報」のいちばん下に、見出しと赤い枠の「グループを削除する」', async () => {
       await open()
 
@@ -190,6 +202,28 @@ describe('グループの削除（#114・実装②）', () => {
   })
 
   describe('削除できたとき', () => {
+    it.each(['削除成功', '404'] as const)(
+      '破棄確認の間に%sが届いたら、参加中の一覧でなく行こうとした画面へ進む',
+      async (result) => {
+        const held = deferred<void>()
+        deleteGroup.mockReturnValueOnce(held.promise)
+        const { router } = await open()
+        await nameBox().setValue('書きかけ')
+        await remove()
+        await startMove(router)
+        expect(
+          openConfirms().some((dialog) => dialog.text().includes('編集内容を破棄しますか？')),
+        ).toBe(true)
+        if (result === '削除成功') held.resolve()
+        else held.reject(gone())
+        await flushPromises()
+        await vi.waitFor(() => expect(path(router)).toBe('/no-such-page'))
+        expect(openConfirms()).toHaveLength(0)
+        expect(deleteGroup).toHaveBeenCalledTimes(1)
+        expect(updateGroup).not.toHaveBeenCalled()
+      },
+    )
+
     it.each([false, true])(
       '「グループを削除しました」。参加中の一覧へ移り、書きかけ=%s でも聞かない',
       async (dirty) => {

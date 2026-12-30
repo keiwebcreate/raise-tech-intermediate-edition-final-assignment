@@ -218,7 +218,7 @@ test('グループの申請通知から設定で承認し、承認通知から�
       `${group.path}/settings`,
     )
     await request.locator('[data-test="notification-link"]').click()
-    await expect(page).toHaveURL(new RegExp(`${group.path}/settings$`))
+    await expect(page).toHaveURL(`${group.path}/settings?tab=requests`)
     const approved = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/groups/${group.id}/members/${b.user.username}` &&

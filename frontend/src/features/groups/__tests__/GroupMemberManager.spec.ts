@@ -259,6 +259,18 @@ describe('グループの設定の「メンバー」タブ（#114・実装②）
   })
 
   describe('外すときの確認', () => {
+    it('キャンセルして閉じていく確認の「外す」を押しても送らない', async () => {
+      await open()
+      await pressRemove('hanako')
+      const closingButton = confirmButton()
+      await cancelButton().trigger('click')
+      await closingButton.trigger('click')
+      await flushPromises()
+      expect(removeGroupMember).not.toHaveBeenCalled()
+      expect(usernames()).toEqual(['@suzu', '@hanako', '@jiro'])
+      expect(openConfirms()).toHaveLength(0)
+    })
+
     it('「〇〇さんをグループから外しますか？」。「外す」を押すまで送らない', async () => {
       await open()
 
@@ -300,6 +312,29 @@ describe('グループの設定の「メンバー」タブ（#114・実装②）
   })
 
   describe('外した返事', () => {
+    it.each(['成功', 'USER_NOT_FOUND'] as const)(
+      '外す返事が%sで、開き直しの読込中なら再読込し、古い行を戻さない',
+      async (result) => {
+        const response = deferred<void>()
+        removeGroupMember.mockReturnValueOnce(response.promise)
+        await open()
+        await remove('hanako')
+        await selectTab('edit')
+        const stale = deferred<Members>()
+        fetchMembers.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(page([owner, jiro]))
+        await selectTab('members')
+        expect(fetchMembers).toHaveBeenCalledTimes(2)
+        if (result === '成功') response.resolve()
+        else response.reject(userGone())
+        await flushPromises()
+        expect(fetchMembers).toHaveBeenCalledTimes(3)
+        expect(usernames()).toEqual(['@suzu', '@jiro'])
+        stale.resolve(page([owner, hanako, jiro]))
+        await flushPromises()
+        expect(usernames()).toEqual(['@suzu', '@jiro'])
+      },
+    )
+
     it('「〇〇さんをグループから外しました」。行を消し、フォーカスはタブの中身へ', async () => {
       const { snackbar } = await open()
 

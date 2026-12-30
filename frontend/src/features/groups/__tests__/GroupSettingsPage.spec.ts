@@ -503,6 +503,31 @@ describe('GroupSettingsPage（S-13 グループの設定）', () => {
   })
 
   describe('最後の行と続き', () => {
+    it.each(['approve', 'reject'] as const)(
+      '%sの返事が開き直しの読み込み中に届いたら再読込し、古い一覧を戻さない',
+      async (kind) => {
+        const approved = deferred<groupsApi.GroupMember>()
+        const rejected = deferred<void>()
+        if (kind === 'approve') approveRequest.mockReturnValueOnce(approved.promise)
+        else rejectRequest.mockReturnValueOnce(rejected.promise)
+        await open()
+        await press('hanako', kind)
+        await selectTab('edit')
+        const stale = deferred<Requests>()
+        fetchRequests.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(page([jiro]))
+        await selectTab('requests')
+        expect(fetchRequests).toHaveBeenCalledTimes(2)
+        if (kind === 'approve') approved.resolve(member())
+        else rejected.resolve()
+        await flushPromises()
+        expect(fetchRequests).toHaveBeenCalledTimes(3)
+        expect(usernames()).toEqual(['@jiro'])
+        stale.resolve(page([hanako, jiro]))
+        await flushPromises()
+        expect(usernames()).toEqual(['@jiro'])
+      },
+    )
+
     it('続きがなければ「承認待ちの人はいません」', async () => {
       fetchRequests.mockResolvedValue(page([hanako]))
       await open()

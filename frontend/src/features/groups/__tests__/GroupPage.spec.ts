@@ -1430,7 +1430,7 @@ describe('GroupPage（S-12 グループのページ）', () => {
 
       expect(snackbar.message).toBe('')
       expect(snackbar.visible).toBe(false)
-      expect(action().exists()).toBe(false)
+      expect(action().text()).toBe('設定')
     })
 
     it('「申請を取り下げる」は確認なしで送る', async () => {

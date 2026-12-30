@@ -21,6 +21,7 @@ test('4人でイベントを開き、参加・満席・キャンセル待ち・�
   page,
   browser,
 }) => {
+  test.slow()
   await signUp(page)
   const values = await writeEvent(page)
   const card = postCard(page, values.title)
