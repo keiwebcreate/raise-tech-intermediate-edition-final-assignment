@@ -2,6 +2,7 @@
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { useComposerStore } from '@/features/posts/composerStore'
 import { onPostEvent } from '@/features/posts/postEvents'
 import type { Post } from '@/features/posts/postsApi'
 import type { ApiError } from '@/shared/api/errors'
@@ -10,6 +11,7 @@ import { useCursorList } from '@/shared/useCursorList'
 import { fetchMyEvents, type MyEventsTab } from './eventsApi'
 import MyEventCard from './MyEventCard.vue'
 import { afterFailure } from './participationFailure'
+import { useEventCopy } from './useEventCopy'
 
 // 自分のイベント（S-15。event.md 4.10）
 const TABS: { value: MyEventsTab; label: string; empty: string }[] = [
@@ -40,7 +42,26 @@ const { items, status, loadingMore, moreError, hasMore, load, loadMore } = useCu
   (post) => post.id,
 )
 
-watch(tab, () => void load(), { immediate: true })
+// 「複製」。M-01 を開いた投稿を覚えておき、閉じたあとのフォーカスに使う
+let copiedId: number | null = null
+const {
+  copyingId,
+  copy,
+  cancel: cancelCopy,
+} = useEventCopy({
+  onOpen: (postId) => {
+    copiedId = postId
+  },
+})
+
+watch(
+  tab,
+  () => {
+    cancelCopy() // ほかのタブを見ているときに、急に開かない
+    void load()
+  },
+  { immediate: true },
+)
 
 const panel = useTemplateRef<HTMLElement>('panel')
 
@@ -50,6 +71,23 @@ async function keepFocus() {
   await nextTick()
   if (document.activeElement === document.body) panel.value?.focus({ preventScroll: true })
 }
+
+// 「複製」から開いた M-01 が閉じたら、押したボタンへ戻す。一覧を読み直していてボタンがなければ、
+// タブの中身へ。ほかの所へ移っていたら、動かさない
+const composer = useComposerStore()
+watch(
+  () => composer.target,
+  async (target) => {
+    if (target !== null || copiedId === null) return
+    const id = copiedId
+    copiedId = null
+    await nextTick()
+    const active = document.activeElement
+    if (active !== document.body && !active?.closest('.v-overlay')) return
+    const button = panel.value?.querySelector<HTMLElement>(`#copy-event-${id}`)
+    ;(button ?? panel.value)?.focus({ preventScroll: true })
+  },
+)
 
 function remove(id: number) {
   items.value = items.value.filter((item) => item.id !== id)
@@ -68,7 +106,7 @@ function cancelFailed(id: number, error: ApiError) {
 
 onPostEvent((event) => {
   if (event.type === 'deleted') {
-    items.value = items.value.filter((item) => item.id !== event.id)
+    remove(event.id) // 「複製」を押して、もう消えていたときも通る
   } else if (event.type === 'updated') {
     // 順番が変わるはずでも、その場で差し替える（開き直すと正しい順になる）
     items.value = items.value.map((item) => (item.id === event.post.id ? event.post : item))
@@ -118,8 +156,10 @@ onPostEvent((event) => {
             <MyEventCard
               :post="item"
               :cancelable="tab === 'upcoming'"
+              :copying="copyingId === item.id"
               @canceled="remove(item.id)"
               @failed="(error) => cancelFailed(item.id, error)"
+              @copy="copy(item.id)"
             />
           </li>
         </ul>

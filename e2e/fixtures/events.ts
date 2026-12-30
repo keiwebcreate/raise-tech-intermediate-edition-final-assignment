@@ -53,11 +53,17 @@ async function chooseTime(page: Page, label: string, value: string) {
   await expect(control).toHaveAttribute('aria-expanded', 'false')
 }
 
-// 6つとも、実際の読み上げ名で選ぶ（開始・終了・締め切りの時と分）。
-export async function fillEvent(page: Page, values: EventValues) {
+// 日時だけを入れる。複製の題名・説明・場所・定員・本には触れない。
+export async function fillEventTimes(
+  page: Page,
+  values: Pick<EventValues, 'starts' | 'ends' | 'deadline'>,
+) {
+  await fillStartAndEnd(page, values)
+  await fillDeadline(page, values.deadline)
+}
+
+async function fillStartAndEnd(page: Page, values: Pick<EventValues, 'starts' | 'ends'>) {
   const dialog = eventDialog(page)
-  await dialog.getByRole('textbox', { name: '説明', exact: true }).fill(values.title)
-  await dialog.getByRole('textbox', { name: '題名', exact: true }).fill(values.title)
   await dialog.getByLabel('開始の日付', { exact: true }).fill(values.starts)
   for (const [label, value] of [
     ['開始の時', '14'],
@@ -72,6 +78,25 @@ export async function fillEvent(page: Page, values: EventValues) {
   ]) {
     await chooseTime(page, label, value)
   }
+}
+
+async function fillDeadline(page: Page, deadline: string) {
+  const dialog = eventDialog(page)
+  await dialog.getByLabel('締め切りの日付', { exact: true }).fill(deadline)
+  for (const [label, value] of [
+    ['締め切りの時', '23'],
+    ['締め切りの分', '55'],
+  ]) {
+    await chooseTime(page, label, value)
+  }
+}
+
+// 6つとも、実際の読み上げ名で選ぶ（開始・終了・締め切りの時と分）。
+export async function fillEvent(page: Page, values: EventValues) {
+  const dialog = eventDialog(page)
+  await dialog.getByRole('textbox', { name: '説明', exact: true }).fill(values.title)
+  await dialog.getByRole('textbox', { name: '題名', exact: true }).fill(values.title)
+  await fillStartAndEnd(page, values)
   await dialog
     .getByRole('radio', {
       name: values.locationType === 'online' ? 'オンライン' : '会場',
@@ -85,13 +110,19 @@ export async function fillEvent(page: Page, values: EventValues) {
     })
     .fill(values.locationType === 'online' ? values.onlineUrl : values.venue)
   await dialog.getByRole('textbox', { name: '定員', exact: true }).fill(values.capacity)
-  await dialog.getByLabel('締め切りの日付', { exact: true }).fill(values.deadline)
-  for (const [label, value] of [
-    ['締め切りの時', '23'],
-    ['締め切りの分', '55'],
-  ]) {
-    await chooseTime(page, label, value)
-  }
+  await fillDeadline(page, values.deadline)
+}
+
+// S-15 の同じ題名のカードにある「複製」を押す。
+export async function openCopy(page: Page, title: string) {
+  await postCard(page, title)
+    .getByRole('button', { name: `複製（${title}）`, exact: true })
+    .click()
+  await expect(eventDialog(page)).toBeVisible()
+  await expect(eventDialog(page).locator('[data-test="kind-event"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
 }
 
 export async function writeEvent(page: Page, values = eventValues()) {

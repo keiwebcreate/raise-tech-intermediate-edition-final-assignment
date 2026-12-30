@@ -13,6 +13,10 @@ import { body, click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { eventDetail, eventSummary } from './fixtures'
 import { deferred, eventPage, eventPost } from './myEventsFixtures'
 import { post } from '../../posts/__tests__/fixtures'
+import { useComposerStore } from '@/features/posts/composerStore'
+import { useSnackbarStore } from '@/shared/snackbarStore'
+import { copySource, copyFields, type CopyFixture } from './copyFixtures'
+import { book } from '../../books/__tests__/fixtures'
 
 vi.mock('../eventsApi', async (original) => ({
   ...(await original<typeof import('../eventsApi')>()),
@@ -21,6 +25,7 @@ vi.mock('../eventsApi', async (original) => ({
       (tab: 'upcoming' | 'hosting' | 'past', cursor: string | null) => Promise<CursorPage<Post>>
     >(),
   cancelParticipation: vi.fn<(postId: number) => Promise<eventsApi.EventDetail>>(),
+  fetchEventCopy: vi.fn<(postId: number) => Promise<CopyFixture>>(),
 }))
 
 const tabs = [
@@ -52,6 +57,127 @@ describe('MyEventsPage（S-15）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('複製', () => {
+    const hosted = (id = 92) => eventPost({ id, event: eventSummary({ myRole: 'host' }) })
+    async function setupCopy(tab = 'hosting') {
+      vi.mocked(eventsApi.fetchMyEvents).mockResolvedValue(eventPage([hosted(), hosted(93)]))
+      const mounted = await mountScreen(`/events?tab=${tab}`)
+      return { ...mounted, composer: useComposerStore(mounted.pinia) }
+    }
+
+    it.each(['hosting', 'past'])('%s の混在した一覧は開催者だけに複製を出す', async (tab) => {
+      vi.mocked(eventsApi.fetchMyEvents).mockResolvedValue(
+        eventPage([
+          hosted(),
+          eventPost({ id: 93 }),
+          eventPost({ id: 94, event: eventSummary({ myRole: 'waiting' }) }),
+        ]),
+      )
+      await mountScreen(`/events?tab=${tab}`)
+      expect(
+        body()
+          .findAll('[data-test="copy-event"]')
+          .map((node) => node.attributes('id')),
+      ).toEqual(['copy-event-92'])
+    })
+
+    it('押したカードだけ読み込み中にして、複製元を下書きへ渡す', async () => {
+      const pending = deferred<CopyFixture>()
+      vi.mocked(eventsApi.fetchEventCopy).mockReturnValue(pending.promise)
+      const { composer, router } = await setupCopy()
+      await click('#copy-event-92')
+      expect(body().get('#copy-event-92').classes()).toContain('v-btn--loading')
+      expect(body().get('#copy-event-93').classes()).not.toContain('v-btn--loading')
+      expect(composer.target).toBeNull()
+      pending.resolve(copySource())
+      await flushPromises()
+      expect(composer.target).toEqual({
+        mode: 'create',
+        kind: 'event',
+        content: '写した説明',
+        book,
+        event: copyFields(),
+      })
+      expect(eventsApi.fetchEventCopy).toHaveBeenCalledExactlyOnceWith(92)
+      expect(router.currentRoute.value.fullPath).toBe('/events?tab=hosting')
+    })
+
+    it.each([true, false])(
+      'タブを替えると古い返事（成功=%s）で開かず、文言も出ない',
+      async (success) => {
+        const pending = deferred<CopyFixture>()
+        vi.mocked(eventsApi.fetchEventCopy).mockReturnValue(pending.promise)
+        const { composer, pinia } = await setupCopy()
+        await click('#copy-event-92')
+        await click('#events-tab-past')
+        if (success) pending.resolve(copySource())
+        else pending.reject(new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'))
+        await flushPromises()
+        expect(composer.target).toBeNull()
+        expect(useSnackbarStore(pinia).visible).toBe(false)
+        expect(body().get('#copy-event-92').classes()).not.toContain('v-btn--loading')
+      },
+    )
+
+    it.each([
+      { tab: 'hosting', created: false, elsewhere: false, panel: false },
+      { tab: 'hosting', created: true, elsewhere: false, panel: true },
+      { tab: 'past', created: true, elsewhere: false, panel: false },
+      { tab: 'hosting', created: false, elsewhere: true, panel: false },
+      { tab: 'hosting', created: true, elsewhere: true, panel: true },
+    ])(
+      '$tab created=$created elsewhere=$elsewhere でフォーカスを戻す',
+      async ({ tab, created, elsewhere, panel }) => {
+        vi.mocked(eventsApi.fetchEventCopy).mockResolvedValue(copySource())
+        const { composer } = await setupCopy(tab)
+        await click('#copy-event-92')
+        expect(composer.target).not.toBeNull()
+        const other = document.createElement('input')
+        document.body.append(other)
+        if (elsewhere) other.focus()
+        else (document.activeElement as HTMLElement | null)?.blur()
+        if (created) {
+          vi.mocked(eventsApi.fetchMyEvents).mockReturnValue(new Promise(() => {}))
+          await emit({ type: 'created', post: hosted(94) })
+        }
+        composer.close()
+        await flushPromises()
+        expect(document.activeElement).toBe(
+          elsewhere ? other : body().get(panel ? '#events-tabpanel' : '#copy-event-92').element,
+        )
+      },
+    )
+
+    it.each([404, 409])(
+      '%s：404はカードを外してパネルへ、409は文言だけで再読込しない',
+      async (status) => {
+        vi.mocked(eventsApi.fetchEventCopy).mockRejectedValue(
+          new ApiError(
+            status,
+            status === 404 ? 'POST_NOT_FOUND' : 'USER_CHANGED',
+            status === 404
+              ? 'この投稿は見つかりません'
+              : '別のアカウントに切り替わっています。ページを読み込み直してください',
+          ),
+        )
+        const { composer, pinia } = await setupCopy()
+        ;(body().get('#copy-event-92').element as HTMLElement).focus()
+        await click('#copy-event-92')
+        expect(composer.target).toBeNull()
+        expect(body().find('#copy-event-92').exists()).toBe(status !== 404)
+        expect(useSnackbarStore(pinia).message).toBe(
+          status === 404
+            ? 'この投稿は見つかりません'
+            : '別のアカウントに切り替わっています。ページを読み込み直してください',
+        )
+        expect(eventsApi.fetchMyEvents).toHaveBeenCalledExactlyOnceWith('hosting', null)
+        expect(document.activeElement).toBe(
+          body().get(status === 404 ? '#events-tabpanel' : '#copy-event-92').element,
+        )
+      },
+    )
+  })
 
   it.each(tabs)('%s を URL から開き、見出し・関連付け・API・ボタンを出す', async (tab, label) => {
     const { wrapper, router } = await mountScreen(`/events?tab=${tab}`)

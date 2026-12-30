@@ -25,9 +25,13 @@ const editing = computed(() =>
 )
 const draft = computed(() => (composer.target?.mode === 'create' ? composer.target : undefined))
 
+// 開くたびに入力欄を作り直す（開いたまま中身が差し替わっても、前の書きかけを混ぜない）
+const opened = ref(0)
+
 watch(
   () => composer.target,
   () => {
+    opened.value += 1
     confirming.value = false
     kind.value = draft.value?.kind ?? 'normal'
   },
@@ -83,11 +87,14 @@ function discard() {
       </div>
       <v-card-text>
         <PostForm
+          :key="opened"
           ref="postForm"
           :post="editing"
           :initial-book="draft?.book"
           :initial-content="draft?.content"
           :initial-group="draft?.group"
+          :initial-event="draft?.event"
+          :initial-dropped="draft?.dropped"
           :notice="draft?.notice"
           :kind="kind"
           @done="composer.close()"

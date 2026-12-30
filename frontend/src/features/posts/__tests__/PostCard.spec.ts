@@ -19,7 +19,8 @@ import { useAuthStore } from '@/features/auth/authStore'
 import { postDetail } from './fixtures'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { mdiAccountGroup } from '@mdi/js'
-import { approvalGroup, openGroup } from './postPlaceHelpers'
+import { approvalGroup, openGroup, deferred } from './postPlaceHelpers'
+import { copySource, copyFields, type CopyFixture } from '../../events/__tests__/copyFixtures'
 import { mockRepostRequests } from './repostHelpers'
 import { mdiRepeatVariant } from '@mdi/js'
 
@@ -28,6 +29,7 @@ vi.mock('@/features/posts/postsApi')
 vi.mock('@/features/events/eventsApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/events/eventsApi')>()),
   cancelEvent: vi.fn<(postId: number) => Promise<eventsApi.EventDetail>>(),
+  fetchEventCopy: vi.fn<(postId: number) => Promise<CopyFixture>>(),
 }))
 
 describe('PostCard（投稿1件）', () => {
@@ -47,6 +49,126 @@ describe('PostCard（投稿1件）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('イベントの複製', () => {
+    const sourcePost = () =>
+      post({ id: 92, type: 'event', event: eventSummary({ myRole: 'host' }) })
+    async function openCopy() {
+      const mounted = await mountPart(PostCard, { post: sourcePost() })
+      await click('[data-test="menu"]')
+      await click('[data-test="copy"]')
+      return { ...mounted, composer: useComposerStore(mounted.pinia) }
+    }
+
+    it.each(['open', 'full', 'closed', 'ongoing', 'ended', 'canceled'] as const)(
+      '%s でも開催者の複製を出す',
+      async (status) => {
+        await mountPart(PostCard, {
+          post: post({ type: 'event', event: eventSummary({ status }) }),
+        })
+        await click('[data-test="menu"]')
+        expect(body().get('[data-test="copy"]').text()).toBe('複製')
+      },
+    )
+
+    it.each([
+      post(),
+      post({ mine: false, canDelete: true, type: 'event', event: eventSummary() }),
+      post({ mine: false, canDelete: false, type: 'event', event: eventSummary() }),
+    ])('ふつうの投稿・他人のイベントには複製を出さない（mine=$mine）', async (target) => {
+      const { wrapper } = await mountPart(PostCard, { post: target })
+      if (wrapper.find('[data-test="menu"]').exists()) await click('[data-test="menu"]')
+      expect(body().find('[data-test="copy"]').exists()).toBe(false)
+    })
+
+    it('投稿 id で複製元だけを読み、写した下書きを開き、詳細へは移らない', async () => {
+      vi.mocked(eventsApi.fetchEventCopy).mockResolvedValue(copySource())
+      const { composer, router } = await openCopy()
+      expect(eventsApi.fetchEventCopy).toHaveBeenCalledExactlyOnceWith(92)
+      expect(postsApi.fetchPost).not.toHaveBeenCalled()
+      expect(composer.target).toEqual({
+        mode: 'create',
+        kind: 'event',
+        content: '写した説明',
+        book,
+        event: copyFields(),
+      })
+      expect(router.currentRoute.value.path).toBe('/search')
+    })
+
+    it.each([false, true])('閉じた後のフォーカス（他の欄=%s）', async (elsewhere) => {
+      vi.mocked(eventsApi.fetchEventCopy).mockResolvedValue(copySource())
+      const { composer, wrapper } = await openCopy()
+      const input = document.createElement('input')
+      document.body.append(input)
+      if (elsewhere) input.focus()
+      else (document.activeElement as HTMLElement | null)?.blur()
+      composer.close()
+      await flushPromises()
+      expect(document.activeElement).toBe(
+        elsewhere ? input : wrapper.get('[data-test="menu"]').element,
+      )
+    })
+
+    it.each(['edit', 'copy'] as const)(
+      '%s を読んでいる間は、反対の読み込みを始めない',
+      async (first) => {
+        const pendingCopy = deferred<CopyFixture>()
+        const pendingEdit = deferred<postsApi.PostDetail>()
+        vi.mocked(eventsApi.fetchEventCopy).mockReturnValue(pendingCopy.promise)
+        vi.mocked(postsApi.fetchPost).mockReturnValue(pendingEdit.promise)
+        const { wrapper } = await mountPart(PostCard, { post: sourcePost() })
+        await click('[data-test="menu"]')
+        await click(`[data-test="${first}"]`)
+        await wrapper.get('[data-test="menu"]').trigger('click')
+        await flushPromises()
+        await click(`[data-test="${first === 'edit' ? 'copy' : 'edit'}"]`)
+        expect(eventsApi.fetchEventCopy).toHaveBeenCalledTimes(first === 'copy' ? 1 : 0)
+        expect(postsApi.fetchPost).toHaveBeenCalledTimes(first === 'edit' ? 1 : 0)
+      },
+    )
+
+    it.each([404, 409])('%s：404だけ削除を知らせる', async (status) => {
+      const collected = collectPostEvents()
+      scope = collected.scope
+      vi.mocked(eventsApi.fetchEventCopy).mockRejectedValue(
+        new ApiError(
+          status,
+          status === 404 ? 'POST_NOT_FOUND' : 'USER_CHANGED',
+          status === 404
+            ? 'この投稿は見つかりません'
+            : '別のアカウントに切り替わっています。ページを読み込み直してください',
+        ),
+      )
+      const { composer, pinia } = await openCopy()
+      expect(collected.events).toEqual(status === 404 ? [{ type: 'deleted', id: 92 }] : [])
+      expect(composer.target).toBeNull()
+      expect(useSnackbarStore(pinia).message).toBe(
+        status === 404
+          ? 'この投稿は見つかりません'
+          : '別のアカウントに切り替わっています。ページを読み込み直してください',
+      )
+      expect(eventsApi.fetchEventCopy).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([true, false])(
+      '別の投稿 id に替わったら、古い返事（成功=%s）を使わない',
+      async (success) => {
+        const pending = deferred<CopyFixture>()
+        vi.mocked(eventsApi.fetchEventCopy).mockReturnValue(pending.promise)
+        const { wrapper, composer, pinia } = await openCopy()
+        const collected = collectPostEvents()
+        scope = collected.scope
+        await wrapper.setProps({ post: { ...sourcePost(), id: 93 } })
+        if (success) pending.resolve(copySource())
+        else pending.reject(new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'))
+        await flushPromises()
+        expect(composer.target).toBeNull()
+        expect(collected.events).toEqual([])
+        expect(useSnackbarStore(pinia).visible).toBe(false)
+      },
+    )
+  })
 
   describe('リポストのボタン', () => {
     beforeEach(() => mockRepostRequests())
@@ -346,12 +468,12 @@ describe('PostCard（投稿1件）', () => {
     }
 
     it.each([
-      ['open', ['edit', 'call-off', 'delete']],
-      ['full', ['edit', 'call-off', 'delete']],
-      ['closed', ['edit', 'call-off', 'delete']],
-      ['ongoing', ['call-off', 'delete']],
-      ['ended', ['delete']],
-      ['canceled', ['delete']],
+      ['open', ['edit', 'copy', 'call-off', 'delete']],
+      ['full', ['edit', 'copy', 'call-off', 'delete']],
+      ['closed', ['edit', 'copy', 'call-off', 'delete']],
+      ['ongoing', ['copy', 'call-off', 'delete']],
+      ['ended', ['copy', 'delete']],
+      ['canceled', ['copy', 'delete']],
     ] as const)('%s のメニューを順番どおり出す', async (status, expected) => {
       await mountPart(PostCard, { post: post({ type: 'event', event: eventSummary({ status }) }) })
       await click('[data-test="menu"]')

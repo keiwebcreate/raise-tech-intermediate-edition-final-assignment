@@ -12,6 +12,8 @@ import { useComposerStore } from '@/features/posts/composerStore'
 import PostDialog from '@/features/posts/PostDialog.vue'
 import PostForm from '@/features/posts/PostForm.vue'
 import { fillEvent } from '../../events/__tests__/fillEvent'
+import { copyDraft, copyFields, COPY_MESSAGE } from '../../events/__tests__/copyFixtures'
+import EventFields from '@/features/events/EventFields.vue'
 import * as postsApi from '@/features/posts/postsApi'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
@@ -36,6 +38,90 @@ describe('PostDialog（M-01）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('複製から開く', () => {
+    it('イベントの写した値と本・案内が入り、日時の6つの選択欄は空', async () => {
+      const { wrapper, composer, open, textareaValue } = await setup()
+      await open(() => composer.openNew(copyDraft()))
+      expect(body().find('[role="dialog"][aria-label="新しい投稿"]').exists()).toBe(true)
+      expect(body().get('[data-test="kind-event"]').attributes('aria-pressed')).toBe('true')
+      expect(textareaValue()).toBe('写した説明')
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '写した読書会',
+      )
+      expect(body().get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/copy',
+      )
+      expect(body().get<HTMLInputElement>('input[name="event.capacity"]').element.value).toBe('8')
+      expect(body().get('[data-test="attached-book"]').text()).toContain(book.title)
+      expect(body().get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+      for (const name of ['startsAt', 'endsAt', 'deadlineAt'])
+        expect(body().get<HTMLInputElement>(`input[name="event.${name}"]`).element.value).toBe('')
+      const times = wrapper.getComponent(EventFields).findAllComponents({ name: 'VSelect' })
+      expect(times).toHaveLength(6)
+      for (const time of times) expect(time.get<HTMLInputElement>('input').element.value).toBe('')
+      await click('[data-test="kind-normal"]')
+      expect(body().find('input[name="event.title"]').exists()).toBe(false)
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+
+    it('触らず閉じると確認なし、題名を直すと確認し、破棄した次の入力に残さない', async () => {
+      const { composer, open, textareaValue } = await setup()
+      const draft = copyDraft()
+      await open(() => composer.openNew(draft))
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '写した読書会',
+      )
+      await click('[data-test="close"]')
+      expect(composer.target).toBeNull()
+      expect(body().text()).not.toContain(DISCARD)
+      await open(() => composer.openNew(draft))
+      await body().get('input[name="event.title"]').setValue('変更した題名')
+      await click('[data-test="close"]')
+      expect(body().text()).toContain(DISCARD)
+      await click('[data-test="confirm"]')
+      await open(() => composer.openNew())
+      expect(textareaValue()).toBe('')
+      expect(body().find('[data-test="attached-book"]').exists()).toBe(false)
+      expect(body().find('[data-test="place-dropped"]').exists()).toBe(false)
+      await click('[data-test="kind-event"]')
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe('')
+      await body().get('input[name="event.locationType"][value="online"]').setValue()
+      expect(body().get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe('')
+    })
+
+    it('開いたまま別の下書きに差し替えると、説明・URL・本・案内が混ざらない（:key）', async () => {
+      const { composer, open, textareaValue } = await setup()
+      const draft = copyDraft()
+      await open(() => composer.openNew(draft))
+      await body().get('textarea[name="content"]').setValue('前の書きかけ')
+      await body().get('input[name="event.locationType"][value="online"]').setValue()
+      await body().get('input[name="event.onlineUrl"]').setValue('https://meet.example/previous')
+      await open(() =>
+        composer.openNew({
+          kind: 'event',
+          content: '次の説明',
+          event: copyFields({ title: '次の題名', onlineUrl: 'https://meet.example/next' }),
+        }),
+      )
+      expect(textareaValue()).toBe('次の説明')
+      expect(body().get<HTMLInputElement>('input[name="event.title"]').element.value).toBe(
+        '次の題名',
+      )
+      expect(body().get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/next',
+      )
+      expect(body().find('[data-test="attached-book"]').exists()).toBe(false)
+      expect(body().find('[data-test="place-dropped"]').exists()).toBe(false)
+      // 同じオブジェクトで開き直しても、前に入力した文は残さない。
+      await open(() => composer.openNew(draft))
+      expect(textareaValue()).toBe('写した説明')
+      expect(body().get<HTMLInputElement>('input[name="event.onlineUrl"]').element.value).toBe(
+        'https://meet.example/copy',
+      )
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+  })
 
   describe('グループからイベントを開く（#111）', () => {
     it.each([

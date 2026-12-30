@@ -20,6 +20,9 @@ import { book } from '../../books/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
 import { fillEvent } from '../../events/__tests__/fillEvent'
+import EventFields from '@/features/events/EventFields.vue'
+import { copyDraft, copyFields, COPY_MESSAGE } from '../../events/__tests__/copyFixtures'
+import { fillCopyTimes } from '../../events/__tests__/fillCopyTimes'
 import { eventInput, eventDetail, eventSummary } from '../../events/__tests__/fixtures'
 import {
   approvalGroup,
@@ -50,6 +53,179 @@ describe('PostForm（投稿の入力欄）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('複製（EV-10）', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-31T00:00:00Z'))
+    })
+    afterEach(() => vi.useRealTimers())
+
+    async function copied(dropped = false, group = false) {
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup, approvalGroup])
+      const draft = copyDraft()
+      return mountPart(PostForm, {
+        kind: 'event',
+        initialEvent: draft.event,
+        initialContent: draft.content,
+        initialBook: draft.book,
+        ...(group ? { initialGroup: openGroup } : {}),
+        ...(dropped ? { initialDropped: draft.dropped } : {}),
+      })
+    }
+
+    it.each([false, true])(
+      '日時だけを入れると、写した値で新規作成する（グループ=%s）',
+      async (group) => {
+        vi.mocked(postsApi.createPost).mockResolvedValue(
+          post({ type: 'event', event: eventSummary() }),
+        )
+        const { wrapper } = await copied(false, group)
+        await fillCopyTimes(wrapper)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith({
+          content: '写した説明',
+          bookId: book.id,
+          media: undefined,
+          groupId: group ? openGroup.id : undefined,
+          requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+          event: {
+            title: '写した読書会',
+            locationType: 'online',
+            onlineUrl: 'https://meet.example/copy',
+            capacity: 8,
+            startsAt: '2027-01-10T14:00:00+09:00',
+            endsAt: '2027-01-10T16:00:00+09:00',
+            deadlineAt: '2027-01-09T23:55:00+09:00',
+          },
+        })
+        expect(postsApi.updatePost).not.toHaveBeenCalled()
+        expect(postsApi.uploadImage).not.toHaveBeenCalled()
+      },
+    )
+
+    it('日時なしでは3つの誤りだけを各欄の下に出し、開始へフォーカスする', async () => {
+      const { wrapper } = await copied()
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      const messages = wrapper
+        .findAll('.event-fields .error, .event-fields .v-messages__message')
+        .map((node) => node.text())
+      expect(messages).toEqual([
+        '開始日時を入力してください',
+        '終了日時を入力してください',
+        '締め切りを入力してください',
+      ])
+      for (const [name, message] of [
+        ['startsAt', '開始日時を入力してください'],
+        ['endsAt', '終了日時を入力してください'],
+        ['deadlineAt', '締め切りを入力してください'],
+      ]) {
+        expect(
+          wrapper.get(`input[name="event.${name}"]`).element.closest('.when')?.textContent,
+        ).toContain(message)
+      }
+      expect(document.activeElement).toBe(wrapper.get('input[name="event.startsAt"]').element)
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+
+    it('開始から終了日と締め切りを自動入力し、過去の開始は新規作成の規則で断る', async () => {
+      const { wrapper } = await copied()
+      const fields = wrapper.getComponent(EventFields)
+      await fields.get('input[name="event.startsAt"]').setValue('2026-12-30')
+      const times = fields.findAllComponents({ name: 'VSelect' })
+      await times[0]!.setValue('14')
+      await times[1]!.setValue('00')
+      expect(fields.get<HTMLInputElement>('input[name="event.endsAt"]').element.value).toBe(
+        '2026-12-30',
+      )
+      expect(fields.get<HTMLInputElement>('input[name="event.deadlineAt"]').element.value).toBe(
+        '2026-12-30',
+      )
+      expect(times[4]!.get('.v-select__selection').text()).toBe('14')
+      expect(times[5]!.get('.v-select__selection').text()).toBe('00')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).toContain('開始日時は今より後にしてください')
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+
+    it.each(['「戻る」', 'Esc', '外を押す'] as const)(
+      '案内があれば検証後に確認し、%s は送らず投稿ボタンへ戻る',
+      async (how) => {
+        const stubs = config.global.stubs
+        onTestFinished(() => {
+          config.global.stubs = stubs
+        })
+        if (how === '外を押す') config.global.stubs = { ...stubs, transition: false }
+        const { wrapper } = await copied(true)
+        expect(wrapper.get('[data-test="place-dropped"]').text()).toBe(COPY_MESSAGE)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(openConfirms()).toHaveLength(0)
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        await fillCopyTimes(wrapper)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(theConfirm().text()).toContain(
+          '「元の読書会」のメンバーではなくなったため、グループには投稿できません。自分のタイムラインに投稿すると、ログインしている人全員に公開されます。投稿しますか？',
+        )
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        ;(theConfirm().get('[data-test="cancel"]').element as HTMLElement).focus()
+        await dismiss(how)
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(wrapper.get('button[type="submit"]').element)
+        vi.mocked(postsApi.createPost).mockResolvedValue(post())
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        const confirm = theConfirm().get('[data-test="confirm"]')
+        await confirm.trigger('click')
+        await confirm.trigger('click')
+        await flushPromises()
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(vi.mocked(postsApi.createPost).mock.calls[0]![0].groupId).toBeUndefined()
+        expect(postsApi.updatePost).not.toHaveBeenCalled()
+      },
+    )
+
+    it('グループを選び直せば確認せず、そのグループへ送る', async () => {
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      const { wrapper } = await copied(true)
+      await fillCopyTimes(wrapper)
+      await choosePlace(wrapper, approvalGroup.name)
+      expect(wrapper.find('[data-test="place-dropped"]').exists()).toBe(false)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(openConfirms()).toHaveLength(0)
+      expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ groupId: approvalGroup.id }),
+      )
+    })
+
+    it('会場の複製も日時だけ入れれば、URL を送らず会場で作る', async () => {
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      const { wrapper } = await mountPart(PostForm, {
+        kind: 'event',
+        initialContent: '会場の説明',
+        initialEvent: copyFields({ locationType: 'venue', venue: '渋谷のカフェ', onlineUrl: '' }),
+      })
+      await fillCopyTimes(wrapper)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          content: '会場の説明',
+          event: expect.objectContaining({
+            title: '写した読書会',
+            venue: '渋谷のカフェ',
+            capacity: 8,
+          }),
+        }),
+      )
+      expect(vi.mocked(postsApi.createPost).mock.calls[0]![0].event).not.toHaveProperty('onlineUrl')
+    })
+  })
 
   describe('グループに固定する入力欄（#111）', () => {
     it('tools の名前付き slot を本の右へ出し、押しても投稿しない', async () => {

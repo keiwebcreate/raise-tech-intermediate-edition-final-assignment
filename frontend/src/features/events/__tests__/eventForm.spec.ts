@@ -6,11 +6,40 @@ import {
   validateEvent,
   fromEvent,
   changedInput,
+  fromCopy,
 } from '../eventForm'
 import { eventDetail } from './fixtures'
 import { dt, fields, NOW } from './formFixtures'
+import { copyFields, copySource } from './copyFixtures'
 
 describe('イベント入力の変換と検証', () => {
+  describe('複製（EV-10）', () => {
+    it.each(['venue', 'online'] as const)('%s を写し、日時だけ必須の誤りにする', (locationType) => {
+      const source = copySource({
+        locationType,
+        venue: locationType === 'venue' ? '渋谷のカフェ' : null,
+        onlineUrl: locationType === 'online' ? 'https://meet.example/copy' : null,
+      })
+      const original = structuredClone(source)
+      const result = fromCopy(source)
+      expect(result).toEqual(
+        copyFields({
+          locationType,
+          venue: source.venue ?? '',
+          onlineUrl: source.onlineUrl ?? '',
+        }),
+      )
+      expect(validateEvent(result, NOW)).toEqual({
+        'event.startsAt': '開始日時を入力してください',
+        'event.endsAt': '終了日時を入力してください',
+        'event.deadlineAt': '締め切りを入力してください',
+      })
+      expect(source).toEqual(original)
+      result.starts.date = '2027-01-10'
+      expect(result.ends.date).toBe('')
+      expect(result.deadline.date).toBe('')
+    })
+  })
   describe('イベントの編集（#92）', () => {
     it.each([
       ['2027-01-10T05:00:00Z', dt()],

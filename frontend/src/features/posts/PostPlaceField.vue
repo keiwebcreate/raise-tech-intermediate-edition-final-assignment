@@ -2,12 +2,17 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
-import { placeHint } from './placeHint'
+import { placeHint, type DroppedPlace } from './placeHint'
 import PlaceName from './PlaceName.vue'
 
 // 投稿の「出す場所」（post.md 3章）。null は自分のタイムライン。
-// 参加中のグループは、出すたびに読む（ためておかない）
-const props = defineProps<{ modelValue: GroupOption | null; disabled?: boolean }>()
+// 参加中のグループは、出すたびに読む（ためておかない）。
+// initialDropped は、はじめから外れているグループ（複製）
+const props = defineProps<{
+  modelValue: GroupOption | null
+  disabled?: boolean
+  initialDropped?: DroppedPlace
+}>()
 const emit = defineEmits<{ 'update:modelValue': [place: GroupOption | null] }>()
 
 const OUTSIDE = 0 // グループの id は 1 から
@@ -17,7 +22,7 @@ const groups = shallowRef<GroupOption[]>([]) // 読めているときだけ入�
 // 選んでいたグループが使えなくなって、自分のタイムラインに戻したときの、そのグループの名前と
 // 出す文。黙って全員に公開しないように出し続け、グループを選び直すか、投稿できたら消す。
 // ある間は、投稿の前に確かめる（PostForm）
-const dropped = shallowRef<{ from: string; message: string } | null>(null)
+const dropped = shallowRef<DroppedPlace | null>(props.initialDropped ?? null)
 const DROPPED = '「自分のタイムライン」に戻しました。ログインしている人全員が見られます'
 
 let asked = 0 // 何回目の読み込みか

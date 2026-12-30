@@ -40,6 +40,7 @@ import {
 import { chooseIcon, LONG_BIO, LONG_NAME, save } from '../../fixtures/profile.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
 import { writeBookEvent } from '../../fixtures/my-events.ts'
+import { COPY_DROPPED_MESSAGE, writeEventThenLeave } from '../../fixtures/event-copy.ts'
 import {
   openEmptyNotifications,
   openLongNotifications,
@@ -52,6 +53,7 @@ import {
   fillEvent,
   openEvent,
   openEventEdit,
+  openCopy,
   openParticipants,
   participantsDialog,
   writeEvent,
@@ -276,7 +278,30 @@ async function openFullAccountDeletion(page: Page) {
   await deletionSection(page, 'canceled-applications').getByRole('listitem').waitFor()
 }
 
+// 長い題名と、グループを抜けたあとの案内を持つ複製の M-01。
+export async function openDroppedEventCopy(page: Page) {
+  test.slow()
+  const { values } = await writeEventThenLeave(page, eventValues({ title: longEventTitle() }))
+  await openCopy(page, values.title)
+  await eventDialog(page).getByText(COPY_DROPPED_MESSAGE, { exact: true }).waitFor()
+}
+
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '自分のイベント（開いたイベント・長い題名・複製のボタン）',
+    open: async (page) => {
+      await signUp(page)
+      const values = await writeEvent(page, eventValues({ title: longEventTitle() }))
+      await page.goto('/events?tab=hosting')
+      await postCard(page, values.title)
+        .getByRole('button', { name: `複製（${values.title}）`, exact: true })
+        .waitFor()
+    },
+  },
+  {
+    name: '複製で開いた入力（グループを抜けたあとの案内・長い題名）',
+    open: openDroppedEventCopy,
+  },
   {
     name: '退会（0件）',
     open: async (page) => {
