@@ -37,8 +37,12 @@ class ApiError < StandardError
 
   # 1つの項目の入力の誤り。モデルの確かめ（validates）にできないものに使う
   def self.validation(field:, message:)
-    new(status: :unprocessable_content, code: "VALIDATION_ERROR", message: "入力内容を確認してください",
-        errors: [ { field: field, message: message } ])
+    validation_errors([ { field: field, message: message } ])
+  end
+
+  # いくつもの項目の入力の誤りを、まとめて返す。list は [ { field:, message: } ]
+  def self.validation_errors(list)
+    new(status: :unprocessable_content, code: "VALIDATION_ERROR", message: "入力内容を確認してください", errors: list)
   end
 
   def self.not_found(code: "NOT_FOUND", message: "ページが見つかりません")
@@ -51,6 +55,10 @@ class ApiError < StandardError
 
   def self.post_not_found
     not_found(code: "POST_NOT_FOUND", message: "この投稿は見つかりません")
+  end
+
+  def self.draft_not_found
+    not_found(code: "DRAFT_NOT_FOUND", message: "この下書きは見つかりません")
   end
 
   def self.comment_not_found
