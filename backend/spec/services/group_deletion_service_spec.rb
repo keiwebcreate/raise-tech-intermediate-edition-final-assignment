@@ -1,5 +1,17 @@
 require "rails_helper"
 
+RSpec.describe GroupDeletionService, "動画の削除" do
+  it "中の投稿の動画キーを削除予約に入れ、ほかのグループの動画を残す" do
+    group = create(:group)
+    video = create(:post_medium, post: create(:post, group: group), media_type: "video", s3_key: "posts/2026/12/delete.mp4")
+    other = create(:post_medium, media_type: "video", s3_key: "posts/2026/12/keep.mp4")
+    expect { described_class.call(owner: group.owner, group_id: group.id) }
+      .to have_enqueued_job(S3ObjectsDeleteJob).with([ video.s3_key ])
+    expect(PostMedium.exists?(video.id)).to be(false)
+    expect(PostMedium.exists?(other.id)).to be(true)
+  end
+end
+
 RSpec.describe GroupDeletionService, "通知（②）" do
   include EventNotificationHelpers
   before { event_notification_fixture }

@@ -1,5 +1,19 @@
 require "rails_helper"
 
+RSpec.describe "AccountDeletionService 動画の削除" do
+  it "本人の投稿と所有グループ内の他人の動画を削除予約に入れ、外の他人の動画を残す" do
+    user = create(:user)
+    group = create(:group, owner: user)
+    own = create(:post_medium, post: create(:post, user: user), media_type: "video", s3_key: "posts/2026/12/own.mp4")
+    inside = create(:post_medium, post: create(:post, group: group), media_type: "video", s3_key: "posts/2026/12/inside.mp4")
+    other = create(:post_medium, media_type: "video", s3_key: "posts/2026/12/keep.mp4")
+    expect { AccountDeletionService.call(user: user) }
+      .to have_enqueued_job(S3ObjectsDeleteJob).with { |keys| expect(keys).to contain_exactly(own.s3_key, inside.s3_key) }
+    expect(PostMedium.where(id: [ own.id, inside.id ])).to be_empty
+    expect(PostMedium.exists?(other.id)).to be(true)
+  end
+end
+
 # 退会の本体（docs/plan/107-account-deletion-api.md の「受け渡しの形」3・4）。
 # まだないクラスを読み込み時に参照すると全部のテストが止まるので、説明は文字列にする
 RSpec.describe "退会の本体（AccountDeletionService）" do

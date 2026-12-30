@@ -1,5 +1,51 @@
 require "rails_helper"
 
+RSpec.describe PostCreator, "動画" do
+  self.use_transactional_tests = false
+  let(:user) { create(:user) }
+
+  after do
+    Post.delete_all
+    User.delete_all
+  end
+
+  def submit_video(**attributes)
+    described_class.call(user: user, attributes: { type: "normal", content: "本文", media: [ video_key ], **attributes })
+  end
+
+  include_examples "投稿動画の保存と後始末"
+
+  it "イベント項目が不正なら動画を落とさず調べない" do
+    expect(PostVideo).not_to receive(:store)
+    expect(MediaStorage).not_to receive(:download)
+    expect(VideoInspector).not_to receive(:call)
+    errors = post_error { submit_video(type: "event", event: {}) }
+    expect(errors).to have_key(:"event.title")
+    expect(errors).not_to have_key(:media)
+  end
+
+  it "同じ requestKey の再送は store を増やさない" do
+    first = submit_video(request_key: "a" * 32)
+    expect(PostVideo).not_to receive(:store)
+    result = submit_video(request_key: "a" * 32)
+    expect(result.id).to eq(first.id)
+    expect(Post.count).to eq(1)
+  end
+
+  it "store 中に同じ requestKey が保存されたら勝者を返し、余分な正式キーだけ消す" do
+    winner = nil
+    allow(PostVideo).to receive(:store) do |_, to:|
+      stored_keys << to
+      winner = create(:post, user: user, request_key: "a" * 32)
+    end
+    result = submit_video(request_key: "a" * 32)
+    expect(result.id).to eq(winner.id)
+    expect(stored_keys.size).to eq(1)
+    expect(scheduled_keys).to eq([ stored_keys ])
+    expect(PostMedium.count).to eq(0)
+  end
+end
+
 # 投稿を作る（post.md 4.1・7.2）。確かめる順は 本 404 → グループ 409 → 入力 422
 RSpec.describe PostCreator do
   let(:user) { create(:user) }
@@ -176,7 +222,7 @@ RSpec.describe PostCreator do
     it "他人の一時置き場・正式な場所・動画・同じキー2つ・文字でない値は 422 で、何も写さない" do
       mine = tmp_image_key(user)
       existing = create(:post_medium).s3_key
-      [ [ tmp_image_key(create(:user)) ], [ existing ], [ mine.sub(".webp", ".mp4") ], [ "#{mine}/../x" ],
+      [ [ tmp_image_key(create(:user)) ], [ existing ], [ tmp_image_key(create(:user)).sub(".webp", ".mp4") ], [ "#{mine}/../x" ],
         [ mine, mine ], [ mine, 1 ], [ mine, nil ], [ [ mine ] ], [ { "key" => mine } ] ].each do |value|
         expect(post_error { create_post(media: value) }).to eq(not_found), "media: #{value.inspect}"
       end

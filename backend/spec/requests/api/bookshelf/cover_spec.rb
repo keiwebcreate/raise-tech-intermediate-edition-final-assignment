@@ -1,5 +1,19 @@
 require "rails_helper"
 
+RSpec.describe "表紙への動画キーの拒否", type: :request, openapi: false do
+  it "自分の一時mp4キーでも422で、表紙もS3も変えない" do
+    user = create(:user)
+    entry = create(:bookshelf_entry, user: user, cover_image_key: "covers/keep.webp")
+    sign_in(user)
+    put "/api/bookshelf/#{entry.book_id}", params: { status: "reading", isPublic: true, coverKey: tmp_video_key(user) }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to include("code" => "VALIDATION_ERROR",
+      "errors" => [ { "field" => "coverKey", "message" => "画像・動画が見つかりません。選び直してください" } ])
+    expect(entry.reload.cover_image_key).to eq("covers/keep.webp")
+    expect(MediaStorage.client.api_requests).to be_empty
+  end
+end
+
 # 本棚の記録に表紙を付ける・変える・外す（BK-09。book.md 5.8・8.3）
 RSpec.describe "本棚の API：表紙", type: :request do
   let(:user) { create(:user) }

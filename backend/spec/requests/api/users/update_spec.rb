@@ -1,5 +1,18 @@
 require "rails_helper"
 
+RSpec.describe "アイコンへの動画キーの拒否", type: :request, openapi: false do
+  it "自分の一時mp4キーでも422で、アイコンもS3も変えない" do
+    user = create(:user, icon_image_key: "icons/keep.webp")
+    sign_in(user)
+    patch "/api/users/me", params: { iconKey: tmp_video_key(user) }, as: :json
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(response.parsed_body).to include("code" => "VALIDATION_ERROR",
+      "errors" => [ { "field" => "iconKey", "message" => "画像・動画が見つかりません。選び直してください" } ])
+    expect(user.reload.icon_image_key).to eq("icons/keep.webp")
+    expect(MediaStorage.client.api_requests).to be_empty
+  end
+end
+
 # プロフィールを直す（profile.md 7.1）
 RSpec.describe "ユーザーの API：プロフィールを直す", type: :request do
   let(:user) { create(:user, username: "myself", display_name: "もとの名前", bio: "もとの紹介") }
