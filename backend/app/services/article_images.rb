@@ -2,6 +2,11 @@
 # 使い方：ArticleInput で確かめる → copying の中で保存する（保存のロックの中で recheck! を呼ぶ）。
 # 写すのはトランザクションの外で呼ぶ（S3 を待つ間、行をロックしない）
 class ArticleImages
+  # 公開した記事の置き場（下書きは drafts/{利用者 ID}）
+  def self.published_directory
+    "articles/#{Time.current.strftime('%Y/%m')}"
+  end
+
   # keep は、そのまま使うキー（直す記事・下書きに今付いているもの）
   def initialize(directory:, keep: [])
     @directory = directory

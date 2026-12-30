@@ -37,6 +37,11 @@ module PostInput
     value if value.is_a?(String)
   end
 
+  # 送り直しの番号が同じ、本人の投稿。番号がなければ探さない（番号なしの投稿が当たってしまうため）
+  def self.find_sent(user, request_key)
+    request_key && Post.find_by(user_id: user.id, request_key: request_key)
+  end
+
   # 送り直しの番号（requestKey）。nil は「送っていない」。小文字の16進32文字でなければ 400。コメントでも使う
   def self.request_key(value)
     return nil if value.nil?

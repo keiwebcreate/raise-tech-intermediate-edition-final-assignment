@@ -16,6 +16,9 @@ class PostEditor
   # ★ファイルを写すのは、ほかの項目をすべて確かめたあと。S3 を待つ間は、行をロックしない
   def call
     post = find(Post)
+    # 記事は記事の API で直す（ここで本文を受けると DB の決まりに当たり、画像や動画も付けられてしまう）
+    raise ApiError.validation(field: "type", message: "投稿の種類を選び直してください") if post.article?
+
     assign(post)
     existing = post.media.map(&:s3_key)
     post.validate
