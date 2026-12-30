@@ -14,6 +14,26 @@ RSpec.describe "記事の公開 API", type: :request do
     expect(response.parsed_body).to eq("code" => code, "message" => message, "errors" => errors)
   end
 
+  it "draftId を付けると下書きを消して送った内容を201で公開する" do
+    draft = create(:article_draft, user: user, title: "保存した題名")
+    submit(draftId: draft.id, title: "公開する題名", requestKey: "d" * 32)
+    expect(response).to have_http_status(:created)
+    expect(ArticleDraft.exists?(draft.id)).to be(false)
+    expect(response.parsed_body.fetch("article").fetch("title")).to eq("公開する題名")
+    expect(response.parsed_body.fetch("article")).not_to have_key("blocks")
+  end
+
+  %w[他人 グループ管理者].each do |kind|
+    it "#{kind}でも他人の下書きは公開できず404", openapi: false do
+      group = kind == "グループ管理者" ? create(:group, owner: user) : create(:group)
+      draft = create(:article_draft, group: group)
+      submit(draftId: draft.id)
+      expect_error(:not_found, "DRAFT_NOT_FOUND", "この下書きは見つかりません")
+      expect(ArticleDraft.exists?(draft.id)).to be(true)
+      expect(Post.count).to eq(0)
+    end
+  end
+
   it "グループ・本・requestKey を付けて公開すると 201" do
     group = create(:group)
     create(:group_membership, group: group, user: user)

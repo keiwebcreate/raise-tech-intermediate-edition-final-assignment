@@ -44,7 +44,7 @@ RSpec.describe "ユーザーの API：プロフィールを直す", type: :reque
       "id" => user.id, "username" => "myself", "displayName" => "新しい名前",
       "iconUrl" => response.parsed_body["iconUrl"], "isMe" => true, "following" => false, "followedBy" => false,
       "bio" => "本が好き\nよろしく", "joinedAt" => user.created_at.iso8601(3),
-      "followingCount" => 1, "followerCount" => 0, "readCount" => 1
+      "followingCount" => 1, "followerCount" => 0, "readCount" => 1, "draftCount" => 0
     )
     expect(response.parsed_body["iconUrl"]).to include(user.icon_image_key, "X-Amz-Expires=3600")
   end
@@ -54,6 +54,14 @@ RSpec.describe "ユーザーの API：プロフィールを直す", type: :reque
 
     expect(user.reload).to have_attributes(display_name: "もとの名前", bio: nil)
     expect(response.parsed_body).to include("displayName" => "もとの名前", "bio" => nil, "iconUrl" => nil)
+  end
+
+  it "直したあとのプロフィールにも本人の下書きの数を返す", openapi: false do
+    create_list(:article_draft, 2, user: user)
+    create(:article_draft)
+    update(bio: "変更")
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.fetch("draftCount")).to eq(2)
   end
 
   it "{} は 200 で、何も変えない", openapi: false do

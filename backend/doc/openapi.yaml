@@ -45,12 +45,14 @@ paths:
                         - 'null'
                     required:
                     - type
+                draftId:
+                  type: integer
+                requestKey:
+                  type: string
                 groupId:
                   type: integer
                 bookId:
                   type: integer
-                requestKey:
-                  type: string
                 headerImageKey:
                   type: string
               required:
@@ -265,6 +267,736 @@ paths:
                 - errors
         '422':
           description: 元画像の消失は camelCase の欄に422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/articles/drafts":
+    get:
+      summary: index
+      tags:
+      - Api::ArticleDraft
+      responses:
+        '200':
+          description: 本人だけを更新日時・同時刻ならIDの降順で全部返し、概要の4項目だけにする
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        title:
+                          type: string
+                        excerpt:
+                          type: string
+                        updatedAt:
+                          type: string
+                      required:
+                      - id
+                      - title
+                      - excerpt
+                      - updatedAt
+                required:
+                - items
+        '401':
+          description: ログインなしは401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    post:
+      summary: create
+      tags:
+      - Api::ArticleDraft
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                blocks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      text:
+                        type:
+                        - string
+                        - 'null'
+                      items:
+                        type:
+                        - array
+                        - 'null'
+                        items:
+                          type: string
+                      imageKey:
+                        type:
+                        - string
+                        - 'null'
+                      caption:
+                        type:
+                        - string
+                        - 'null'
+                    required:
+                    - type
+                headerImageKey:
+                  type: string
+                groupId:
+                  type: integer
+                bookId:
+                  type: integer
+              required:
+              - title
+              - blocks
+      responses:
+        '201':
+          description: 空の題名と本文でも201で、関連と見出し画像は null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  headerImage:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      key:
+                        type: string
+                      url:
+                        type: string
+                    required:
+                    - key
+                    - url
+                  blocks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        text:
+                          type:
+                          - string
+                          - 'null'
+                        items:
+                          type:
+                          - array
+                          - 'null'
+                          items:
+                            type: string
+                        imageKey:
+                          type:
+                          - string
+                          - 'null'
+                        caption:
+                          type:
+                          - string
+                          - 'null'
+                        imageUrl:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - type
+                  group:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
+                  book:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                required:
+                - id
+                - title
+                - headerImage
+                - blocks
+                - group
+                - book
+                - createdAt
+                - updatedAt
+        '401':
+          description: ログインなしは401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: BOOK_NOT_FOUND の文言と優先順位
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: 21件目は409で画像を写さない
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 題名の超過は422
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                      - field
+                      - message
+                required:
+                - code
+                - message
+                - errors
+  "/api/articles/drafts/{id}":
+    delete:
+      summary: destroy
+      tags:
+      - Api::ArticleDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: 本人だけが消せて204、本文は空
+        '401':
+          description: ログインなしは401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 存在しないには同じ404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    get:
+      summary: show
+      tags:
+      - Api::ArticleDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 本人には画像URLと関連を含む正確な200を返す
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  headerImage:
+                    type: object
+                    properties:
+                      key:
+                        type: string
+                      url:
+                        type: string
+                    required:
+                    - key
+                    - url
+                  blocks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        text:
+                          type:
+                          - string
+                          - 'null'
+                        type:
+                          type: string
+                        caption:
+                          type:
+                          - string
+                          - 'null'
+                        imageKey:
+                          type:
+                          - string
+                          - 'null'
+                        imageUrl:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - type
+                  group:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
+                  book:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                required:
+                - id
+                - title
+                - headerImage
+                - blocks
+                - group
+                - book
+                - createdAt
+                - updatedAt
+        '401':
+          description: ログインなしは401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 存在しないには同じ404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+    patch:
+      summary: update
+      tags:
+      - Api::ArticleDraft
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type:
+                  - string
+                  - 'null'
+                headerImageKey:
+                  type:
+                  - string
+                  - 'null'
+                blocks:
+                  type:
+                  - array
+                  - 'null'
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                      text:
+                        type:
+                        - string
+                        - 'null'
+                      imageKey:
+                        type:
+                        - string
+                        - 'null'
+                      caption:
+                        type:
+                        - string
+                        - 'null'
+                    required:
+                    - type
+                groupId:
+                  type:
+                  - integer
+                  - 'null'
+                bookId:
+                  type:
+                  - integer
+                  - 'null'
+              required:
+              - title
+              - headerImageKey
+              - blocks
+              - groupId
+              - bookId
+      responses:
+        '200':
+          description: null で全項目を空にできる
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  title:
+                    type: string
+                  headerImage:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      key:
+                        type: string
+                      url:
+                        type: string
+                    required:
+                    - key
+                    - url
+                  blocks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        text:
+                          type:
+                          - string
+                          - 'null'
+                        imageKey:
+                          type:
+                          - string
+                          - 'null'
+                        caption:
+                          type:
+                          - string
+                          - 'null'
+                        imageUrl:
+                          type:
+                          - string
+                          - 'null'
+                      required:
+                      - type
+                  group:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      name:
+                        type: string
+                      joinPolicy:
+                        type: string
+                    required:
+                    - id
+                    - name
+                    - joinPolicy
+                  book:
+                    type:
+                    - object
+                    - 'null'
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
+                      authors:
+                        type: 'null'
+                      publisher:
+                        type: 'null'
+                      publishedYear:
+                        type: 'null'
+                      isbn13:
+                        type: 'null'
+                      source:
+                        type: string
+                    required:
+                    - id
+                    - title
+                    - authors
+                    - publisher
+                    - publishedYear
+                    - isbn13
+                    - source
+                  createdAt:
+                    type: string
+                  updatedAt:
+                    type: string
+                required:
+                - id
+                - title
+                - headerImage
+                - blocks
+                - group
+                - book
+                - createdAt
+                - updatedAt
+        '401':
+          description: ログインなしは401
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '404':
+          description: 存在しないは本や入力より先に404
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '409':
+          description: NOT_GROUP_MEMBER の文言と優先順位
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
+        '422':
+          description: 題名の超過は422
           content:
             application/json:
               schema:
@@ -8513,6 +9245,8 @@ paths:
                     type: integer
                   readCount:
                     type: integer
+                  draftCount:
+                    type: integer
                 required:
                 - id
                 - username
@@ -8526,6 +9260,7 @@ paths:
                 - followingCount
                 - followerCount
                 - readCount
+                - draftCount
         '401':
           description: ログインしていなければ 401
           content:
@@ -8634,6 +9369,10 @@ paths:
                     type: integer
                   readCount:
                     type: integer
+                  draftCount:
+                    type:
+                    - integer
+                    - 'null'
                 required:
                 - id
                 - username
@@ -8647,6 +9386,7 @@ paths:
                 - followingCount
                 - followerCount
                 - readCount
+                - draftCount
         '401':
           description: ログインしていなければ 401
           content:
