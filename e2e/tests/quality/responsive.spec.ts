@@ -5,9 +5,16 @@ import {
   withdrawConfirmation,
 } from '../../fixtures/account-deletion.ts'
 import { createDialog } from '../../fixtures/groups.ts'
+import { eventDialog } from '../../fixtures/events.ts'
 import { newText, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
-import { openCreateGroup, openLikedUsers, openRepostedUsers, TARGET_PAGES } from './pages.ts'
+import {
+  openCreateGroup,
+  openDroppedEventCopy,
+  openLikedUsers,
+  openRepostedUsers,
+  TARGET_PAGES,
+} from './pages.ts'
 
 // 横幅 320px でも横にはみ出さない（要件 N-01）
 test.describe('横幅 320px（N-01）', () => {
@@ -29,6 +36,14 @@ test.describe('横幅 320px（N-01）', () => {
   }
 
   // モーダルの中のはみ出しも、ページの幅には表れない
+  test('複製で開いた入力の中が横にはみ出さない', async ({ page }) => {
+    await openDroppedEventCopy(page)
+    const widths = await eventDialog(page)
+      .locator('.v-card-text')
+      .evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+    expect(widths.scroll, `中身の幅 ${widths.scroll}px`).toBeLessThanOrEqual(widths.client)
+  })
+
   test('リポストしたユーザーの一覧の中が横にはみ出さない', async ({ page }) => {
     await openRepostedUsers(page)
     const widths = await page
