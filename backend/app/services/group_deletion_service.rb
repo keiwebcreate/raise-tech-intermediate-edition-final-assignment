@@ -12,7 +12,7 @@ class GroupDeletionService
       # 深い返信があると連鎖削除（15段まで）で消せないので、コメントは先に消す
       CommentTreeDeleter.delete_all_of(post_ids)
       # ★投稿のロックのあとに読む（直前の編集で足された画像も集める）
-      keys = PostMedium.where(post_id: post_ids).pluck(:s3_key)
+      keys = PostFileKeys.for(post_ids)
       group.destroy! # ほかは DB の連鎖削除で消える
       S3ObjectsDeleteJob.schedule(keys) # 確定したあとに予約される
     end

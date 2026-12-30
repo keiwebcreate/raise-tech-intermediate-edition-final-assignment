@@ -15,7 +15,7 @@ class PostDeletionService
       Notification.delete_for_posts([ post.id ])
       CommentTreeDeleter.delete_all_of([ post.id ])
       # ロックのあとに読む（同時の編集で足された画像も集める）。行は投稿と一緒に消える
-      keys = PostMedium.where(post_id: post.id).pluck(:s3_key)
+      keys = PostFileKeys.for([ post.id ])
       post.destroy!
       S3ObjectsDeleteJob.schedule(keys) if keys.any? # 確定したあとに予約される
     end

@@ -145,12 +145,12 @@ class AccountDeletionService
     groups.each { |group| NotificationCreator.group_deleted(group: group) }
   end
 
-  # 消した投稿の画像のキーを返す
+  # 消した投稿の画像・動画と、記事の画像のキーを返す
   def delete_groups_and_posts(account, groups, post_ids)
     Notification.delete_for_posts(post_ids)
     # 深い返信があると連鎖削除（15段まで）で消せないので、コメントは先に消す
     CommentTreeDeleter.delete_all_of(post_ids)
-    keys = PostMedium.where(post_id: post_ids).pluck(:s3_key)
+    keys = PostFileKeys.for(post_ids)
     Group.where(id: groups.map(&:id)).delete_all
     Post.where(user_id: account.id).delete_all
     keys
