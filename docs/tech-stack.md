@@ -131,7 +131,7 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 | もの | 説明 |
 |---|---|
 | AWS | シドニーリージョン（ap-southeast-2）。画面は S3＋CloudFront、API は CloudFront → ALB → ECS Fargate（Rails のコンテナ）→ RDS MySQL。画像・動画は S3（講義と同じ構成。細かくは infrastructure.md） |
-| Terraform | **1.17.3**（aws プロバイダー **6.75.0**・random プロバイダー `~> 3.9`〈`.terraform.lock.hcl` で 3.9.1〉。random は DB のパスワード・JWT の鍵・CloudFront の合言葉を作る）。AWS をコードで作る（講義と同じ）。構成は [infrastructure.md](infrastructure.md) |
+| Terraform | **1.17.3**（aws プロバイダー **6.75.0**・random プロバイダー `~> 3.9`〈`.terraform.lock.hcl` で 3.9.1〉。random は DB のパスワード・JWT の鍵・`SECRET_KEY_BASE`・CloudFront の合言葉を作る）。AWS をコードで作る（講義と同じ）。構成は [infrastructure.md](infrastructure.md) |
 | Trivy | **0.76.1**。Terraform の設定の弱い所を調べる。承知のうえで外す指摘は、理由と日付を書いて `terraform/.trivyignore` に入れる。流すコマンドは、同じファイルの初めのコメント |
 | ECS Fargate・ECR | 本番の Rails のコンテナ（`ruby:4.0.10-slim` が土台。CPU は x86_64）。イメージは ECR に置く |
 | Docker | **29**（29.9.2）。開発中の Rails・MySQL・S3Mock と、本番のイメージ作り |
@@ -405,4 +405,4 @@ RDS に TLS でつなぐことは、まだ試していない。デプロイで�
 | 1.24 | 2026-12-30 | 動画のサーバー（#116）の反映：3章に動画の見分けと付録の消去（Marcel は画像だけ）・直接送る URL の署名、6章に #69〜#72 |
 | 1.25 | 2026-12-30 | 記事のサーバー（#120）の反映：6章に #73〜#76（S3Mock の写し・記事の速さ・長い言葉の NFKC・仕様書の `article` の型） |
 | 1.26 | 2026-12-31 | 記事の下書き（#124）の反映：6章に #77〜#81（分離レベル・ロックの順の守り・公開中の退会・下書きの速さ・S3Mock の写し） |
-| 1.27 | 2026-12-31 | AWS の構成を Terraform で書いた（#130）反映：3.4 に random プロバイダーと Trivy 0.76.1、6章に #82（trilogy の TLS の3つの結果） |
+| 1.27 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：3.4 に random プロバイダーと Trivy 0.76.1、6章に #82（trilogy の TLS の3つの結果） |
