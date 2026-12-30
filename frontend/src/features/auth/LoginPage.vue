@@ -34,6 +34,9 @@ function onSubmit() {
     <v-alert v-if="auth.sessionExpired" type="info" variant="tonal" class="mb-4">
       ログインの有効期限が切れました。もう一度ログインしてください
     </v-alert>
+    <v-alert v-if="auth.withdrawn" type="info" variant="tonal" class="mb-4" data-test="withdrawn">
+      退会しました
+    </v-alert>
     <v-alert v-if="message" type="error" variant="tonal" class="mb-4">{{ message }}</v-alert>
 
     <form ref="form" novalidate @submit.prevent="onSubmit" @keydown.enter="ignoreComposingEnter">
