@@ -8,8 +8,9 @@ RSpec.describe "動画の投稿API", type: :request do
   [ "normal", "event" ].each do |type|
     it "#{type} 投稿の動画を201のmediaで返す" do
       allow(PostVideo).to receive(:store)
-      post "/api/posts", params: { type: type, content: "動画", media: [ tmp_video_key(user) ],
-                                   event: (event_input if type == "event") }, as: :json
+      params = { type: type, content: "動画", media: [ tmp_video_key(user) ] }
+      params[:event] = event_input.transform_keys { |key| key.to_s.camelize(:lower) } if type == "event"
+      post "/api/posts", params: params, as: :json
       expect(response).to have_http_status(:created)
       medium = PostMedium.sole
       expect(response.parsed_body["media"]).to eq([ { "type" => "video", "key" => medium.s3_key,
