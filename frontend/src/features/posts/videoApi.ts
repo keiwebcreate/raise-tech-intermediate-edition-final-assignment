@@ -6,7 +6,9 @@ import { VIDEO_TYPE } from './postLimits'
 // 動画の送信（post.md 7.1）。大きいので、サーバーを通さず S3 へ直接送る
 
 // 送り先をもらう。共通の api を使う（Cookie・CSRF・X-User-Id が付く）
-export async function requestVideoUpload(size: number): Promise<{ key: string; uploadUrl: string }> {
+export async function requestVideoUpload(
+  size: number,
+): Promise<{ key: string; uploadUrl: string }> {
   const { data } = await api.post<{ key: string; uploadUrl: string }>('/media/videos', { size })
   return data
 }
