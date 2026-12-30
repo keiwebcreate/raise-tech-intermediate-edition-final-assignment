@@ -90,6 +90,31 @@ RSpec.describe "PostVideo" do
     end
   end
 
+  it "加工後の上限は VideoCommand と同じ105MB" do
+    expect(PostVideo::MAX_CLEANED_BYTES).to eq(105.megabytes)
+    expect(PostVideo::MAX_CLEANED_BYTES).to eq(VideoCommand::FILE_SIZE_LIMIT)
+  end
+
+  [ 0, 1, 105.megabytes, 105.megabytes + 1 ].each do |bytes|
+    it "VideoCleaner 成功後の実際の大きさ #{bytes} の境目" do
+      allow(VideoCleaner).to receive(:call) do |from:, to:|
+        paths << from << to
+        File.open(to, "wb") { |file| file.truncate(bytes) } # 疎なファイルで105MBをメモリーに載せない
+        true
+      end
+
+      if bytes == 0 || bytes > 105.megabytes
+        aggregate_failures do
+          reject_with(bytes == 0 ? "MP4 の動画を選んでください" : "動画は100MB・2分20秒までです", cleaner_called: true)
+        end
+      else
+        store
+        expect(MediaStorage).to have_received(:put).with(key: target, body: an_instance_of(File), content_type: "video/mp4").once
+      end
+      expect(VideoCleaner).to have_received(:call).once
+    end
+  end
+
   [ "isom", "iso5", "avc1", "qt  ", "3gp4", nil, "" ].each do |brand|
     it "brand #{brand.inspect} を判定する" do
       allow(VideoInspector).to receive(:call).and_return(VideoInspector::Info.new(brand: brand, codecs: [ "h264" ], seconds: 2.0))

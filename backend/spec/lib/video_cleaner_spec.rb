@@ -45,7 +45,21 @@ RSpec.describe "VideoCleaner" do
     end
   end
 
-  it "配列引数・PATHだけ・時間とメモリー上限・付録を除去する引数で実行する" do
+  it "書き出すファイルの上限は105MB" do
+    expect(VideoCommand::FILE_SIZE_LIMIT).to eq(105.megabytes)
+  end
+
+  it "本物の ffmpeg が書き出し上限を超えたら Unavailable ではなく false" do
+    source = video_sample(:metadata)
+    stub_const("VideoCommand::FILE_SIZE_LIMIT", 1024)
+
+    Tempfile.create([ "output", ".mp4" ]) do |file|
+      expect(VideoCleaner.call(from: source, to: file.path)).to be(false)
+      expect(File.size(file.path)).to be <= 1024
+    end
+  end
+
+  it "配列引数・PATHだけ・時間とメモリーとファイル上限・付録を除去する引数で実行する" do
     expect(Open3).to receive(:capture3) do |*args, **options|
       expect(VideoCommand::LOCK).to be_owned
       expect(args.shift).to eq("PATH" => ENV["PATH"])
@@ -53,13 +67,13 @@ RSpec.describe "VideoCleaner" do
                           "-protocol_whitelist", "file", "-f", "mov", "-i", "/tmp/source.mp4", "-map", "0:V:0",
                           "-map", "0:a:0?", "-c", "copy", "-map_metadata", "-1", "-map_chapters", "-1",
                           "-fflags", "+bitexact", "-movflags", "+faststart", "-f", "mp4", "/tmp/target.mp4" ])
-      expect(options).to include(unsetenv_others: true, rlimit_as: 1.gigabyte)
+      expect(options).to include(unsetenv_others: true, rlimit_as: 1.gigabyte, rlimit_fsize: 105.megabytes)
       [ "", "", instance_double(Process::Status, success?: true, exitstatus: 0) ]
     end
     expect(VideoCleaner.call(from: "/tmp/source.mp4", to: "/tmp/target.mp4")).to be(true)
   end
 
-  [ 1, 124, 137 ].each do |code|
+  [ 1, 124, 137, 153 ].each do |code|
     it "終了 #{code} は false" do
       allow(Open3).to receive(:capture3).and_return([ "", "", instance_double(Process::Status, success?: false, exitstatus: code) ])
       expect(VideoCleaner.call(from: "source", to: "target")).to be(false)
