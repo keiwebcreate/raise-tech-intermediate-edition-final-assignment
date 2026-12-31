@@ -6,8 +6,8 @@ class VideoCommand
   # 道具がない・動かせない（利用者のせいではないので 500 になる）
   class Unavailable < StandardError; end
 
-  # 同時に流すのは、プロセス全体で1つ（S3 から落とす・上げる間は持たない）
-  LOCK = Thread::Mutex.new
+  # 同時に流すのは、画像と動画の処理を通して、プロセス全体で1つ（S3 から落とす・上げる間は持たない）
+  LOCK = HeavyMedia::LOCK
   MEMORY_LIMIT = 1.gigabyte
   # 書き出すファイルの大きさの上限。詰め直しで少し増えても正しい動画が通るよう、100MB より少し大きくする
   FILE_SIZE_LIMIT = 105.megabytes
