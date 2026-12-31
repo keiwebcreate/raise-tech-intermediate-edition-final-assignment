@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.37 |
+| 版 | 1.38 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -94,7 +94,7 @@
 | 404 | `POST_NOT_FOUND`・`USER_NOT_FOUND`・`BOOK_NOT_FOUND`・`BOOKSHELF_ENTRY_NOT_FOUND`・`GROUP_NOT_FOUND`・`COMMENT_NOT_FOUND`・`DRAFT_NOT_FOUND`・`NOT_FOUND`（URL がない）など（すべての名前と文言は 11.4） | ないもの・**見てはいけないもの**（N-25）・**他人のものの編集と削除**（N-24）。どれも同じ 404 にして、あるかどうかを分からせない |
 | 409 | 機能ごとの名前（例：`USER_CHANGED`・`EVENT_CLOSED`・`CAPACITY_BELOW_PARTICIPANTS`・`DRAFT_LIMIT_REACHED`） | 入力の形は正しいが、**今の状態のせいで**できない（画面とログイン中の人が違う・締め切りのあと・定員を参加者の数より減らす・下書きが20件ある など）。アカウントの切り替えは 4.3、機能ごとの名前と文言は各機能定義書の API の章に書き、11.4 にまとめた |
 | 422 | `VALIDATION_ERROR` など | 入力の形が決まりに合わない（文字数・必須・形式）。`errors` に項目を入れる。項目に結び付かない入力の誤り（自分をフォローする など）は、それぞれの名前（`CANNOT_FOLLOW_SELF` など。11.4）にし、`errors` は `[]` |
-| 429 | `TOO_MANY_LOGIN_ATTEMPTS` | ログインの失敗が15分に10回を超えた（N-23）。文言は「しばらくしてから再度お試しください」 |
+| 429 | `TOO_MANY_LOGIN_ATTEMPTS`・`MEDIA_BUSY` | **回数が多すぎる・混み合っている**。`TOO_MANY_LOGIN_ATTEMPTS` はログインの失敗が15分に10回を超えた（N-23）。文言は「しばらくしてから再度お試しください」。`MEDIA_BUSY`（版1.38。#138）は画像・動画の重い処理が重なっている（2.8）。文言は「ただいま混み合っています。少し待ってから、もう一度お試しください」、`errors` は必ず `[]`。503 にしないのは、画面が500台の `message` を出さず、5xx のアラームも鳴るため |
 | 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 6章） |
 | 500 | `INTERNAL_ERROR` | 思っていなかった失敗。画面は `message` を使わず、その操作の文言（「保存に失敗しました。時間をおいて再度お試しください」など。各機能定義書の「エラーのとき」）を出す。返事が届かないとき（通信の失敗）は「通信に失敗しました。時間をおいて再度お試しください」（[screen-design.md](screen-design.md)） |
 
@@ -158,7 +158,9 @@
 - 版1.13：アイコン（`IconImage`）は、真ん中を正方形に切ってから 400×400 にそろえる（小さい画像は切ったあとに広げる）。`TemporaryImage` は、1辺が 65,535px を超える画像も断り、縮めるのはプロセス全体で1つずつにする（終わるたびに `GC.start`。libvips のスレッドは1つ。版1.37：動画の ffprobe・ffmpeg と同じ鍵 `HeavyMedia::LOCK`。下）。一時置き場のキーの確かめと写しは `TemporaryImage.own_key?`・`copy`（表紙とアイコンで使う）
 - 版1.30：動画の送る URL（`MediaStorage.upload_url`）は、大きさ（`content-length`）・種類・キー・期限を署名に入れる。**`whitelist_headers: [ "content-length" ]` を外さない**（SDK の初めの設定は大きさを署名に入れないので、外すと申告より大きいファイルを送れてしまう）。動画のキーは `tmp/{利用者 ID}/{16進32文字}.mp4` で、`PostVideo.own_key?` が確かめる（`TemporaryImage.own_key?` は広げない。アイコンと表紙に動画が通ってしまうため）。投稿への付け外しは、画像と同じ `PostMediaChange`
 - 版1.36（画面）：送り先の URL は共通の `api`（Cookie・CSRF・`X-User-Id` が付く）でもらう。**S3 へは共通の `api` を使わず**、別の axios インスタンス（`withCredentials: false`・`withXSRFToken: false`）で `PUT` し、付けるヘッダーは `Content-Type: video/mp4` だけにする（Cookie・CSRF のトークン・利用者の ID を、よその場所へ送らない）。`uploadUrl` は、状態・ログ・`localStorage`・エラーの文に残さない。外す・投稿の画面を閉じる・使う人が替わると `AbortController` で中断し、番号で古い返事と進み具合を捨てる。自動では送り直さない（「もう一度送る」は送り先をもらい直す）
-- 版1.37（#136）：メモリーを多く使う処理（画像の縮小・ffprobe・ffmpeg）は、**共通の鍵 `HeavyMedia::LOCK` で、画像と動画を通してプロセス全体で1つずつ**にする（どれも約1GB 使いうるので、重なると本番のコンテナ〈2GB〉が止まる）。S3 とのやりとりは鍵の外で行う。鍵を持ったまま取り直さない（`ThreadError` になる）。画像は、動画の確かめが終わるまで待つことがある
+- 版1.37（#136）：メモリーを多く使う処理（画像の縮小・ffprobe・ffmpeg）は、**共通の鍵 `HeavyMedia::LOCK` で、画像と動画を通してプロセス全体で1つずつ**にする（どれも約1GB 使いうるので、重なると本番のコンテナ〈2GB〉が止まる）。S3 とのやりとりは鍵の外で行う。鍵を持ったまま取り直さない（`ThreadError` になる）。画像は、動画の確かめの終わりを待つことがある（版1.38：待つのは5秒まで。下）
+- 版1.38（#138）：`HeavyMedia::LOCK` の順番待ちは**5秒まで**（`HeavyMedia::WAIT_SECONDS`）。空かなければ 429 `MEDIA_BUSY`。`Mutex` は時間を決めて待てないので、`Thread::SizedQueue` を使った鍵 `HeavyMedia::Lock` にした（[tech-stack.md](tech-stack.md) 6章）。動画は、その外側の席 `HeavyMedia::VIDEO` を `PostVideo.store` の始めから終わりまで持ち、**アプリ全体で1本ずつ**にする（S3 との出し入れの間も、Puma の3スレッドを2本以上使わせない）。席がふさがっていれば待たずに 429（S3 に触らない）。**順番は `VIDEO` → `LOCK`**。逆に取らない。どちらも DB のトランザクションの中で取らない
+- 版1.38（#138）：投稿・編集が確定したら、使った動画の一時置き場のファイルを消す予約にする（`S3ObjectsDeleteJob`。同じ動画で重い処理をくり返させない）。混雑・保存の失敗・S3 の障害では消さない。画像の一時ファイルは対象にしない。同じ番号の投稿が重なって、あとのほうが「一時置き場にない」で失敗したら、`PostCreator` が同じ番号の投稿を探し直して返す（[post.md](features/post.md) 7.2）
 
 ---
 
@@ -590,7 +592,7 @@ end
 | `PostStats` | `app/queries/` | 並んだ投稿のいいねの数と「自分がしたか」・コメントの数を、SQL 3回で読む（版1.12）。版1.29：リポストの数と「自分がしたか」を足して5回 | Post を返すすべての API | 投稿の数によらず SQL は5回 |
 | `TextNormalizer` | `app/lib/` | NFKC＋小文字にそろえる（[database-design.md](database-design.md) 1.2） | ユーザー・グループ・ハッシュタグの保存と検索 | 全角英数・半角カナ・ひらがなとカタカナは別のまま |
 | `ArticleBlocks` | `app/lib/` | 記事のブロックの決まり（種類・キー・数・文字数・空を取り除く・書き出し・ハッシュタグに使う文字）。DB も S3 も触らない（版1.31） | `ArticleInput`・`Article`・`ArticleEditor`・`ArticleCreator` | 境目（100／101 など）・知らないキー・違う型・誤りの番号は送られたときのまま |
-| `ArticleInput` | `app/services/` | 題名・見出し画像・ブロックをまとめて確かめて、422 を全部返す。使ってよい画像のキーは、自分の一時置き場か、今の記事にあるものだけ（版1.31）。版1.33：下書きでも使い（題名と本文は空でもよい）、下書きからの公開では `extra_keys` にその下書きのキーを渡す | 記事の公開・編集・下書き | 他人やほかの記事の画像を使えない・同じキー2回・順番 |
+| `ArticleInput` | `app/services/` | 題名・見出し画像・ブロックをまとめて確かめて、422 を全部返す。使ってよい画像のキーは、自分の一時置き場か、今の記事にあるものだけ（版1.31）。版1.33：下書きでも使い（題名と本文は空でもよい）、下書きからの公開では `extra_keys` にその下書きのキーを渡す。版1.38：公開と編集（`required`）では、違うハッシュタグが101個以上なら `blocks` の誤りにする（`MAX_HASHTAGS = 100`。数え方は `HashtagText.names`） | 記事の公開・編集・下書き | 他人やほかの記事の画像を使えない・同じキー2回・順番・ハッシュタグ100／101個・ブロックをまたいで数える・下書きは断らない |
 | `ArticleImages` | `app/services/` | 記事の画像を `articles/{年}/{月}` へ写す。保存できなければ写した分を消す予約。ロックの中で、そのまま使うキーが今もあるかを確かめ直す（版1.31）。版1.33：下書きは `drafts/{利用者 ID}` へ写す | 記事の公開・編集・下書き | 途中の失敗で写した分だけ消す・元がなければその欄の 422 |
 | `ArticleCreator`・`ArticleEditor` | `app/services/` | 記事の公開・編集（版1.31。[article.md](features/article.md) 7.2）。編集は `Post.uncached` で、グループ（`FOR SHARE`）→ 投稿（`FOR UPDATE`）の順にロックしてから記事を読み直す。版1.33：下書きからの公開は `ArticleDraftRemover.remove` を同じトランザクションで呼ぶ（グループ → 投稿・記事 → 下書き）。送り直しが重なって下書きや画像がないと断られたら、`requestKey` の投稿を `Post.uncached` で探し直す。公開中に本人の退会が終わったら 401 | 記事の API | 同じ `requestKey` は1つ・同じ下書きから2つ作れない・編集と削除・退会・グループの退会と重なっても、使わないファイルが残らない |
 | `ArticleDraftSaver` | `app/services/` | 下書きを作る・保存する（版1.33。[article.md](features/article.md) 7.1）。READ COMMITTED・クエリキャッシュなしで、作るときは グループ → `users` → 件数を数えて足す、直すときは グループ → 下書き（`FOR UPDATE`）の順にロックする | 下書きの API | 21件目を作らない（同時の2作成も）・抜けたグループのままの下書きを保存できる・保存と退会・グループの削除が重なってもデッドロックしない |
@@ -599,13 +601,15 @@ end
 | `UserArticles` | `app/services/` | プロフィールの「記事」の一覧（版1.31） | ユーザーの API | 記事だけ・新しい順・20件・承認制の記事はメンバーと本人だけ |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `LoginAttemptLimiter` | `app/services/` | ログインの失敗の回数（4.3）。`bucket(ip)` で数える単位にそろえる（IPv6 は `/64`・`::ffff:` は IPv4）（版1.37） | `Login`・`WithdrawalPassword` | 同じ `/64` は合算・隣の `/64` は別・IPv4 の数え方は変わらない・空や読めない値で例外を出さない |
-| `HeavyMedia` | `app/lib/` | 画像の縮小と ffprobe・ffmpeg の共通の鍵 `LOCK`（版1.37。2.8） | `TemporaryImage`・`VideoCommand` | 画像と動画を同時に流しても、処理の中は1つ・例外のあとも鍵が残らない |
+| `HeavyMedia` | `app/lib/` | 画像の縮小と ffprobe・ffmpeg の共通の鍵 `LOCK`（版1.37。2.8）と、動画の席 `VIDEO`。版1.38：どちらも待ち時間に上限のある `HeavyMedia::Lock`（`synchronize(wait:)`。取れなければ `ApiError.media_busy`） | `TemporaryImage`・`VideoCommand` | 画像と動画を同時に流しても、処理の中は1つ・例外のあとも鍵が残らない・上限の時間で 429・断られた側が他人の鍵を外さない |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
 | `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
-| `PostVideo` | `app/services/` | 動画の決まり（大きさ・種類・長さ・文言）。`start_upload`（送る URL を返す）・`own_key?`・`store`（大きさを見る → 手元へ1回だけ落とす → 確かめる → 付録を消す → 正式な場所へ `put`）（版1.30） | POST `/api/media/videos`・`PostMediaChange` | 大きさと長さの境目・大きすぎれば落とさない・落とすのは1回だけ・`copy_object` を呼ばない・途中で失敗しても一時ファイルが残らない |
+| `PostVideo` | `app/services/` | 動画の決まり（大きさ・種類・長さ・文言）。`start_upload`（送る URL を返す）・`own_key?`・`store`（大きさを見る → 手元へ1回だけ落とす → 確かめる → 付録を消す → 正式な場所へ `put`）（版1.30）。版1.38：`store` の全体を `HeavyMedia::VIDEO.synchronize(wait: 0)` で1本ずつにする | POST `/api/media/videos`・`PostMediaChange` | 大きさと長さの境目・大きすぎれば落とさない・落とすのは1回だけ・`copy_object` を呼ばない・途中で失敗しても一時ファイルが残らない・2本目はすぐ断り、S3 に触らない |
 | `VideoInspector` | `app/lib/` | ffprobe で `major_brand`・映像の形式・長さを読む。合否は決めない（版1.30） | `PostVideo` | 本物の ffprobe で見本の値・壊れたファイルで例外を出さない・`-f mov` と `-protocol_whitelist file` |
 | `VideoCleaner` | `app/lib/` | ffmpeg で映像と音を作り直さずに詰め直し、付録を消す（`-c copy -map_metadata -1`）（版1.30） | `PostVideo` | **本物の ffmpeg で、位置情報と題名が消える**（`-map_metadata -1` を外すと赤になる）・映像と音は変わらない |
 | `VideoCommand` | `app/lib/` | ffprobe・ffmpeg を流す共通の所。配列で渡す・`timeout`（ffprobe 10秒・ffmpeg 15秒）・環境変数は `PATH` だけ・メモリーの上限 1GB・同時に1つ（版1.37：画像の縮小と共通の鍵 `HeavyMedia::LOCK`）・道具がなければ `Unavailable`（500）（版1.30） | `VideoInspector`・`VideoCleaner` | 終了コードの扱い・秘密の環境変数を渡さない |
+| `PostMediaChange` | `app/services/` | 投稿の画像・動画の付け外し（2.8）。版1.38：投稿・編集が確定したら、使った動画の一時置き場のキーを消す予約にする | `PostCreator`・`PostEditor` | 成功で一時キーを消す予約（確定のあと）・混雑と保存の失敗では残す |
+| `PostCreator` | `app/services/` | 投稿する。同じ番号の送り直しには前の投稿を返す。版1.38：「一時置き場にない」で失敗したときも、同じ番号の本人の投稿を探し直す（`Post.uncached`） | POST `/api/posts` | 一時動画が消えたあとの重なりで2件にならない・クエリキャッシュがあっても返る・番号なしと別の人の番号は 422 のまま |
 
 ### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
 
@@ -1144,6 +1148,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 422 | `OWNER_CANNOT_LEAVE` | 「管理者は退会できません」 | group |
 | 422 | `CANNOT_REMOVE_OWNER` | 「管理者は外せません」 | group |
 | 429 | `TOO_MANY_LOGIN_ATTEMPTS` | 「しばらくしてから再度お試しください」 | authentication |
+| 429 | `MEDIA_BUSY` | 「ただいま混み合っています。少し待ってから、もう一度お試しください」 | post・profile・book・2.8 |
 | 503 | `BOOK_SEARCH_UNAVAILABLE` | 「今は本を探せません。時間をおいて再度お試しください」 | book・7.2 |
 | 500 | `INTERNAL_ERROR` | 「エラーが起きました。時間をおいて再度お試しください」（画面はその操作の文言。2.5） | 2.5 |
 
@@ -1211,3 +1216,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.35 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：画面のセキュリティのヘッダーは `/assets/*` の振り分けにも付ける・CSP に `script-src 'self'` と `form-action 'self'`（4.5） |
 | 1.36 | 2026-12-31 | 投稿の動画の画面（#129）の反映：S3 へ直接送るときは共通の `api` を使わない・付けるヘッダー・中断（2.8） |
 | 1.37 | 2026-12-31 | 本番の公開前の準備（#136）の反映：画像と動画の重い処理を共通の鍵 `HeavyMedia` で1つずつに（2.8・5.1）・ログインの失敗の回数は IPv6 を `/64` ごとに数える（4.3・5.1）・本番のログに接続元の IP（4.4） |
+| 1.38 | 2026-12-31 | 公開前のサーバー安全仕上げ（#138）：429 `MEDIA_BUSY`（2.5・11.4）・重い処理の順番待ちは5秒まで・動画は1本ずつ・使った一時動画の削除（2.8）・記事のハッシュタグの上限とクラスの役目（5.1） |
