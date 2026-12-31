@@ -68,7 +68,7 @@ describe('useEventCopy（EV-10）', () => {
       ...(source.book ? { book: source.book } : {}),
       ...(source.group && source.groupPostable ? { group: source.group } : {}),
       ...(!source.groupPostable
-        ? { dropped: { from: source.group!.name, message: COPY_MESSAGE } }
+        ? { dropped: { id: source.group!.id, from: source.group!.name, message: COPY_MESSAGE } }
         : {}),
     })
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(92)

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
 import PostPlaceField from '@/features/posts/PostPlaceField.vue'
+import type { DroppedPlace } from '@/features/posts/placeHint'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
 import { mountPart } from './mountPosts'
@@ -34,7 +35,7 @@ describe('PostPlaceField（出す場所、#103）', () => {
 
   describe('はじめから外れている', () => {
     async function droppedSetup(
-      initialDropped = { from: approvalGroup.name, message: COPY_MESSAGE },
+      initialDropped: DroppedPlace = { from: approvalGroup.name, message: COPY_MESSAGE },
     ) {
       const Host = defineComponent(() => {
         const place = ref<GroupOption | null>(null)
@@ -319,6 +320,46 @@ describe('PostPlaceField（出す場所、#103）', () => {
     await flushPromises()
     expect(selected()).toBe('最新')
     expect(field.find('[data-test="place-dropped"]').exists()).toBe(false)
+  })
+
+  describe('外れたグループの番号（droppedId、#140）', () => {
+    const droppedId = (field: { vm: unknown }) => (field.vm as { droppedId?: number }).droppedId
+
+    it('はじめから外れている番号を持ち、選び直すと消える', async () => {
+      const Host = defineComponent(() => {
+        const place = ref<GroupOption | null>(null)
+        return () =>
+          h(PostPlaceField, {
+            modelValue: place.value,
+            'onUpdate:modelValue': (value: GroupOption | null) => {
+              place.value = value
+            },
+            initialDropped: { id: approvalGroup.id, from: approvalGroup.name, message: 'x' },
+          })
+      })
+      const { wrapper } = await mountPart(Host)
+      const field = wrapper.getComponent(PostPlaceField)
+      expect(droppedId(field)).toBe(approvalGroup.id)
+      await choosePlace(field, openGroup.name)
+      expect(droppedId(field)).toBeUndefined()
+    })
+
+    it('はじめの読み込みで外れたら、そのグループの番号', async () => {
+      fetchPlaces.mockResolvedValue([])
+      const { field } = await setup(openGroup)
+      expect(droppedId(field)).toBe(openGroup.id)
+    })
+
+    it('reload で外れたら番号を覚え、選び直すと消える', async () => {
+      const { field, reload } = await setup(openGroup)
+      expect(droppedId(field)).toBeUndefined()
+      fetchPlaces.mockResolvedValueOnce([approvalGroup])
+      await reload()
+      await flushPromises()
+      expect(droppedId(field)).toBe(openGroup.id)
+      await choosePlace(field, approvalGroup.name)
+      expect(droppedId(field)).toBeUndefined()
+    })
   })
 
   it('disabled のとき欄を押せない', async () => {

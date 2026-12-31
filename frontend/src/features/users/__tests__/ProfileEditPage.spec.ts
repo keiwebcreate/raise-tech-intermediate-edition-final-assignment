@@ -28,6 +28,7 @@ const profile = (values: Partial<usersApi.UserProfile> = {}): usersApi.UserProfi
   readCount: 0,
   followingCount: 0,
   followerCount: 0,
+  draftCount: 0,
   ...values,
 })
 
