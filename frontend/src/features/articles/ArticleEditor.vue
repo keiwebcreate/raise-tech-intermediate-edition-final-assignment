@@ -122,20 +122,22 @@ const placeChanged = () =>
 
 const root = useTemplateRef<HTMLElement>('root')
 
-async function focusOn(selector: string) {
+async function focusOn(selector: string, options?: FocusOptions) {
   await nextTick()
   const element = root.value?.querySelector<HTMLElement>(selector)
-  element?.focus()
+  element?.focus(options)
   return element
 }
 
 const blockSelector = (id: number) => `[data-block-id="${id}"]`
 const fieldSelector = (id: number) => `${blockSelector(id)} input, ${blockSelector(id)} textarea`
-const focusSubmit = () => focusOn('[data-test="submit-article"]')
+// 帯のボタンはいつも見えている。移るときに画面を動かすと（下の scroll-padding を避けようとする）、
+// 書いていた所が見えなくなる
+const focusBar = (name: string) => focusOn(`[data-test="${name}"]`, { preventScroll: true })
+const focusSubmit = () => focusBar('submit-article')
 // どちらのボタンから送ったか。回る印と、失敗したときの戻り先に使う
 const action = ref<'draft' | 'publish'>('publish')
-const focusPressed = () =>
-  action.value === 'draft' ? focusOn('[data-test="save-draft"]') : focusSubmit()
+const focusPressed = () => (action.value === 'draft' ? focusBar('save-draft') : focusSubmit())
 
 // ---- 誤り ----
 
@@ -548,8 +550,10 @@ async function save() {
   <div ref="root">
     <form ref="form" class="editor article-editor" novalidate @submit.prevent>
       <ArticleEditorBar :title="editing ? '記事の編集' : '記事を書く'" @close="goBack">
+        <!-- 文字だけのボタンは左右を詰めて、600px の列で題名が切れないようにする -->
         <v-btn
           v-if="!isMobile && !editing"
+          class="px-1"
           variant="text"
           color="primary"
           data-test="open-drafts"
@@ -559,6 +563,7 @@ async function save() {
         </v-btn>
         <v-btn
           v-if="!isMobile"
+          class="px-1"
           variant="text"
           color="primary"
           data-test="toggle-preview"
@@ -865,9 +870,9 @@ async function save() {
 html:has(.article-editor) {
   scroll-padding-block: 88px 80px;
 }
-/* 帯の下に失敗の文が出ている間は、帯が伸びる */
+/* 帯の下に失敗の文が出ている間は、帯が伸びる。320px で長い文（リンク付きを含む）は 193px になる */
 html:has(.article-editor .editor-bar .v-alert) {
-  scroll-padding-top: 176px;
+  scroll-padding-top: 208px;
 }
 </style>
 
