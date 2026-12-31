@@ -8,6 +8,7 @@ vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
 }))
 
 import * as commentsApi from '@/features/comments/commentsApi'
+import CommentSection from '@/features/comments/CommentSection.vue'
 import { comment, myComment } from '@/features/comments/__tests__/fixtures'
 import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
@@ -112,6 +113,92 @@ describe('PostPage（S-04）', () => {
       expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
       expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
     })
+  })
+
+  describe('読み直しが 404', () => {
+    checkArticleRenderErrors()
+    const gone = () => new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません')
+    it.each(['updated', 'event-stale', 'comments'] as const)(
+      '%s で題名と全文を消して見つかりませんにする',
+      async (source) => {
+        const original =
+          source === 'event-stale'
+            ? postDetail({
+                type: 'event',
+                content: 'イベントの全文',
+                event: eventDetail({ title: '消える題名' }),
+              })
+            : articlePostDetail({
+                article: articleDetail({
+                  title: '消える題名',
+                  blocks: [{ type: 'paragraph', text: '消える全文' }],
+                }),
+              })
+        vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(original)
+        vi.mocked(commentsApi.fetchComments).mockResolvedValueOnce({
+          items: [comment()],
+          nextCursor: 'next',
+        })
+        const { wrapper } = await mountScreen('/posts/1')
+        expect(wrapper.text()).toContain('消える題名')
+        if (source === 'comments') {
+          vi.mocked(commentsApi.fetchComments).mockRejectedValueOnce(gone())
+          await click('[data-test="more-comments"]')
+        } else {
+          vi.mocked(postsApi.fetchPost).mockRejectedValueOnce(gone())
+          if (source === 'updated')
+            emitPostEvent({
+              type: 'updated',
+              post: articlePost({ article: articleCard({ title: '消える題名' }) }),
+            })
+          else wrapper.getComponent(PostCard).vm.$emit('event-stale')
+        }
+        await flushPromises()
+        expect(wrapper.text()).toContain('この投稿は見つかりません')
+        expect(wrapper.text()).not.toContain('消える題名')
+        expect(wrapper.text()).not.toContain(
+          source === 'event-stale' ? 'イベントの全文' : '消える全文',
+        )
+        expect(wrapper.findComponent(PostCard).exists()).toBe(false)
+        expect(wrapper.findComponent(CommentSection).exists()).toBe(false)
+      },
+    )
+    it.each(['updated', 'event-stale', 'comments'] as const)(
+      '%s の古い404は別の投稿を消さない',
+      async (source) => {
+        vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(articlePostDetail())
+        vi.mocked(commentsApi.fetchComments).mockResolvedValueOnce({
+          items: [comment()],
+          nextCursor: 'next',
+        })
+        const { wrapper, router } = await mountScreen('/posts/1')
+        const pending = deferred<postsApi.PostDetail>()
+        const lateComments = deferred<Awaited<ReturnType<typeof commentsApi.fetchComments>>>()
+        const oldComments = wrapper.getComponent(CommentSection)
+        // 遅れて配送される親への知らせも再現する。アンマウント後の $emit は Vue が捨てるので、
+        // 描いたときに渡されたコールバックを覚える（部品の入力状態は読まない）。
+        const oldMissing = oldComments.vm.$.vnode.props?.onMissing as (() => void) | undefined
+        if (source === 'comments') {
+          vi.mocked(commentsApi.fetchComments).mockReturnValueOnce(lateComments.promise)
+          await click('[data-test="more-comments"]')
+        } else {
+          vi.mocked(postsApi.fetchPost).mockReturnValueOnce(pending.promise)
+          if (source === 'updated') emitPostEvent({ type: 'updated', post: articlePost() })
+          else wrapper.getComponent(PostCard).vm.$emit('event-stale')
+        }
+        await flushPromises()
+        await router.push('/posts/2')
+        await flushPromises()
+        expect(wrapper.text()).toContain('投稿2')
+        if (source === 'comments') {
+          lateComments.reject(gone())
+          oldMissing?.()
+        } else pending.reject(gone())
+        await flushPromises()
+        expect(wrapper.text()).toContain('投稿2')
+        expect(wrapper.text()).not.toContain('この投稿は見つかりません')
+      },
+    )
   })
 
   describe('リポストのボタン', () => {

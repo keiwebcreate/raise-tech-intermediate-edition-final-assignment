@@ -123,6 +123,44 @@ describe('GroupPage（S-12 グループのページ）', () => {
   })
   enableAutoUnmount(afterEach)
 
+  describe('記事を書く入口', () => {
+    it.each(['member', 'owner'] as const)(
+      '%s は現在のグループの記事を書く画面へ移る',
+      async (myStatus) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus })
+        await click('[data-test="write-group-article"]')
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe('/articles/new?group=5'),
+        )
+      },
+    )
+    it.each(['discard', 'cancel'] as const)(
+      '上の欄の書きかけを確かめて %s に従う',
+      async (answer) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus: 'member' })
+        await body().get('textarea[name="content"]').setValue('グループの書きかけ')
+        await click('[data-test="write-group-article"]')
+        expect(body().text()).toContain('編集内容を破棄しますか？')
+        expect(router.currentRoute.value.path).toBe('/groups/5')
+        const confirm = body()
+          .findAll('[role="dialog"]')
+          .find((d) => d.text().includes('編集内容を破棄しますか？'))!
+        await confirm
+          .get(`[data-test="${answer === 'discard' ? 'confirm' : 'cancel'}"]`)
+          .trigger('click')
+        await flushPromises()
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe(
+            answer === 'discard' ? '/articles/new?group=5' : '/groups/5?tab=members',
+          ),
+        )
+        if (answer === 'cancel') composerText('グループの書きかけ')
+      },
+    )
+  })
+
   describe('リポストのボタン', () => {
     beforeEach(() => mockRepostRequests())
     afterEach(() => vi.restoreAllMocks())
@@ -390,7 +428,9 @@ describe('GroupPage（S-12 グループのページ）', () => {
         expect(body().find('#group-tab-posts').exists()).toBe(visible)
         expect(body().find('[data-test="group-composer"]').exists()).toBe(member && width >= 768)
         expect(body().find('[data-test="open-group-event"]').exists()).toBe(member && width >= 768)
-        expect(body().text()).not.toContain('記事を書く')
+        expect(body().find('[data-test="write-group-article"]').exists()).toBe(
+          member && width >= 768,
+        )
         expect(readCalls()).toEqual(visible ? [1, 0, 0] : [0, 0, 0])
         expect(body().text().includes(LOCKED)).toBe(!visible)
       },

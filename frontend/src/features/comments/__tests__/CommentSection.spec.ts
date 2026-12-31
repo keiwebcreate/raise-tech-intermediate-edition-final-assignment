@@ -140,6 +140,36 @@ describe('CommentSection（投稿の詳細のコメント欄）', () => {
     })
   })
 
+  describe('親へ投稿の消失を知らせる', () => {
+    it.each(['first', 'more'] as const)('%s の404だけで missing を1回出す', async (when) => {
+      const failure = new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません')
+      if (when === 'more') fetchComments.mockResolvedValueOnce(pageOf([comment()], 'next'))
+      fetchComments.mockRejectedValue(failure)
+      const { wrapper } = await open()
+      if (when === 'more') await click('[data-test="more-comments"]')
+      expect(wrapper.emitted('missing')).toEqual([[]])
+    })
+    it.each(['first', 'more'] as const)('%s の500では missing を出さない', async (when) => {
+      if (when === 'more') fetchComments.mockResolvedValueOnce(pageOf([comment()], 'next'))
+      fetchComments.mockRejectedValue(serverError())
+      const { wrapper } = await open()
+      if (when === 'more') await click('[data-test="more-comments"]')
+      expect(wrapper.emitted('missing')).toBeUndefined()
+      expect(body().text()).toContain('読み込みに失敗しました')
+    })
+    it('コメントを書いたときの404は missing を出さず、書いた文を残す', async () => {
+      createComment.mockRejectedValue(
+        new ApiError(404, 'POST_NOT_FOUND', 'この投稿は見つかりません'),
+      )
+      const { wrapper } = await open()
+      await write('写しておきたい文')
+      expect(wrapper.emitted('missing')).toBeUndefined()
+      expect(body().get<HTMLTextAreaElement>('textarea[name="content"]').element.value).toBe(
+        '写しておきたい文',
+      )
+    })
+  })
+
   describe('書く', () => {
     it('コメントの番号を API まで渡し、送り直しでは保ち、成功したら新しくする', async () => {
       createComment.mockRejectedValue(serverError())
