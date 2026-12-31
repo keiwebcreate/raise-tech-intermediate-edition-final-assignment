@@ -1,8 +1,12 @@
 import { test, type Page } from '@playwright/test'
 import {
   articleCard,
+  addBlock,
+  addImageBlock,
   createArticle,
   openArticle,
+  openArticleEditor,
+  publishArticle,
   uploadArticleImage,
 } from '../../fixtures/articles.ts'
 
@@ -331,7 +335,60 @@ async function withLongArticle(page: Page) {
   return { title, user }
 }
 
+// 題名・見出し・本文・箇条書き・画像説明の折り返しを、それぞれ確認する。
+async function openLongArticleEditor(page: Page) {
+  test.slow()
+  await signUp(page)
+  await openArticleEditor(page)
+  const word = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(2)
+  await page.getByRole('textbox', { name: '題名', exact: true }).fill(word)
+  await page.getByRole('textbox', { name: '段落', exact: true }).fill(word.repeat(3))
+  await addBlock(page, 'heading', word)
+  await addBlock(page, 'quote', word.repeat(2))
+  await addBlock(page, 'list', `${word}\n${word}`)
+  await addImageBlock(page, word)
+}
+
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '記事を書く（5種類のブロック）',
+    open: openLongArticleEditor,
+  },
+  {
+    name: '記事を書く（プレビュー）',
+    open: async (page) => {
+      await openLongArticleEditor(page)
+      if (await page.locator('[data-test="editor-menu"]').isVisible()) {
+        await page.locator('[data-test="editor-menu"]').click()
+      }
+      await page.locator('[data-test="toggle-preview"]:visible').click()
+      await page.locator('[data-test="article-body"]').waitFor()
+    },
+  },
+  {
+    name: '記事の編集',
+    open: async (page) => {
+      await openLongArticleEditor(page)
+      const path = await publishArticle(page)
+      await page.getByRole('button', { name: '投稿のメニュー', exact: true }).click()
+      await page.locator('[data-test="edit"]').click()
+      await page.waitForURL(`/articles/${path.split('/').pop()}/edit`)
+      await page.getByRole('textbox', { name: '説明', exact: true }).waitFor()
+    },
+  },
+  {
+    name: '記事を書く（誤りが出たところ）',
+    open: async (page) => {
+      await openLongArticleEditor(page)
+      await page.getByRole('textbox', { name: '見出し', exact: true }).fill('A'.repeat(101))
+      await page.locator('[data-test="submit-article"]').click()
+      await page
+        .locator('[data-test="block-editor"]')
+        .nth(1)
+        .getByText('見出しは100文字以内で入力してください', { exact: true })
+        .waitFor()
+    },
+  },
   {
     name: 'タイムライン（記事のカード）',
     open: async (page) => {

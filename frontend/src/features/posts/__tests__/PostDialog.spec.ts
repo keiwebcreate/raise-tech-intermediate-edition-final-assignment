@@ -296,6 +296,32 @@ describe('PostDialog（M-01）', () => {
   }
 
   describe('記事へ移る', () => {
+    it.each(['cancel', 'escape'] as const)(
+      '書きかけの確認を %s で閉じると記事ボタンへフォーカスを戻す',
+      async (answer) => {
+        const { composer, open, type, textareaValue, router } = await setup()
+        await open(() => composer.openNew())
+        await type('残す本文')
+        await click('[data-test="kind-article"]')
+        const dialog = body()
+          .findAll('[role="dialog"]')
+          .find(
+            (item) => item.text().includes(DISCARD) && item.attributes('aria-label') === '確認',
+          )!
+        const cancel = dialog.get<HTMLButtonElement>('[data-test="cancel"]')
+        // Vuetify は最前面のダイアログを次のタイマーで確定する。
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        cancel.element.focus()
+        if (answer === 'cancel') await cancel.trigger('click')
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(body().get('[data-test="kind-article"]').element),
+        )
+        expect(textareaValue()).toBe('残す本文')
+        expect(composer.target).not.toBeNull()
+        expect(router.currentRoute.value.path).toBe('/search')
+      },
+    )
     it('書きかけがなければ閉じて記事へ移り、種類の切り替えにはしない', async () => {
       const { composer, open, router } = await setup()
       await open(() => composer.openNew())

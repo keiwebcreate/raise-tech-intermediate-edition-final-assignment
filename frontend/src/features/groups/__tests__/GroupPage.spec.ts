@@ -111,6 +111,7 @@ async function press(kind: 'join' | 'request' | 'withdraw' | 'leave') {
 describe('GroupPage（S-12 グループのページ）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(groupsApi.fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     fetchMembers.mockResolvedValue(page([owner, hanako]))
     vi.mocked(postsApi.fetchGroupPosts).mockResolvedValue({ items: [], nextCursor: null })
@@ -124,6 +125,31 @@ describe('GroupPage（S-12 グループのページ）', () => {
   enableAutoUnmount(afterEach)
 
   describe('記事を書く入口', () => {
+    it.each(['cancel', 'escape'] as const)(
+      '書きかけの確認を %s で閉じると記事を書くボタンへフォーカスを戻す',
+      async (answer) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus: 'member' })
+        await body().get('textarea[name="content"]').setValue('残す書きかけ')
+        await click('[data-test="write-group-article"]')
+        const dialog = body().get(
+          '.article-confirm [role="dialog"], [role="dialog"].article-confirm',
+        )
+        const cancel = dialog.get<HTMLButtonElement>('[data-test="cancel"]')
+        // Vuetify は最前面のダイアログを次のタイマーで確定する。
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        cancel.element.focus()
+        if (answer === 'cancel') await cancel.trigger('click')
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(
+            body().get('[data-test="write-group-article"]').element,
+          ),
+        )
+        expect(router.currentRoute.value.path).toBe('/groups/5')
+        composerText('残す書きかけ')
+      },
+    )
     it.each(['member', 'owner'] as const)(
       '%s は現在のグループの記事を書く画面へ移る',
       async (myStatus) => {

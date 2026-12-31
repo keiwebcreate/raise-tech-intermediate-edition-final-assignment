@@ -60,3 +60,55 @@ export async function openArticle(page: Page, title: string) {
   await expect(page.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible()
   return new URL(page.url()).pathname
 }
+
+// PC は左メニュー、スマホは引き出しから開く。
+export async function openArticleEditor(page: Page) {
+  const desktop = page.locator('[data-test="write-article"]')
+  // goto 直後はメニューがまだ描画されていないため、isVisible の即時判定で分岐しない。
+  if ((page.viewportSize()?.width ?? 1280) >= 768) await desktop.click()
+  else {
+    await page.getByRole('button', { name: 'メニューを開く', exact: true }).click()
+    await page.getByRole('link', { name: '記事を書く', exact: true }).click()
+  }
+  await expect(page).toHaveURL(/\/articles\/new(?:\?|$)/)
+  await expect(page.getByRole('textbox', { name: '題名', exact: true })).toBeVisible()
+}
+
+const blockLabels = { heading: '見出し', paragraph: '段落', quote: '引用', list: '箇条書き' }
+
+export async function addBlock(page: Page, type: keyof typeof blockLabels, text: string) {
+  await page.locator(`[data-test="add-${type}"]:visible`).last().click()
+  const block = page.locator('[data-test="block-editor"]').last()
+  await block.getByRole('textbox', { name: blockLabels[type], exact: true }).fill(text)
+  return block
+}
+
+export async function articleImageFile(page: Page) {
+  return {
+    name: 'article.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 280, height: 180 } }),
+  }
+}
+
+export async function addImageBlock(page: Page, caption: string) {
+  const file = await articleImageFile(page)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('[data-test="add-image"]:visible').last().click()
+  await (await chooser).setFiles(file)
+  const block = page.locator('[data-test="block-editor"]').last()
+  await expect(block.locator('img')).toBeVisible()
+  await block.getByRole('textbox', { name: '説明', exact: true }).fill(caption)
+  return block
+}
+
+export async function publishArticle(page: Page) {
+  await page.locator('[data-test="submit-article"]').click()
+  await page
+    .getByRole('dialog', { name: '確認', exact: true })
+    .getByRole('button', { name: '公開する', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/posts\/\d+$/)
+  await expect(page.locator('[data-test="article-body"]')).toBeVisible()
+  return new URL(page.url()).pathname
+}
