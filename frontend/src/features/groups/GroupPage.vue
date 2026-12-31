@@ -106,6 +106,17 @@ function openArticle() {
   if (group.value) void router.push(newArticleLink(group.value.id))
 }
 
+// 確認を「キャンセル」や Esc で閉じたら、「記事を書く」へ戻す
+const articleButton = useTemplateRef<ComponentPublicInstance>('articleButton')
+watch(confirmingArticle, async (open) => {
+  if (open) return
+  await nextTick()
+  const active = document.activeElement
+  if (active === document.body || active?.closest('.article-confirm')) {
+    ;(articleButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
+  }
+})
+
 watch(
   () => (member.value ? option.value : undefined),
   (target) => (target ? fab.set(`/groups/${target.id}`, target) : fab.clear()),
@@ -293,6 +304,7 @@ watch(confirmingLeave, (open) => {
             </v-btn>
             <v-btn
               v-if="member"
+              ref="articleButton"
               type="button"
               variant="text"
               color="primary"
@@ -377,6 +389,7 @@ watch(confirmingLeave, (open) => {
   />
   <ConfirmDialog
     v-model="confirmingArticle"
+    class="article-confirm"
     message="編集内容を破棄しますか？"
     confirm-label="破棄する"
     danger

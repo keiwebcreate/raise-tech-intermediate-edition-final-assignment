@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { mdiArrowRight, mdiClose } from '@mdi/js'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import type { ComponentPublicInstance } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { newArticleLink } from '@/features/articles/articleLinks'
@@ -66,10 +67,21 @@ function openArticle() {
 }
 
 function discard() {
+  const article = toArticle.value
+  toArticle.value = false
   confirming.value = false
-  if (toArticle.value) openArticle()
+  if (article) openArticle()
   else composer.close()
 }
+
+// 「記事」から出した確認を「キャンセル」や Esc で閉じたら、押したボタンへ戻す
+const articleButton = useTemplateRef<ComponentPublicInstance>('articleButton')
+watch(confirming, async (open) => {
+  if (open || !toArticle.value) return
+  toArticle.value = false
+  await nextTick()
+  ;(articleButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
+})
 </script>
 
 <template>
@@ -106,6 +118,7 @@ function discard() {
             {{ item.label }}
           </v-btn>
           <v-btn
+            ref="articleButton"
             rounded="pill"
             size="small"
             color="primary"
@@ -155,6 +168,18 @@ function discard() {
 }
 .kinds {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+}
+/* 320px でも、3つの種類が1段に収まる間隔にする */
+@media (max-width: 359px) {
+  .head {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .kinds {
+    gap: 4px;
+  }
 }
 </style>
