@@ -1,7 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, identifyUser, onSessionExpired } from '@/shared/api/client'
+import { api, identifyUser, onSessionExpired, onUserChanged } from '@/shared/api/client'
 
 type Sent = { method: string; url: string; headers: Record<string, string>; body: unknown }
 type Reply = { status: number; body?: unknown } | 'network-error'
@@ -102,18 +102,13 @@ describe('api', () => {
   })
 
   describe('アカウントの切り替え', () => {
-    it('verifyUser の GET だけに X-User-Id を付け、指定なし・false の GET は変えない', async () => {
+    it('ログイン中の GET には、verifyUser の指定に関係なく X-User-Id を付ける', async () => {
       userId = 7
       await api.get('/notifications', { verifyUser: true })
       await api.get('/notifications/unread_count', { verifyUser: true })
       await api.get('/posts')
       await api.get('/posts', { verifyUser: false })
-      expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
-        '7',
-        '7',
-        undefined,
-        undefined,
-      ])
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual(['7', '7', '7', '7'])
     })
 
     it('ログインしていなければ verifyUser の GET にもヘッダーを付けない', async () => {
@@ -129,7 +124,7 @@ describe('api', () => {
       expect(sent.map((request) => request.headers['x-user-id'])).toEqual(['7', undefined, '7'])
     })
 
-    it('ログイン中の書き込みだけに X-User-Id を付ける', async () => {
+    it('ログイン中の読み込みと書き込みに X-User-Id を付け、logout には付けない', async () => {
       await api.post('/posts')
       userId = 1
       await api.get('/posts')
@@ -140,11 +135,35 @@ describe('api', () => {
 
       expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
         undefined,
-        undefined,
-        undefined,
+        '1',
+        '1',
         '1',
         '1',
         undefined,
+      ])
+    })
+
+    it('verifyUser のない GET も、401 のあと最初の人の ID で1回だけ送り直す', async () => {
+      userId = 7
+      expiredAccessToken()
+
+      await api.get('/posts')
+
+      expect(urls()).toEqual(['/api/posts', '/api/auth/refresh', '/api/posts'])
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual(['7', undefined, '7'])
+    })
+
+    it('読み込みに付けても、/auth/me と /auth/csrf には付けない', async () => {
+      userId = 7
+
+      await api.get('/auth/me')
+      await api.get('/auth/csrf')
+      await api.get('/posts')
+
+      expect(sent.map((request) => request.headers['x-user-id'])).toEqual([
+        undefined,
+        undefined,
+        '7',
       ])
     })
 
@@ -358,6 +377,70 @@ describe('api', () => {
       await expect(api.request({ method, url })).resolves.toMatchObject({ data: ok.body })
 
       expect(userIds()).toEqual([undefined])
+    })
+  })
+
+  // 別の人に切り替わった古いタブに、画面の上で知らせる（#143）
+  describe('409 USER_CHANGED の知らせ', () => {
+    const MESSAGE = '別のアカウントに切り替わっています。ページを読み込み直してください'
+    const userChanged = {
+      status: 409,
+      body: { code: 'USER_CHANGED', message: MESSAGE, errors: [] },
+    }
+    const changed = vi.fn<(message: string) => void>()
+
+    beforeEach(() => {
+      userId = 7
+      changed.mockClear()
+      onUserChanged(changed)
+      reply = () => userChanged
+    })
+
+    it.each([{}, { verifyUser: false }])(
+      'verifyUser のない GET は、1回だけ知らせて、失敗はそのまま投げる (%j)',
+      async (options) => {
+        await expect(api.get('/posts', options)).rejects.toMatchObject({
+          status: 409,
+          code: 'USER_CHANGED',
+        })
+
+        expect(changed).toHaveBeenCalledExactlyOnceWith(MESSAGE)
+      },
+    )
+
+    it('401 の更新と送り直しのあとの 409 でも、知らせるのは1回', async () => {
+      const replies: Reply[] = [unauthenticated]
+      reply = (request) =>
+        request.url === '/api/auth/refresh' ? { status: 204 } : (replies.shift() ?? userChanged)
+
+      await expect(api.get('/posts')).rejects.toMatchObject({ code: 'USER_CHANGED' })
+
+      expect(urls()).toEqual(['/api/posts', '/api/auth/refresh', '/api/posts'])
+      expect(changed).toHaveBeenCalledExactlyOnceWith(MESSAGE)
+    })
+
+    it('verifyUser の GET は、画面が自分で出すので知らせない', async () => {
+      await expect(api.get('/notifications', { verifyUser: true })).rejects.toMatchObject({
+        code: 'USER_CHANGED',
+      })
+
+      expect(changed).not.toHaveBeenCalled()
+    })
+
+    it.each(['post', 'put', 'patch', 'delete'])('書き込み（%s）では知らせない', async (method) => {
+      await expect(api.request({ method, url: '/posts' })).rejects.toMatchObject({
+        code: 'USER_CHANGED',
+      })
+
+      expect(changed).not.toHaveBeenCalled()
+    })
+
+    it('ほかの code の 409 では知らせない', async () => {
+      reply = () => ({ status: 409, body: { code: 'OTHER', message: 'だめ', errors: [] } })
+
+      await expect(api.get('/posts')).rejects.toMatchObject({ status: 409, code: 'OTHER' })
+
+      expect(changed).not.toHaveBeenCalled()
     })
   })
 

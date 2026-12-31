@@ -20,7 +20,7 @@ export function useImageAttachments(initial: Media[] = []) {
   onScopeDispose(() => (closed = true))
 
   async function add(files: File[]) {
-    if (uploading.value || files.length === 0) return
+    if (closed || uploading.value || files.length === 0) return
     error.value = ''
     if (images.value.length + files.length > IMAGE_MAX_COUNT) {
       error.value = `画像は${IMAGE_MAX_COUNT}枚までです`

@@ -9,7 +9,8 @@ declare module 'axios' {
     retriedAfterCsrf?: boolean
     retriedAfterRefresh?: boolean
     sentBy?: number | null // 送り直すときも、最初に送った利用者の ID
-    // GET でも X-User-Id を付ける（中身が全部その人のものの読み込み。別の人に切り替わっていたら断られる）
+    // 認証の API（/auth/）にも X-User-Id を付ける（退会の2つ）。読み込みでは、別の人に切り替わって
+    // 断られたときの表示を、その画面が自分で出す（onUserChanged には知らせない）
     verifyUser?: boolean
   }
 }
@@ -32,12 +33,12 @@ export function identifyUser(getId: () => number | null) {
 
 api.interceptors.request.use(
   (config) => {
-    // 認証の API は、ログイン中の利用者が変わっても完了させる（verifyUser を付けた退会だけは別）
+    // 認証の API は、ログイン中の利用者が変わっても完了させる（verifyUser を付けた退会だけは別）。
+    // ほかの API は、読み込みも書き込みも、別の人に切り替わっていたらサーバーに断ってもらう
     if (config.url?.startsWith('/auth/') && !config.verifyUser) return config
     if (config.sentBy === undefined) config.sentBy = getUserId()
 
-    const reads = config.method === 'get' || config.method === 'head'
-    if (config.sentBy !== null && (!reads || config.verifyUser)) {
+    if (config.sentBy !== null) {
       config.headers.set('X-User-Id', String(config.sentBy))
     }
     return config
@@ -61,6 +62,13 @@ let sessionExpiredHandler: () => void = () => {}
 // refresh もできなかったとき（ログインの期限切れ）に呼ぶ処理を登録する
 export function onSessionExpired(handler: () => void) {
   sessionExpiredHandler = handler
+}
+
+let userChangedHandler: (message: string) => void = () => {}
+
+// 読み込みが「別の人に切り替わっています」で断られたときに呼ぶ処理を登録する
+export function onUserChanged(handler: (message: string) => void) {
+  userChangedHandler = handler
 }
 
 // 同じ利用者の要求が同時に 401 になったら、refresh は1本にまとめる
@@ -113,6 +121,12 @@ api.interceptors.response.use(
       throw refreshFailure.status === 401 ? toApiError(error) : refreshFailure
     }
 
-    throw toApiError(error)
+    const failure = toApiError(error)
+    // 書き込みと verifyUser の読み込みの失敗は、画面が自分で出す
+    const userChanged = failure.status === 409 && failure.code === 'USER_CHANGED'
+    if (userChanged && config.method === 'get' && !config.verifyUser) {
+      userChangedHandler(failure.message)
+    }
+    throw failure
   },
 )

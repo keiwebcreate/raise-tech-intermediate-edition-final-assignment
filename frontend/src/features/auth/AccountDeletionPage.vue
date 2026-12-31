@@ -203,6 +203,10 @@ function goToSettings() {
             </v-btn>
           </div>
         </v-alert>
+        <!-- 別のタブで人が替わっていても、だれを退会させるのかが分かるように -->
+        <p class="account-name mb-3" data-test="account-name">
+          @{{ auth.user.username }} のアカウントを退会します
+        </p>
         <v-text-field
           v-model="password"
           label="パスワード"
@@ -269,6 +273,9 @@ ul {
 }
 li {
   margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.account-name {
   overflow-wrap: anywhere;
 }
 .name,

@@ -29,4 +29,34 @@ RSpec.describe "PostFileKeys" do
     expect(keys).to contain_exactly(*articles.map(&:header_image_key))
     expect(batches).to eq([ 100, 1 ])
   end
+
+  # その表を読む SQL ごとの、post_id の条件に入った id（1件だけだと、Rails は IN でなく = にする）
+  def post_id_batches(queries, table)
+    queries.grep(/FROM `#{table}`/).map do |sql|
+      ids = sql[/`post_id` IN \(([^)]*)\)/, 1] || sql[/`post_id` = (\d+)/, 1]
+      ids.to_s.split(",").map { |id| Integer(id.strip) }
+    end
+  end
+
+  it "101件は、投稿の画像・動画も記事も100件以下ずつの条件で読み、すべてのキーを集める", :aggregate_failures do
+    user = create(:user)
+    first_image = create(:post_medium, post: create(:post, user: user))
+    first_article = published_article(user: user, header_image_key: "articles/2026/12/first.webp")
+    last_image = create(:post_medium, post: create(:post, user: user))
+    last_article = published_article(user: user, header_image_key: "articles/2026/12/last.webp")
+    # 間の97件は、ない投稿の番号（条件に入る件数だけを増やす）
+    fillers = Array.new(97) { |i| 900_000 + i }
+    post_ids = [ first_image.post_id, first_article.post_id, *fillers, last_image.post_id, last_article.post_id ]
+    keys = nil
+
+    queries = recorded_sql { keys = PostFileKeys.for(post_ids) }
+
+    expect(keys).to contain_exactly(first_image.s3_key, *first_article.image_keys,
+                                    last_image.s3_key, *last_article.image_keys)
+    %w[post_media articles].each do |table|
+      batches = post_id_batches(queries, table)
+      expect(batches.map(&:size)).to all(be <= 100), "#{table} の1回の条件が100件を超える：#{batches.map(&:size)}"
+      expect(batches.flatten.uniq).to match_array(post_ids)
+    end
+  end
 end

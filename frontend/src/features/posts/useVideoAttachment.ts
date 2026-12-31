@@ -28,6 +28,7 @@ export function useVideoAttachment(initial?: Media) {
   let file: File | null = null // もう一度送るときに使う
   let generation = 0 // 今の試みの番号。違う番号の返事・進み具合・失敗は捨てる
   let controller: AbortController | null = null
+  let closed = false // 部品がなくなったあとに、ファイルの選択が届くことがある
 
   // 進んでいる試みをやめる
   function cancel() {
@@ -90,6 +91,7 @@ export function useVideoAttachment(initial?: Media) {
   }
 
   async function add(selected: File) {
+    if (closed) return
     if (video.value && video.value.status !== 'rejected') {
       error.value = ONE_VIDEO_MESSAGE
       return
@@ -119,6 +121,7 @@ export function useVideoAttachment(initial?: Media) {
   }
 
   async function retry() {
+    if (closed) return
     if (video.value?.status !== 'failed' || !file) return
     error.value = ''
     cancel()
@@ -142,7 +145,10 @@ export function useVideoAttachment(initial?: Media) {
   // 人が替わったら、前の人の動画を残さない。返事が届かないことがある（client.ts）ので、待たずに消す
   const auth = useAuthStore()
   watch(() => auth.user?.id, remove, { flush: 'sync' })
-  onScopeDispose(remove)
+  onScopeDispose(() => {
+    closed = true
+    remove()
+  })
 
   // reset は、投稿できたあとに空にする
   return {

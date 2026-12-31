@@ -18,8 +18,10 @@ import PostDialog from '@/features/posts/PostDialog.vue'
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import { fetchProfile, type UserProfile } from '@/features/users/usersApi'
 import { toApiError } from '@/shared/api/errors'
+import { reloadPage } from '@/shared/reload'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useEveryMinute } from '@/shared/useEveryMinute'
+import { useUserChangedStore } from '@/shared/userChangedStore'
 import { useFabGroupStore } from './fabGroupStore'
 import { menuItems, type MenuItem } from './menuItems'
 import { usePageTitleStore } from './pageTitleStore'
@@ -30,6 +32,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const snackbar = useSnackbarStore()
+const userChanged = useUserChangedStore()
 const composer = useComposerStore()
 const pageTitle = usePageTitleStore()
 
@@ -254,6 +257,20 @@ async function logout() {
         </button>
         <h1 v-if="title">{{ title }}</h1>
       </header>
+      <!-- 別のタブで別の人に切り替わった。画面の中の「もう一度読み込む」では直らないので、ここに出す。
+           書きかけの文が消えないように、押すまで読み込み直さない -->
+      <v-alert
+        v-if="userChanged.message"
+        type="error"
+        variant="tonal"
+        class="ma-4"
+        data-test="user-changed"
+      >
+        {{ userChanged.message }}
+        <div class="mt-3">
+          <v-btn variant="outlined" @click="reloadPage">もう一度読み込む</v-btn>
+        </div>
+      </v-alert>
       <slot />
     </div>
 
@@ -332,9 +349,18 @@ async function logout() {
 
     <PostDialog />
     <ReadSuggestionDialog />
-    <v-snackbar v-model="snackbar.visible">{{ snackbar.message }}</v-snackbar>
+    <!-- 出すたびに作り直す。前のお知らせの時計のまま、早く消えないように -->
+    <v-snackbar :key="snackbar.shown" v-model="snackbar.visible">{{ snackbar.message }}</v-snackbar>
   </div>
 </template>
+
+<style>
+/* 下のメニューは固定なので、キーボードで移った所がその下に隠れないようにする
+   （下のメニューがある間だけ） */
+html:has(.layout.mobile .bottom) {
+  scroll-padding-bottom: 72px;
+}
+</style>
 
 <style scoped>
 .layout {

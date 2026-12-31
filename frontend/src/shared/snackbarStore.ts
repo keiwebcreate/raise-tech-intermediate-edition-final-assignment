@@ -7,8 +7,11 @@ import { useAuthStore } from '@/features/auth/authStore'
 export const useSnackbarStore = defineStore('snackbar', () => {
   const message = ref('')
   const visible = ref(false)
+  // 出した回数。表示の部品を作り直して、5秒を数え直すのに使う（同じ文が続いても変わるように、文は使わない）
+  const shown = ref(0)
 
   function show(text: string) {
+    shown.value += 1
     message.value = text
     visible.value = true
   }
@@ -23,5 +26,5 @@ export const useSnackbarStore = defineStore('snackbar', () => {
     { flush: 'sync' },
   )
 
-  return { message, visible, show }
+  return { message, visible, shown, show }
 })

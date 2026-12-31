@@ -11,13 +11,19 @@ import { ApiError } from '@/shared/api/errors'
 
 vi.mock('@/features/auth/authApi')
 
-// 「期限切れ」の知らせを、テストから起こせるようにする
-const client = vi.hoisted(() => ({ expire: () => {} }))
+// 「期限切れ」と「別の人に切り替わった」の知らせを、テストから起こせるようにする
+const client = vi.hoisted(() => ({
+  expire: () => {},
+  userChanged: (() => {}) as (message: string) => void,
+}))
 vi.mock('@/shared/api/client', () => ({
   api: {},
   identifyUser: vi.fn<(getId: () => number | null) => void>(),
   onSessionExpired: (handler: () => void) => {
     client.expire = handler
+  },
+  onUserChanged: (handler: (message: string) => void) => {
+    client.userChanged = handler
   },
 }))
 
@@ -146,6 +152,19 @@ describe('installAuthGuard', () => {
 
     expect(currentPath()).toBe('/signup')
     expect(useAuthStore().sessionExpired).toBe(false)
+  })
+
+  it('別の人に切り替わった知らせが来たら、userChangedStore がその文を持つ（#143）', async () => {
+    const MESSAGE = '別のアカウントに切り替わっています。ページを読み込み直してください'
+    loggedIn()
+    await router.push('/')
+    // 未実装でも、ほかの例が動くように、この例の中で読む
+    const modulePath = '../../../shared/userChangedStore'
+    const { useUserChangedStore } = await import(/* @vite-ignore */ modulePath)
+
+    client.userChanged(MESSAGE)
+
+    expect(useUserChangedStore().message).toBe(MESSAGE)
   })
 
   it('「戻る」で凍った画面が戻ったら確かめ直し、ログアウト済みならログイン画面へ', async () => {

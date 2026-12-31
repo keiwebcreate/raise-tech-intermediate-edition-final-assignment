@@ -650,6 +650,28 @@ describe('PostPage（S-04）', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/'))
   })
 
+  // 消えた投稿のボタンを続けて押しても、2つ前の画面まで戻らない（#143）
+  it('同じ投稿の「消えた」が2回届いても戻るのは1回。別の投稿へ移ったあとは、また戻る', async () => {
+    const { router } = await mountScreen('/posts/1')
+    const back = vi.spyOn(router, 'back').mockImplementation(() => {})
+    router.options.history.state.back = '/'
+
+    emitPostEvent({ type: 'deleted', id: 1 })
+    emitPostEvent({ type: 'deleted', id: 1 })
+    await flushPromises()
+
+    expect(back).toHaveBeenCalledTimes(1)
+
+    await router.push('/posts/2')
+    await flushPromises()
+    router.options.history.state.back = '/posts/1'
+    emitPostEvent({ type: 'deleted', id: 2 })
+    emitPostEvent({ type: 'deleted', id: 2 })
+    await flushPromises()
+
+    expect(back).toHaveBeenCalledTimes(2)
+  })
+
   it('ほかの投稿を消した知らせでは、動かない', async () => {
     const { router, wrapper } = await mountScreen('/posts/1')
 

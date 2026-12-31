@@ -48,7 +48,7 @@ export async function exploreGroups(q: string, cursor: string | null): Promise<C
   return data
 }
 
-// verifyUser は、別のタブで別の人に切り替わっていたら断ってほしい読み込み（退会の前後）にだけ付ける
+// verifyUser は、別の人に切り替わって断られたときの表示を、呼んだ画面が自分で出す読み込みに付ける
 export async function fetchGroup(id: number, options?: { verifyUser?: boolean }): Promise<Group> {
   const { data } = await api.get<Group>(`/groups/${id}`, options)
   return data

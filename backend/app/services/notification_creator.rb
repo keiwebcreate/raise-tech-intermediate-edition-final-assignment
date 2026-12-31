@@ -145,9 +145,12 @@ class NotificationCreator
       group_id: group_id, subject_text: subject_text, created_at: Time.current }
   end
 
-  # dedupe_key のない通知だけ。した人（actor_id）が相手と同じ行は作らない
+  # dedupe_key のない通知だけ。した人（actor_id）が相手と同じ行は作らない。
+  # 相手の id の順に作り、同時に作る処理どうしが待ち合わないようにする（同じ相手の行は、もとの順）
   def self.create_all(rows)
     rows.reject { |attributes| attributes[:recipient_id] == attributes[:actor_id] }
+        .each_with_index.sort_by { |attributes, index| [ attributes[:recipient_id], index ] }
+        .map(&:first)
         .each_slice(BATCH_SIZE) { |batch| Notification.insert_all!(batch) }
   end
   private_class_method :recipient_can_see?, :create, :excerpt, :applications, :event_row, :row, :create_all

@@ -309,6 +309,51 @@ describe('authStore', () => {
         expect(auth.withdrawn).toBe(false)
       },
     )
+
+    // 画面が戻ったときの確かめ直し（recheck）と、ログアウトでも、退会の印を残さない（#143）
+    it('退会を送ったまま recheck() で同じ人になったら、expire() は効く', async () => {
+      const auth = loggedIn()
+      held()
+      void auth.withdraw('password1')
+      vi.mocked(authApi.fetchMe).mockResolvedValue(me)
+      await auth.recheck()
+
+      auth.expire()
+
+      expect(auth.user).toBeNull()
+      expect(auth.sessionExpired).toBe(true)
+    })
+
+    it('退会のあと、recheck() で別の人のログイン中と分かったら、「退会しました」の印は消える', async () => {
+      const auth = loggedIn()
+      await auth.withdraw('password1')
+      vi.mocked(authApi.fetchMe).mockResolvedValue(other)
+
+      await auth.recheck()
+
+      expect(auth.user).toEqual(other)
+      expect(auth.withdrawn).toBe(false)
+    })
+
+    it('退会のあと、recheck() が 401 なら、「退会しました」の印は残る', async () => {
+      const auth = loggedIn()
+      await auth.withdraw('password1')
+      vi.mocked(authApi.fetchMe).mockRejectedValue(unauthenticated)
+
+      await auth.recheck()
+
+      expect(auth.user).toBeNull()
+      expect(auth.withdrawn).toBe(true)
+    })
+
+    it('ログアウトに成功したら、「退会しました」の印は消える', async () => {
+      const auth = loggedIn()
+      await auth.withdraw('password1')
+
+      await auth.logout()
+
+      expect(auth.withdrawn).toBe(false)
+    })
   })
 
   describe('プロフィールを直したあと', () => {

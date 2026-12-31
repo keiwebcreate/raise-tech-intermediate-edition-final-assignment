@@ -25,6 +25,7 @@ const post = shallowRef<PostDetail | null>(null)
 const state = ref<'loading' | 'ready' | 'notFound' | 'failed'>('loading')
 let shownId = 0
 let generation = 0
+let leaving = false // 消えた投稿から戻っている途中。知らせが続けて届いても、戻るのは1回
 
 // 投稿を読んで出す。待つ間に、次の読み込み・別の投稿・新しい知らせがあれば、返事も失敗も使わない
 async function read(id: number) {
@@ -99,6 +100,7 @@ watch(
   (id) => {
     if (id === null) return
     shownId = id
+    leaving = false // 投稿から投稿へ移るときは、同じ部品が使い回される
     void load()
   },
   { immediate: true },
@@ -130,7 +132,10 @@ onPostEvent((event) => {
   if (event.type === 'updated' && event.post.id === post.value?.id) {
     showUpdated(event.post, post.value)
   }
-  if (event.type === 'deleted' && event.id === post.value?.id) void goBack()
+  if (event.type === 'deleted' && event.id === post.value?.id && !leaving) {
+    leaving = true
+    void goBack()
+  }
 })
 </script>
 

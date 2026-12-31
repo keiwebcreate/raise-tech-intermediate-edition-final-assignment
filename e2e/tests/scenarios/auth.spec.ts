@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext } from '@playwright/test'
 
+import { createGroup, groupCard, newWord } from '../../fixtures/groups.ts'
 import { openFromMenu, saveButton } from '../../fixtures/profile.ts'
 import { expectHome, fillLogin, fillSignup, logout, newUser, signUp } from '../../fixtures/user.ts'
 
@@ -44,6 +45,27 @@ test('ログアウトするとログイン画面へ。「戻る」でも中は�
 
   await expect(page.getByRole('heading', loginHeading)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'ホーム', exact: true })).toHaveCount(0)
+})
+
+test('ログアウトを押してからログイン画面が出るまで、認証のほかは読みに行かない', async ({
+  page,
+}) => {
+  await signUp(page)
+  // ホームの最初の読み込みが終わってから、数え始める
+  await page.goto('/', { waitUntil: 'networkidle' })
+  await expectHome(page)
+
+  const requested: string[] = []
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url())
+    if (pathname.startsWith('/api/')) requested.push(`${request.method()} ${pathname}`)
+  })
+
+  await logout(page)
+
+  // 数えられていること（ログアウトの要求が見えている）
+  expect(requested).toContain('POST /api/auth/logout')
+  expect(requested.filter((line) => !line.includes(' /api/auth/'))).toEqual([])
 })
 
 test('ログインすると、開こうとしていた画面へ戻る', async ({ page }) => {
@@ -97,6 +119,39 @@ test('別のタブで人が替わると、前の人のプロフィール入力�
 
   await openFromMenu(other, '設定')
   await expect(other.getByLabel('表示名', { exact: true })).toHaveValue(nextUser.displayName)
+})
+
+test('別のタブで人が替わると、前のタブで画面を移っても、新しい人の中身は出ない', async ({
+  page,
+  context,
+}) => {
+  await signUp(page)
+  // もう1つのタブで、別の人に入れ替わって、その人だけの中身（参加中のグループ）を作る
+  const other = await context.newPage()
+  await other.goto('/')
+  await expectHome(other)
+  await logout(other)
+  const nextUser = await signUp(other, { ...newUser(), displayName: '次の利用者' })
+  const groupName = newWord()
+  await createGroup(other, { name: groupName })
+
+  // 開き直さず、メニューから移る
+  await page.getByRole('link', { name: 'グループ', exact: true }).click()
+
+  const alert = page.locator('[data-test="user-changed"]')
+  await expect(alert).toHaveRole('alert')
+  await expect(alert).toContainText(
+    '別のアカウントに切り替わっています。ページを読み込み直してください',
+  )
+  await expect(page).toHaveURL('/groups?tab=joined')
+  await expect(groupCard(page, groupName)).toHaveCount(0)
+  await expect(page.getByText(nextUser.displayName)).toHaveCount(0)
+
+  // 読み込み直すと、新しい人の画面になる（上で出なかった中身が、ここでは出る）
+  await alert.getByRole('button', { name: 'もう一度読み込む' }).click()
+
+  await expect(groupCard(page, groupName)).toBeVisible()
+  await expect(alert).toHaveCount(0)
 })
 
 test('アクセストークンが切れても、開き直すとログインが続く', async ({ page, context }) => {
