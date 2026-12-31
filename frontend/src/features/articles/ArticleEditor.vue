@@ -6,7 +6,7 @@ import {
   mdiImagePlusOutline,
   mdiPlus,
 } from '@mdi/js'
-import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth/authStore'
@@ -291,6 +291,13 @@ const numbers = new Intl.NumberFormat('ja-JP')
 
 const previewing = ref(false)
 const preview = computed(() => (previewing.value ? toPreview(currentDraft()) : null))
+// プレビューの間は書く欄が隠れる。出す場所が外れたら書く欄へ戻して、赤い字を見せる
+watch(
+  () => placeField.value?.droppedFrom,
+  (now, before) => {
+    if (before === undefined && now !== undefined) previewing.value = false
+  },
+)
 
 // ---- 公開・保存 ----
 
@@ -312,6 +319,16 @@ const sendDisabled = computed(
 // （開いている間に読み込みが終わって変わっても、見せた所と違う所へ公開しない）
 const confirmOpen = ref(false)
 const asked = shallowRef<GroupOption | null>(null)
+// 確認を開くときに出す場所が外れていたら、そのグループの名前（分からなければ空の文字）
+const askedDropped = ref<string>()
+const confirmMessage = computed(() => {
+  const from = askedDropped.value
+  if (from === undefined) {
+    return `この記事を公開しますか？（出す場所：${asked.value?.name ?? '自分のタイムライン'}）`
+  }
+  const name = from ? `「${from}」` : '選んでいたグループ'
+  return `${name}には公開できません。自分のタイムラインに公開すると、ログインしている人全員が見られます。公開しますか？`
+})
 const requestKey = createRequestKey()
 
 const articleInput = (): ArticleInput => ({
@@ -325,6 +342,7 @@ function onSubmit() {
   if (sendDisabled.value || !check()) return
   if (editing) return save()
   asked.value = place.value
+  askedDropped.value = placeField.value?.droppedFrom
   confirmOpen.value = true
 }
 
@@ -397,8 +415,15 @@ async function publish() {
     async () => {
       const input = { ...articleInput(), groupId }
       // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
+      // 番号を作るもとに draftId は入れない。公開できたのに返事が途切れ、押し直すときに
+      // 下書きがもうなくても、同じ番号でサーバーが前の記事を返せる
+      const id = draftId.value
       const created = await request(groupId, () =>
-        createArticle({ ...input, requestKey: requestKey.keyFor(input) }),
+        createArticle({
+          ...input,
+          ...(id !== null && { draftId: id }),
+          requestKey: requestKey.keyFor(input),
+        }),
       )
       saved.value = true
       confirmOpen.value = false
@@ -819,7 +844,7 @@ async function save() {
     <BookPickerDialog v-model="pickingBook" @pick="book = $event" />
     <ConfirmDialog
       :model-value="confirmOpen"
-      :message="`この記事を公開しますか？（出す場所：${asked?.name ?? '自分のタイムライン'}）`"
+      :message="confirmMessage"
       confirm-label="公開する"
       :loading="submitting"
       @update:model-value="cancelConfirm"
