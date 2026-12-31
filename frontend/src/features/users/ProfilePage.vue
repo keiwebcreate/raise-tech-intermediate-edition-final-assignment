@@ -3,6 +3,7 @@ import { mdiCalendarBlankOutline, mdiLock } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { ARTICLE_DRAFTS_PATH } from '@/features/articles/articleLinks'
 import { fetchUserArticles } from '@/features/articles/articlesApi'
 import { useAuthStore } from '@/features/auth/authStore'
 import BookCover from '@/features/books/BookCover.vue'
@@ -347,6 +348,14 @@ function onRemoved(bookId: number) {
         role="tabpanel"
         aria-labelledby="profile-tab-articles"
       >
+        <RouterLink
+          v-if="profile.isMe && (profile.draftCount ?? 0) >= 1"
+          :to="ARTICLE_DRAFTS_PATH"
+          class="draft-count"
+          data-test="draft-count"
+        >
+          下書き（{{ profile.draftCount }}件）
+        </RouterLink>
         <PostList
           :status="articleStatus"
           :items="articles"
@@ -489,6 +498,12 @@ function onRemoved(bookId: number) {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+.draft-count {
+  display: block;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgb(var(--v-theme-primary));
 }
 .filters {
   display: flex;

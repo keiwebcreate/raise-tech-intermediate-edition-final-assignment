@@ -13,12 +13,13 @@ export type UserListItem = {
   bio: string | null
 }
 
-// プロフィール（profile.md 7.1、形は detailed-design.md 3.1）。draftCount は記事の機能で足す
+// プロフィール（profile.md 7.1、形は detailed-design.md 3.1）
 export type UserProfile = UserListItem & {
   joinedAt: string
   followingCount: number
   followerCount: number
   readCount: number
+  draftCount: number | null // 記事の下書きの数。自分のプロフィールでだけ入る
 }
 
 export async function fetchProfile(username: string): Promise<UserProfile> {
