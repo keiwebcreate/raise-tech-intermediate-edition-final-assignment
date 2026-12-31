@@ -15,6 +15,7 @@ import { fillEvent } from '../../events/__tests__/fillEvent'
 import { copyDraft, copyFields, COPY_MESSAGE } from '../../events/__tests__/copyFixtures'
 import EventFields from '@/features/events/EventFields.vue'
 import * as postsApi from '@/features/posts/postsApi'
+import { ApiError } from '@/shared/api/errors'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { body, click } from '../../../shared/__tests__/mountScreen'
 import { book } from '../../books/__tests__/fixtures'
@@ -367,6 +368,38 @@ describe('PostDialog（M-01）', () => {
       expect(composer.target).toBeNull()
       expect(postsApi.createPost).not.toHaveBeenCalled()
     })
+    // 外れたグループを引き継ぐと、記事の画面でも「投稿できません」を知らせられる
+    it.each(['開いたとき', '投稿が409', '複製'] as const)(
+      'グループが外れてから（%s）記事へ移ると、そのグループの番号を引き継ぐ',
+      async (source) => {
+        vi.mocked(fetchPostableGroups).mockResolvedValue(source === '投稿が409' ? [openGroup] : [])
+        const { composer, open, type, router } = await setup()
+        if (source === '開いたとき') await open(() => composer.openNew({ group: openGroup }))
+        else if (source === '複製')
+          await open(() =>
+            composer.openNew({
+              dropped: { id: openGroup.id, from: openGroup.name, message: COPY_MESSAGE },
+            }),
+          )
+        else {
+          vi.mocked(postsApi.createPost).mockRejectedValue(
+            new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません'),
+          )
+          await open(() => composer.openNew({ group: openGroup }))
+          await type('本文')
+          vi.mocked(fetchPostableGroups).mockResolvedValue([])
+          await body().get('form').trigger('submit')
+          await flushPromises()
+        }
+        expect(body().find('[data-test="place-dropped"]').exists()).toBe(true)
+        await click('[data-test="kind-article"]')
+        if (source === '投稿が409') await click('[data-test="confirm"]')
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe('/articles/new?group=5'),
+        )
+        expect(composer.target).toBeNull()
+      },
+    )
     it('編集では記事の入口がない', async () => {
       const { composer, open } = await setup()
       await open(() => composer.openEdit(post()))

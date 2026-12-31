@@ -4,11 +4,15 @@ import {
   addBlock,
   addImageBlock,
   createArticle,
+  createDraft,
+  openDrafts,
+  saveDraft,
   openArticle,
   openArticleEditor,
   publishArticle,
   uploadArticleImage,
 } from '../../fixtures/articles.ts'
+import { draftThenLeave } from '../../fixtures/article-drafts.ts'
 
 import {
   deletionSection,
@@ -350,6 +354,44 @@ async function openLongArticleEditor(page: Page) {
 }
 
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: '記事を書く（下書きを保存したあと）',
+    open: async (page) => {
+      await signUp(page)
+      await openArticleEditor(page)
+      await page
+        .getByRole('textbox', { name: '題名', exact: true })
+        .fill('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(2))
+      await page.getByRole('textbox', { name: '段落', exact: true }).fill(longText())
+      await saveDraft(page)
+    },
+  },
+  {
+    name: '記事の下書き一覧',
+    open: async (page) => {
+      await signUp(page)
+      await createDraft(page, {
+        title: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(2),
+        blocks: [{ type: 'paragraph', text: longText() }],
+      })
+      await createDraft(page, { title: '', blocks: [] })
+      await openDrafts(page)
+    },
+  },
+  {
+    name: '記事の下書き一覧（0件）',
+    open: async (page) => {
+      await signUp(page)
+      await openDrafts(page)
+    },
+  },
+  {
+    name: '記事を書く（抜けたグループの下書き）',
+    open: async (page) => {
+      test.slow()
+      await draftThenLeave(page)
+    },
+  },
   {
     name: '記事を書く（5種類のブロック）',
     open: openLongArticleEditor,

@@ -52,7 +52,9 @@ export function useEventCopy(options: { onOpen?: (postId: number) => void } = {}
     // 元のグループに投稿できなければ、自分のタイムラインにして、そのことを出す
     const place =
       group &&
-      (groupPostable ? { group } : { dropped: { from: group.name, message: COPY_DROPPED_MESSAGE } })
+      (groupPostable
+        ? { group }
+        : { dropped: { id: group.id, from: group.name, message: COPY_DROPPED_MESSAGE } })
     composer.openNew({
       kind: 'event',
       content,

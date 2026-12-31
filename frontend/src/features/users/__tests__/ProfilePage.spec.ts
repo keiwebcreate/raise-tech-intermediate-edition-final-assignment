@@ -28,6 +28,11 @@ const { fetchUserArticles } = vi.hoisted(() => ({
     vi.fn<(username: string, cursor: string | null) => Promise<CursorPage<Post>>>(),
 }))
 vi.mock('@/features/articles/articlesApi', () => ({ fetchUserArticles }))
+// 「下書き（3件）」を押すと、下書きの一覧へ移る
+const { fetchArticleDrafts } = vi.hoisted(() => ({
+  fetchArticleDrafts: vi.fn<() => Promise<unknown[]>>(),
+}))
+vi.mock('@/features/articles/articleDraftsApi', () => ({ fetchArticleDrafts }))
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
@@ -48,6 +53,7 @@ const profile = (values: Partial<usersApi.UserProfile> = {}): usersApi.UserProfi
   readCount: 25,
   followingCount: 12,
   followerCount: 34,
+  draftCount: 0,
   ...values,
 })
 const shelf = (items: bookshelfApi.BookshelfEntry[], nextCursor: string | null = null) => ({
@@ -91,6 +97,55 @@ describe('プロフィール（S-05）', () => {
     ): CursorPage<Post> => ({ items, nextCursor })
     beforeEach(() => fetchUserArticles.mockResolvedValue(page()))
     afterEach(() => vi.restoreAllMocks())
+
+    it.each([1, 3, 20])('自分の下書きが %i件なら、一覧の上に「下書き（n件）」', async (count) => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ draftCount: count }))
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      const link = wrapper.get('[data-test="draft-count"]')
+      expect(link.text()).toBe(`下書き（${count}件）`)
+      expect(link.attributes('href')).toBe('/articles/drafts')
+      expect(wrapper.get('#profile-tabpanel').element.contains(link.element)).toBe(true)
+      expect(
+        link.element.compareDocumentPosition(wrapper.get('article').element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+
+    it('記事が0件でも、下書きがあれば出す', async () => {
+      fetchUserArticles.mockResolvedValue(page([]))
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ draftCount: 3 }))
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      expect(wrapper.get('[data-test="draft-count"]').text()).toBe('下書き（3件）')
+      expect(wrapper.text()).toContain('まだ記事がありません')
+    })
+
+    it('「下書き（3件）」を押すと、下書きの一覧へ移る', async () => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ draftCount: 3 }))
+      fetchArticleDrafts.mockResolvedValue([])
+      const { router } = await mountScreen('/users/taro?tab=articles')
+      await click('[data-test="draft-count"]')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/drafts'))
+      await vi.waitFor(() => expect(fetchArticleDrafts).toHaveBeenCalled())
+    })
+
+    it.each([
+      ['0件', { draftCount: 0 }],
+      ['null', { draftCount: null }],
+      ['他人', { draftCount: 3, isMe: false }],
+    ] as const)('下書きの数は、%s では出さない', async (_name, values) => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile(values))
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      expect(wrapper.find('[data-test="article-title"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="draft-count"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('下書き（')
+    })
+
+    it.each(['posts', 'bookshelf'])('下書きの数は、%s のタブでは出さない', async (tab) => {
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ draftCount: 3 }))
+      const { wrapper } = await mountScreen(`/users/taro?tab=${tab}`)
+      expect(wrapper.find('[role="tabpanel"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="draft-count"]').exists()).toBe(false)
+    })
 
     it('タブの順は投稿・記事・本棚で、記事の URL を直接開くと記事だけを読む', async () => {
       const { wrapper } = await mountScreen('/users/taro?tab=articles')

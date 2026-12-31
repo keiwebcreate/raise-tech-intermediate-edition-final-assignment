@@ -1,4 +1,5 @@
 import { countCharacters, hasVisibleCharacter, trimContent } from '@/shared/text'
+import type { SavedArticleDraft } from './articleDraftsApi'
 import type { ArticleBlock, ArticleBlockInput, ArticleDetail } from './articlesApi'
 import { createImageSlot, type ImageSlot } from './imageSlot'
 
@@ -56,17 +57,49 @@ function fromBlock(block: ArticleBlock): DraftBlock | null {
   }
 }
 
-// 編集で開くとき
-export function fromArticle(article: ArticleDetail): ArticleDraft | null {
-  const blocks: DraftBlock[] = []
-  for (const block of article.blocks) {
+function fromBlocks(blocks: ArticleBlock[]): DraftBlock[] | null {
+  const drafts: DraftBlock[] = []
+  for (const block of blocks) {
     const draft = fromBlock(block)
     if (!draft) return null
-    blocks.push(draft)
+    drafts.push(draft)
   }
+  return drafts
+}
+
+// 編集で開くとき
+export function fromArticle(article: ArticleDetail): ArticleDraft | null {
+  const blocks = fromBlocks(article.blocks)
+  if (!blocks) return null
   const key = article.headerImageKey
   const header = createImageSlot(key ? { key, url: article.headerImageUrl ?? '' } : null)
   return { title: article.title, header, blocks }
+}
+
+// 下書きの続きを書くとき。保存で空のブロックは除かれるので、0個なら空の段落を1つ入れる
+export function fromSavedDraft(saved: SavedArticleDraft): ArticleDraft | null {
+  const blocks = fromBlocks(saved.blocks)
+  if (!blocks) return null
+  return {
+    title: saved.title,
+    header: createImageSlot(saved.headerImage),
+    blocks: blocks.length > 0 ? blocks : [newBlock('paragraph')],
+  }
+}
+
+// 保存すると画像の置き場が変わるので、返事のキーと URL に入れ替える。
+// 画像のブロックは上から順に対応させる。入れ物の image だけを替え、ほかは変えない
+export function applySavedImages(draft: ArticleDraft, saved: SavedArticleDraft): void {
+  if (draft.header.image && saved.headerImage) draft.header.image = { ...saved.headerImage }
+
+  const slots = draft.blocks.flatMap((block) => (block.type === 'image' ? [block.slot] : []))
+  const images = saved.blocks.flatMap((block) =>
+    block.type === 'image' ? [{ key: block.imageKey, url: block.imageUrl }] : [],
+  )
+  if (slots.length !== images.length) return
+  slots.forEach((slot, index) => {
+    slot.image = images[index]!
+  })
 }
 
 export function listItems(text: string): string[] {
@@ -117,11 +150,16 @@ function blockError(block: DraftBlock): string | null {
   return block.slot.error || '画像・動画が見つかりません。選び直してください'
 }
 
-// キーと順はサーバーと同じ（title → blocks → blocks.{番号}）。文言は article.md 5章
-export function validateArticle(title: string, blocks: DraftBlock[]): Record<string, string> {
+// キーと順はサーバーと同じ（title → blocks → blocks.{番号}）。文言は article.md 5章。
+// draft は下書きの保存。題名と本文は空でもよいが、上限と画像のないブロックは同じように止める
+export function validateArticle(
+  title: string,
+  blocks: DraftBlock[],
+  options?: { draft?: boolean },
+): Record<string, string> {
   const errors: Record<string, string> = {}
 
-  if (!hasVisibleCharacter(title)) errors.title = '題名を入力してください'
+  if (!options?.draft && !hasVisibleCharacter(title)) errors.title = '題名を入力してください'
   else if (countCharacters(trimContent(title)) > TITLE_MAX) {
     errors.title = '題名は100文字以内で入力してください'
   }
@@ -137,7 +175,9 @@ export function validateArticle(title: string, blocks: DraftBlock[]): Record<str
   })
 
   const blocksFailed = Object.keys(errors).some((key) => key.startsWith('blocks'))
-  if (!blocksFailed && countBody(blocks) === 0) errors.blocks = '本文を入力してください'
+  if (!options?.draft && !blocksFailed && countBody(blocks) === 0) {
+    errors.blocks = '本文を入力してください'
+  }
   return errors
 }
 

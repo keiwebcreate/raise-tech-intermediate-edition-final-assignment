@@ -18,9 +18,13 @@ import {
   validateArticle,
   snapshot,
   toPreview,
+  fromSavedDraft,
+  applySavedImages,
+  type ArticleDraft,
   type DraftBlock,
 } from '../articleForm'
-import { articleDetail, draftBlocks } from './fixtures'
+import type { SavedArticleDraft } from '../articleDraftsApi'
+import { articleDetail, draftBlocks, savedDraft } from './fixtures'
 
 const paragraph = (text: string, id = 1): DraftBlock => ({ id, type: 'paragraph', text })
 const image = (caption = '', id = 2): DraftBlock => ({
@@ -247,5 +251,131 @@ describe('記事の入力を計算する', () => {
     const preview = toPreview({ ...emptyDraft(), blocks: [paragraph(' '), paragraph(' 本文 ')] })
     expect(preview.title).toBe('（題名なし）')
     expect(preview.blocks).toEqual([{ type: 'paragraph', text: '本文' }])
+  })
+
+  describe('下書き', () => {
+    it('詳細の5種類・見出し画像を、書く画面の形にする', () => {
+      const saved = savedDraft()
+      const draft = fromSavedDraft(saved)
+      expect(draft).not.toBeNull()
+      expect(draft!.title).toBe(saved.title)
+      expect(draft!.header).toMatchObject({ image: saved.headerImage, uploading: false, error: '' })
+      expect(toBlockInputs(draft!.blocks)).toEqual([
+        { type: 'heading', text: '下書きの見出し' },
+        { type: 'paragraph', text: '下書きの段落' },
+        { type: 'quote', text: '下書きの引用' },
+        { type: 'list', items: ['一つ目', '二つ目'] },
+        { type: 'image', imageKey: 'drafts/1/a.webp', caption: '下書きの画像' },
+      ])
+      expect(new Set(draft!.blocks.map((block: DraftBlock) => block.id)).size).toBe(5)
+    })
+    it('見出し画像がなければ、空の入れ物', () => {
+      expect(fromSavedDraft(savedDraft({ headerImage: null }))!.header.image).toBeNull()
+    })
+    it('ブロックが0個なら、空の段落を1つ入れる', () => {
+      expect(fromSavedDraft(savedDraft({ title: '', blocks: [] }))!.blocks).toEqual([
+        { id: expect.any(Number), type: 'paragraph', text: '' },
+      ])
+    })
+    it('知らない種類があれば、落とさず null', () => {
+      const unknown = { type: 'future', text: '残すべき本文' } as unknown as ArticleBlock
+      expect(fromSavedDraft(savedDraft({ blocks: [unknown] }))).toBeNull()
+    })
+
+    it.each(['', ' \n　'])('下書きの確かめは、題名と本文が %j でもよい', (text) => {
+      expect(validateArticle(text, [paragraph(text)], { draft: true })).toEqual({})
+    })
+    it('下書きの確かめは、ブロックが0個でもよい', () => {
+      expect(validateArticle('', [], { draft: true })).toEqual({})
+    })
+    it.each(limits)('下書きでも $name の上限は守る', ({ max, key, message, make }) => {
+      const exact = make(max)
+      expect(validateArticle(exact.title, exact.blocks, { draft: true })).toEqual({})
+      const over = make(max + 1)
+      expect(validateArticle(over.title, over.blocks, { draft: true })).toEqual({ [key]: message })
+    })
+    it('下書きでも、画像のないブロックは止める', () => {
+      const broken = image()
+      if (broken.type !== 'image') throw new Error('画像の見本')
+      broken.slot.image = null
+      expect(validateArticle('', [broken], { draft: true })).toEqual({
+        'blocks.0': '画像・動画が見つかりません。選び直してください',
+      })
+    })
+    it.each([undefined, {}, { draft: false }])(
+      '指定が %j なら、今までどおり題名と本文が必須',
+      (options) => {
+        expect(validateArticle('', [paragraph('')], options)).toEqual({
+          title: '題名を入力してください',
+          blocks: '本文を入力してください',
+        })
+      },
+    )
+
+    // 画面の下書き：画像の間と前に、空のブロックがある
+    const screenDraft = (): ArticleDraft => {
+      const draft = emptyDraft()
+      draft.title = '題'
+      draft.header.image = { key: 'temporary/header.webp', url: 'https://s3.example/tmp-header' }
+      draft.blocks = [paragraph('', 31), image(' 一枚目 ', 32), paragraph(' ', 33), image('', 34)]
+      return draft
+    }
+    const movedImage = (name: string, caption: string): ArticleBlock => ({
+      type: 'image',
+      imageKey: `drafts/1/${name}.webp`,
+      imageUrl: `https://s3.example/drafts/${name}`,
+      caption,
+    })
+    const response = (values: Partial<SavedArticleDraft> = {}) =>
+      savedDraft({
+        headerImage: { key: 'drafts/1/header.webp', url: 'https://s3.example/drafts/header' },
+        blocks: [movedImage('32', '一枚目'), movedImage('34', '')],
+        ...values,
+      })
+    const texts = (draft: ArticleDraft) =>
+      draft.blocks.map((block: DraftBlock) => [
+        block.id,
+        block.type,
+        block.type === 'image' ? block.caption : block.text,
+      ])
+
+    it('保存の返事のキーと URL を、画像のブロックへ上から順に入れる。ほかは変えない', () => {
+      const draft = screenDraft()
+      const before = texts(draft)
+      const slots = draft.blocks.map((block) => (block.type === 'image' ? block.slot : null))
+      const header = draft.header
+      applySavedImages(draft, response())
+      expect(
+        draft.blocks.map((block) => (block.type === 'image' ? block.slot.image : null)),
+      ).toEqual([
+        null,
+        { key: 'drafts/1/32.webp', url: 'https://s3.example/drafts/32' },
+        null,
+        { key: 'drafts/1/34.webp', url: 'https://s3.example/drafts/34' },
+      ])
+      expect(draft.header.image).toEqual({
+        key: 'drafts/1/header.webp',
+        url: 'https://s3.example/drafts/header',
+      })
+      expect(texts(draft)).toEqual(before)
+      // 入れ物は同じものを持ち続ける（中の image だけを替える）
+      expect(draft.header).toBe(header)
+      draft.blocks.forEach((block, index) =>
+        expect(block.type === 'image' ? block.slot : null).toBe(slots[index]),
+      )
+    })
+    it('見出し画像を付けていなければ、見出し画像には何もしない', () => {
+      const draft = screenDraft()
+      draft.header.image = null
+      applySavedImages(draft, response())
+      expect(draft.header.image).toBeNull()
+    })
+    it('画像の数が違えば、ブロックには何もしない', () => {
+      const draft = screenDraft()
+      applySavedImages(draft, response({ blocks: [movedImage('32', '一枚目')] }))
+      expect(
+        draft.blocks.flatMap((block) => (block.type === 'image' ? [block.slot.image?.key] : [])),
+      ).toEqual(['temporary/32.webp', 'temporary/34.webp'])
+    })
   })
 })

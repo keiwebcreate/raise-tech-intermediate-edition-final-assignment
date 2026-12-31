@@ -33,9 +33,9 @@ export type ArticleInput = {
   bookId: number | null
 }
 
-// 公開。groupId は必ず渡す（省くと、サーバーは全員に公開する）
+// 公開。groupId は必ず渡す（省くと、サーバーは全員に公開する）。下書きから公開するときは draftId も渡す
 export async function createArticle(
-  input: ArticleInput & { groupId: number | null; requestKey: string },
+  input: ArticleInput & { groupId: number | null; requestKey: string; draftId?: number },
 ): Promise<Post> {
   const { data } = await api.post<Post>('/articles', input)
   return data

@@ -1,7 +1,8 @@
 import type { JoinPolicy } from '@/features/groups/groupsApi'
 
-// 出す場所が「自分のタイムライン」に戻ったこと。from は外れたグループの名前
-export type DroppedPlace = { from: string; message: string }
+// 出す場所が「自分のタイムライン」に戻ったこと。from は外れたグループの名前、
+// id はその番号（記事を書く画面へ引き継ぐ。分からなければ省く）
+export type DroppedPlace = { id?: number; from: string; message: string }
 export const COPY_DROPPED_MESSAGE =
   '元のグループには投稿できないため、出す場所を『自分のタイムライン』にしました'
 // 選んでいたグループが使えなくなったとき

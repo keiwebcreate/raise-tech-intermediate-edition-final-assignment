@@ -11,6 +11,8 @@ import {
   mdiCogOutline,
   mdiFileDocumentEdit,
   mdiFileDocumentEditOutline,
+  mdiFileDocumentMultiple,
+  mdiFileDocumentMultipleOutline,
   mdiHome,
   mdiHomeOutline,
   mdiMagnify,
@@ -93,6 +95,14 @@ export function menuItems(username: string): MenuItem[] {
       drawerOnly: true,
       icon: mdiFileDocumentEditOutline,
       activeIcon: mdiFileDocumentEdit,
+    },
+    {
+      label: '記事の下書き',
+      to: '/articles/drafts',
+      path: '/articles/drafts',
+      mobile: 'drawer',
+      icon: mdiFileDocumentMultipleOutline,
+      activeIcon: mdiFileDocumentMultiple,
     },
     {
       label: '設定',

@@ -112,3 +112,37 @@ export async function publishArticle(page: Page) {
   await expect(page.locator('[data-test="article-body"]')).toBeVisible()
   return new URL(page.url()).pathname
 }
+
+export async function saveDraft(page: Page) {
+  const reply = page.waitForResponse(
+    (response) =>
+      /^\/api\/articles\/drafts(?:\/\d+)?$/.test(new URL(response.url()).pathname) &&
+      ['POST', 'PATCH'].includes(response.request().method()),
+  )
+  await page.locator('[data-test="save-draft"]').click()
+  expect([200, 201]).toContain((await reply).status())
+  await expect(page.getByText('下書きを保存しました', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/\/articles\/drafts\/\d+\/edit$/)
+  await expect(page.locator('[data-test="saved-at"]')).toBeVisible()
+  return Number(new URL(page.url()).pathname.split('/')[3])
+}
+
+export async function openDrafts(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole('button', { name: 'メニューを開く', exact: true }).click()
+  }
+  await page.getByRole('link', { name: '記事の下書き', exact: true }).click()
+  await expect(page).toHaveURL('/articles/drafts')
+  await expect(page.locator('[data-test="draft"], [data-test="no-drafts"]').first()).toBeVisible()
+}
+
+export async function createDraft(page: Page, input: ArticleInput) {
+  const response = await page.request.post('http://localhost:5175/api/articles/drafts', {
+    headers: await csrfHeaders(page),
+    data: { groupId: null, ...input },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+  const saved: { id: number; title: string; group: { id: number } | null } = await response.json()
+  expect(saved.title).toBe(input.title)
+  return saved
+}

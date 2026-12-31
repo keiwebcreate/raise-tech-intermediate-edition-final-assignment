@@ -52,7 +52,7 @@ describe('ArticleNewPage（公開）', () => {
     await flushPromises()
   }
 
-  it('ログイン必須の専用ルートで空の段落1つ。下書きのボタンはない', async () => {
+  it('ログイン必須の専用ルートで空の段落1つ。下書きのボタンはあり、保存した時刻は出ない', async () => {
     const { wrapper, router } = await openEditor()
     expect(wrapper.findComponent(ArticleNewPage).exists()).toBe(true)
     expect(router.currentRoute.value.name).toBe('article-new')
@@ -60,8 +60,9 @@ describe('ArticleNewPage（公開）', () => {
     expect(blocks()).toHaveLength(1)
     expect(textOfFirstBlock()).toBe('')
     expect(body().get<HTMLInputElement>('input[name="title"]').element.value).toBe('')
-    expect(body().text()).not.toContain('下書き保存')
-    expect(body().text()).not.toContain('下書きの一覧')
+    expect(body().text()).toContain('下書き保存')
+    expect(body().text()).toContain('下書きの一覧')
+    expect(body().text()).not.toContain('に保存')
     expect(body().get('form').attributes('novalidate')).toBeDefined()
     expect(
       body()
@@ -437,5 +438,86 @@ describe('ArticleNewPage（公開）', () => {
     await writeArticle()
     await confirmPublish()
     expect(articlesApi.createArticle).toHaveBeenCalledWith(expect.objectContaining({ groupId: 5 }))
+  })
+  it('下書きを保存していない公開には draftId を付けない', async () => {
+    await openEditor()
+    await writeArticle()
+    await confirmPublish()
+    expect(articlesApi.createArticle).toHaveBeenCalledTimes(1)
+    expect(Object.hasOwn(vi.mocked(articlesApi.createArticle).mock.calls[0]![0], 'draftId')).toBe(
+      false,
+    )
+  })
+
+  // グループが外れているときは、全員に公開することを強い文で確かめる
+  const strong = (name: string) =>
+    `${name}には公開できません。自分のタイムラインに公開すると、ログインしている人全員が見られます。公開しますか？`
+  it.each([
+    ['一覧にない', '「SF 読書会」'],
+    ['メンバーでない', '「SF 読書会」'],
+    ['グループが404', '選んでいたグループ'],
+  ] as const)('外れているとき（%s）は、強い確認の文', async (source, name) => {
+    if (source === 'メンバーでない')
+      vi.mocked(groupsApi.fetchGroup).mockResolvedValue(group({ myStatus: null }))
+    if (source === 'グループが404')
+      vi.mocked(groupsApi.fetchGroup).mockRejectedValue(
+        new ApiError(404, 'GROUP_NOT_FOUND', '失敗'),
+      )
+    const { router } = await openEditor('/articles/new?group=5')
+    await writeArticle()
+    await click('[data-test="submit-article"]')
+    expect(theConfirm().text()).toContain(strong(name))
+    expect(theConfirm().text()).not.toContain('この記事を公開しますか？')
+    await theConfirm().get('[data-test="confirm"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/42'))
+    expect(articlesApi.createArticle).toHaveBeenCalledWith(
+      expect.objectContaining({ groupId: null }),
+    )
+  })
+  it('外れたあとグループを選び直せば、今の確認の文', async () => {
+    vi.mocked(groupsApi.fetchGroup).mockResolvedValue(group({ myStatus: null }))
+    vi.mocked(groupsApi.fetchPostableGroups).mockResolvedValue([
+      { ...openGroup, id: 8, name: '次の会' },
+    ])
+    const { wrapper, router } = await openEditor('/articles/new?group=5')
+    await choosePlace(wrapper, '次の会')
+    await writeArticle()
+    await click('[data-test="submit-article"]')
+    expect(theConfirm().text()).toContain('この記事を公開しますか？（出す場所：次の会）')
+    expect(theConfirm().text()).not.toContain('には公開できません')
+    await theConfirm().get('[data-test="confirm"]').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/42'))
+  })
+
+  // プレビューの間は書く欄が隠れるので、外れたら書く欄へ戻して赤い字を見せる
+  function expectDroppedIsVisible() {
+    expect(body().find('[data-test="article-body"]').exists()).toBe(false)
+    expect(body().get('input[name="title"]').isVisible()).toBe(true)
+    expect(body().get('[data-test="place-dropped"]').isVisible()).toBe(true)
+    expect(body().get('[data-test="toggle-preview"]').text()).toBe('プレビュー')
+  }
+  it('プレビューから公開して409で外れたら、書く欄に戻って赤い字が見える', async () => {
+    vi.mocked(groupsApi.fetchPostableGroups).mockResolvedValue([openGroup])
+    vi.mocked(articlesApi.createArticle).mockRejectedValue(
+      new ApiError(409, 'NOT_GROUP_MEMBER', 'このグループには投稿できません'),
+    )
+    await openEditor('/articles/new?group=5')
+    await writeArticle()
+    await click('[data-test="toggle-preview"]')
+    vi.mocked(groupsApi.fetchPostableGroups).mockResolvedValue([])
+    await confirmPublish()
+    expect(articlesApi.createArticle).toHaveBeenCalledTimes(1)
+    expectDroppedIsVisible()
+  })
+  it('場所の読み込み中にプレビューへ移ってから外れても、書く欄に戻る', async () => {
+    const pending = deferred<groupsApi.GroupOption[]>()
+    vi.mocked(groupsApi.fetchPostableGroups).mockReturnValue(pending.promise)
+    await openEditor('/articles/new?group=5')
+    await writeArticle()
+    await click('[data-test="toggle-preview"]')
+    expect(body().get('input[name="title"]').isVisible()).toBe(false)
+    pending.resolve([])
+    await flushPromises()
+    expectDroppedIsVisible()
   })
 })

@@ -53,6 +53,22 @@ describe('記事を公開・編集する API', () => {
     expect(api.post).toHaveBeenCalledExactlyOnceWith('/articles', input)
     expect(api.post).toHaveBeenCalledWith('/articles', expect.objectContaining({ groupId }))
   })
+  it('下書きからの公開は draftId も POST /articles に送る', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: articlePost() })
+    await createArticle({
+      title: '題名',
+      headerImageKey: null,
+      bookId: null,
+      blocks: [{ type: 'paragraph', text: '本文' }],
+      groupId: null,
+      draftId: 9,
+      requestKey: 'b'.repeat(32),
+    })
+    expect(api.post).toHaveBeenCalledExactlyOnceWith(
+      '/articles',
+      expect.objectContaining({ draftId: 9, groupId: null }),
+    )
+  })
   it('PATCH は変更した項目と明示した null だけを送る', async () => {
     const input = { title: '直した題名', headerImageKey: null, bookId: null }
     const saved = articlePost()

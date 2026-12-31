@@ -54,6 +54,6 @@ export function copyDraft() {
     content: '写した説明',
     book,
     event: copyFields(),
-    dropped: { from: '元の読書会', message: COPY_MESSAGE },
+    dropped: { id: 8, from: '元の読書会', message: COPY_MESSAGE },
   }
 }

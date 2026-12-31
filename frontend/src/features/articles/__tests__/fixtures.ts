@@ -2,6 +2,8 @@ import type { ArticleCard, ArticleDetail } from '../articlesApi'
 import type { Post, PostDetail } from '@/features/posts/postsApi'
 import { post, postDetail } from '../../posts/__tests__/fixtures'
 import type { DraftBlock } from '../articleForm'
+import type { ArticleDraftSummary, SavedArticleDraft } from '../articleDraftsApi'
+import { book } from '../../books/__tests__/fixtures'
 
 export function articleCard(values: Partial<ArticleCard> = {}): ArticleCard {
   return {
@@ -51,6 +53,45 @@ export function articlePostDetail(values: Partial<PostDetail> = {}): PostDetail 
     media: [],
     article: articleDetail(),
     ...values,
+  }
+}
+
+// 下書きの詳細。updatedAt は去年なので、いつ流しても「2025年12月28日 21:05 に保存」
+export function savedDraft(overrides: Partial<SavedArticleDraft> = {}): SavedArticleDraft {
+  return {
+    id: 9,
+    title: '書きかけの題名',
+    headerImage: {
+      key: 'drafts/1/header.webp',
+      url: 'https://s3.example/drafts/header.webp?signature=header',
+    },
+    blocks: [
+      { type: 'heading', text: '下書きの見出し' },
+      { type: 'paragraph', text: '下書きの段落' },
+      { type: 'quote', text: '下書きの引用' },
+      { type: 'list', items: ['一つ目', '二つ目'] },
+      {
+        type: 'image',
+        imageKey: 'drafts/1/a.webp',
+        imageUrl: 'https://s3.example/drafts/a.webp?signature=a',
+        caption: '下書きの画像',
+      },
+    ],
+    group: { id: 5, name: 'SF 読書会', joinPolicy: 'open' },
+    book: { id: book.id, title: book.title, authors: book.authors },
+    createdAt: '2025-12-27T00:00:00.000Z',
+    updatedAt: '2025-12-28T12:05:00.000Z',
+    ...overrides,
+  }
+}
+
+export function draftSummary(overrides: Partial<ArticleDraftSummary> = {}): ArticleDraftSummary {
+  return {
+    id: 9,
+    title: '書きかけの題名',
+    excerpt: '友だちに勧められて読んだ…',
+    updatedAt: '2025-12-28T12:05:00.000Z',
+    ...overrides,
   }
 }
 

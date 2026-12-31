@@ -84,13 +84,14 @@ describe('AppLayout', () => {
       await link.trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/new'))
     })
-    it('375：引き出しのプロフィールの次、設定の前に出す', async () => {
+    it('375：引き出しはプロフィールの次に、記事を書く・記事の下書き・設定の順で出す', async () => {
       const { router } = await mountAt(375)
       await click('button[aria-label="メニューを開く"]')
       const links = body().get('.v-navigation-drawer').findAll('a')
       const profileIndex = links.findIndex((l) => l.attributes('href') === '/users/taro')
       expect(links[profileIndex + 1]!.text()).toBe('記事を書く')
-      expect(links[profileIndex + 2]!.text()).toBe('設定')
+      expect(links[profileIndex + 2]!.text()).toBe('記事の下書き')
+      expect(links[profileIndex + 3]!.text()).toBe('設定')
       await links[profileIndex + 1]!.trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/new'))
     })
@@ -103,6 +104,34 @@ describe('AppLayout', () => {
       expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
       expect(wrapper.find('[data-test="side-menu"]').exists()).toBe(width === 1280)
     })
+  })
+  describe('記事の下書き（#140）', () => {
+    it.each([1280, 800, 375])(
+      '幅 %i：「プロフィール」と「設定」の間に「記事の下書き」を出し、一覧へ移る',
+      async (width) => {
+        const { wrapper, router } = await mountAt(width)
+        if (width === 375) await click('button[aria-label="メニューを開く"]')
+        const menu =
+          width === 375
+            ? body().get('.v-navigation-drawer')
+            : wrapper.get('nav[aria-label="メニュー"]')
+        const links = menu.findAll('a')
+        const index = links.findIndex((link) => link.attributes('href') === '/articles/drafts')
+        expect(index).toBeGreaterThan(0)
+        const drafts = links[index]!
+        expect(width === 800 ? drafts.attributes('aria-label') : drafts.text()).toBe('記事の下書き')
+        const settings = links.findIndex((link) => link.attributes('href') === '/settings/profile')
+        const profile = links.findIndex((link) => link.attributes('href') === '/users/taro')
+        expect(index).toBeGreaterThan(profile)
+        expect(index).toBe(settings - 1)
+        // スマホの下のメニューには出さない
+        expect(wrapper.find('[data-test="bottom-menu"] a[href="/articles/drafts"]').exists()).toBe(
+          false,
+        )
+        await drafts.trigger('click')
+        await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('article-drafts'))
+      },
+    )
   })
   describe('グループのスマホの＋（#111）', () => {
     async function setupGroup(path = '/groups/5', width = 375) {
@@ -228,6 +257,7 @@ describe('AppLayout', () => {
       '通知',
       'イベント',
       'プロフィール',
+      '記事の下書き',
       '設定',
     ])
     expect(links.map((link) => link.attributes('href'))).toEqual([
@@ -237,6 +267,7 @@ describe('AppLayout', () => {
       '/notifications',
       '/events?tab=upcoming',
       '/users/taro',
+      '/articles/drafts',
       '/settings/profile',
     ])
     expect(links[0]?.attributes('aria-current')).toBe('page')
@@ -388,6 +419,7 @@ describe('AppLayout', () => {
         '通知',
         'イベント',
         'プロフィール',
+        '記事の下書き',
         '設定',
       ])
       expect(links.at(-1)?.attributes('href')).toBe('/settings/profile')

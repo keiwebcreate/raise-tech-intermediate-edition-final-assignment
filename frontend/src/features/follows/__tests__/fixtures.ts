@@ -21,6 +21,7 @@ export function profile(values: Partial<UserProfile> = {}): UserProfile {
     followingCount: 12,
     followerCount: 34,
     readCount: 25,
+    draftCount: null,
     ...values,
   }
 }
