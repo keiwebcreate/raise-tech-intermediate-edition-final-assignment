@@ -27,11 +27,11 @@ export type DraftBlock =
 export type ArticleDraft = { title: string; header: ImageSlot; blocks: DraftBlock[] }
 
 let lastId = 0
+const nextId = () => (lastId += 1)
 
 export function newBlock(type: BlockType): DraftBlock {
-  lastId += 1
-  if (type === 'image') return { id: lastId, type, slot: createImageSlot(), caption: '' }
-  return { id: lastId, type, text: '' }
+  if (type === 'image') return { id: nextId(), type, slot: createImageSlot(), caption: '' }
+  return { id: nextId(), type, text: '' }
 }
 
 export function emptyDraft(): ArticleDraft {
@@ -44,12 +44,12 @@ function fromBlock(block: ArticleBlock): DraftBlock | null {
     case 'heading':
     case 'paragraph':
     case 'quote':
-      return { ...newBlock(block.type), type: block.type, text: block.text }
+      return { id: nextId(), type: block.type, text: block.text }
     case 'list':
-      return { ...newBlock('list'), type: 'list', text: block.items.join('\n') }
+      return { id: nextId(), type: 'list', text: block.items.join('\n') }
     case 'image': {
       const slot = createImageSlot({ key: block.imageKey, url: block.imageUrl })
-      return { ...newBlock('image'), type: 'image', slot, caption: block.caption }
+      return { id: nextId(), type: 'image', slot, caption: block.caption }
     }
     default:
       return null
