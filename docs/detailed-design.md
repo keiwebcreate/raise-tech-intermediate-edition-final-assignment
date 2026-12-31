@@ -601,7 +601,7 @@ end
 | `UserArticles` | `app/services/` | プロフィールの「記事」の一覧（版1.31） | ユーザーの API | 記事だけ・新しい順・20件・承認制の記事はメンバーと本人だけ |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
 | `LoginAttemptLimiter` | `app/services/` | ログインの失敗の回数（4.3）。`bucket(ip)` で数える単位にそろえる（IPv6 は `/64`・`::ffff:` は IPv4）（版1.37） | `Login`・`WithdrawalPassword` | 同じ `/64` は合算・隣の `/64` は別・IPv4 の数え方は変わらない・空や読めない値で例外を出さない |
-| `HeavyMedia` | `app/lib/` | 画像の縮小と ffprobe・ffmpeg の共通の鍵 `LOCK`（版1.37。2.8）と、動画の席 `VIDEO`。版1.38：どちらも待ち時間に上限のある `HeavyMedia::Lock`（`synchronize(wait:)`。取れなければ `ApiError.media_busy`） | `TemporaryImage`・`VideoCommand` | 画像と動画を同時に流しても、処理の中は1つ・例外のあとも鍵が残らない・上限の時間で 429・断られた側が他人の鍵を外さない |
+| `HeavyMedia` | `app/lib/` | 画像の縮小と ffprobe・ffmpeg の共通の鍵 `LOCK`（版1.37。2.8）と、動画の席 `VIDEO`。版1.38：どちらも待ち時間に上限のある `HeavyMedia::Lock`（`synchronize(wait:)`。取れなければ `ApiError.media_busy`） | `TemporaryImage`・`VideoCommand`・`PostVideo` | 画像と動画を同時に流しても、処理の中は1つ・例外のあとも鍵が残らない・上限の時間で 429・断られた側が他人の鍵を外さない |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
 | `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
 | `PostVideo` | `app/services/` | 動画の決まり（大きさ・種類・長さ・文言）。`start_upload`（送る URL を返す）・`own_key?`・`store`（大きさを見る → 手元へ1回だけ落とす → 確かめる → 付録を消す → 正式な場所へ `put`）（版1.30）。版1.38：`store` の全体を `HeavyMedia::VIDEO.synchronize(wait: 0)` で1本ずつにする | POST `/api/media/videos`・`PostMediaChange` | 大きさと長さの境目・大きすぎれば落とさない・落とすのは1回だけ・`copy_object` を呼ばない・途中で失敗しても一時ファイルが残らない・2本目はすぐ断り、S3 に触らない |
