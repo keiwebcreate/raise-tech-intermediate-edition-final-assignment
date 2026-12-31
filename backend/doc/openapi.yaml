@@ -5866,6 +5866,24 @@ paths:
                 - code
                 - message
                 - errors
+        '429':
+          description: 画像の処理が混雑すると429 MEDIA_BUSYで、S3へ置かない（#138）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
       requestBody:
         content:
           multipart/form-data:
@@ -6268,55 +6286,6 @@ paths:
       summary: create
       tags:
       - Api::Post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                type:
-                  type: string
-                content:
-                  type: string
-                media:
-                  type: array
-                  items:
-                    type: string
-                event:
-                  type: object
-                  properties:
-                    title:
-                      type: string
-                    startsAt:
-                      type: string
-                    endsAt:
-                      type: string
-                    locationType:
-                      type: string
-                    venue:
-                      type: string
-                    capacity:
-                      type: integer
-                    deadlineAt:
-                      type: string
-                    onlineUrl:
-                      type: string
-                  required:
-                  - title
-                  - startsAt
-                  - endsAt
-                  - locationType
-                  - capacity
-                  - deadlineAt
-                requestKey:
-                  type: string
-                bookId:
-                  type: integer
-                groupId:
-                  type: integer
-              required:
-              - type
-              - content
       responses:
         '201':
           description: 'type: event でイベントを開くと、event の入った Post を返す（開催者にも URL は返さない）。groupId
@@ -6572,6 +6541,24 @@ paths:
                 - code
                 - message
                 - errors
+        '429':
+          description: 動画が混雑すると429 MEDIA_BUSYで一時キーを残す（#138）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  errors:
+                    type: array
+                    items: {}
+                required:
+                - code
+                - message
+                - errors
         '500':
           description: s3 障害は500で、投稿を残さない
           content:
@@ -6590,6 +6577,55 @@ paths:
                 - code
                 - message
                 - errors
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                content:
+                  type: string
+                media:
+                  type: array
+                  items:
+                    type: string
+                event:
+                  type: object
+                  properties:
+                    title:
+                      type: string
+                    startsAt:
+                      type: string
+                    endsAt:
+                      type: string
+                    locationType:
+                      type: string
+                    venue:
+                      type: string
+                    capacity:
+                      type: integer
+                    deadlineAt:
+                      type: string
+                    onlineUrl:
+                      type: string
+                  required:
+                  - title
+                  - startsAt
+                  - endsAt
+                  - locationType
+                  - capacity
+                  - deadlineAt
+                requestKey:
+                  type: string
+                bookId:
+                  type: integer
+                groupId:
+                  type: integer
+              required:
+              - type
+              - content
   "/api/posts/{id}":
     delete:
       summary: destroy
