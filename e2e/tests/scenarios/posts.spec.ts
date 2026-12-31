@@ -169,12 +169,17 @@ test('画像を2枚付けて投稿し、大きく表示して移り、編集で1
     .toEqual([300, 280])
 
   const first = postCard(page, text).getByRole('button', { name: '画像1' })
-  await first.click()
+  // 開くのと矢印はキーボードで押す。下の2つはフォーカスの位置を確かめるが、
+  // Safari はマウスで押してもボタンにフォーカスが移らない
+  await first.press('Enter')
   const viewer = imageViewer(page)
   await expect(viewer.getByRole('img', { name: '画像1' })).toBeVisible()
+  // 開き終わると、フォーカスがダイアログに入る。その前に矢印を押すと、
+  // Vuetify の「開いて最初のフォーカス」の見張りが「閉じる」へ移してしまう
+  await expect(viewer.locator('.v-overlay__content')).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(viewer.getByRole('img', { name: '画像2' })).toBeVisible()
-  await viewer.getByRole('button', { name: '前の画像' }).click()
+  await viewer.getByRole('button', { name: '前の画像' }).press('Enter')
   await expect(viewer.getByRole('img', { name: '画像1' })).toBeVisible()
   // 端に着いて「前の画像」が消えても、キーボードの位置は残る
   await expect(viewer.getByRole('button', { name: '次の画像' })).toBeFocused()
