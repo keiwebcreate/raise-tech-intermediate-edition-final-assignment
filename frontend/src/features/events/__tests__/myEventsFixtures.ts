@@ -1,9 +1,9 @@
 import type { Post } from '@/features/posts/postsApi'
-import { post } from '../../posts/__tests__/fixtures'
+import { post, type PostValues } from '../../posts/__tests__/fixtures'
 import { book } from '../../books/__tests__/fixtures'
 import { eventSummary } from './fixtures'
 
-export function eventPost(values: Partial<Post> = {}): Post {
+export function eventPost(values: PostValues = {}): Post & { content: string } {
   return post({ type: 'event', book, event: eventSummary({ myRole: 'participating' }), ...values })
 }
 

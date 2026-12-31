@@ -1,31 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed } from 'vue'
 
 import ImageViewer from './ImageViewer.vue'
 import type { Media } from './postsApi'
 import { useBrokenImages } from './useBrokenImages'
+import { useImageViewer } from './useImageViewer'
 
 // 投稿に付いた画像の並びか、動画1本（post.md 4.2）。画像は押すと大きく表示する。
 // 画像はボタン、動画は <video> なので、カードの詳細への移動とはぶつからない
 const props = defineProps<{ media: Media[] }>()
 const video = computed(() => props.media.find((item) => item.type === 'video'))
 
-const shown = ref<number | null>(null) // 大きく表示している画像の番号
+const { shown, show, close } = useImageViewer()
 const { isBroken, markBroken } = useBrokenImages()
-
-// 開くボタンを Vuetify に渡していないので、閉じたあとのフォーカスは自分で戻す
-let returnTo: HTMLElement | null = null
-
-function show(index: number, event: Event) {
-  returnTo = event.currentTarget as HTMLElement
-  shown.value = index
-}
-
-async function close() {
-  shown.value = null
-  await nextTick()
-  returnTo?.focus({ preventScroll: true })
-}
 </script>
 
 <template>

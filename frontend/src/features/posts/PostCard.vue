@@ -13,6 +13,10 @@ import {
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ArticleBody from '@/features/articles/ArticleBody.vue'
+import ArticleCard from '@/features/articles/ArticleCard.vue'
+import ArticleHeading from '@/features/articles/ArticleHeading.vue'
+import { articleImages } from '@/features/articles/articleImages'
 import { useAuthStore } from '@/features/auth/authStore'
 import BookLink from '@/features/books/BookLink.vue'
 import EventCard from '@/features/events/EventCard.vue'
@@ -31,9 +35,11 @@ import { formatExact, formatRelative } from '@/shared/date'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { useComposerStore } from './composerStore'
+import ImageViewer from './ImageViewer.vue'
 import { emitPostEvent } from './postEvents'
 import { deletePost, fetchPost, type Post, type PostDetail } from './postsApi'
 import PostMediaGrid from './PostMediaGrid.vue'
+import { useImageViewer } from './useImageViewer'
 
 // 投稿1件（timeline.md 3.1）。detail は投稿の詳細（S-04）の形。
 // hideGroup は、グループのページの一覧で「グループ名」を出さない。
@@ -58,6 +64,15 @@ const followTarget = computed(() => {
   return props.detail && 'following' in author ? author : null
 })
 
+const isArticle = computed(() => props.post.type === 'article')
+// 詳細で全文があるときだけ。見出し画像と本文の画像は、1つの並びで大きく表示する
+const detailArticle = computed(() => {
+  const { article } = props.post
+  return props.detail && article && 'blocks' in article ? article : null
+})
+const viewerMedia = computed(() => (detailArticle.value ? articleImages(detailArticle.value) : []))
+const { shown, show, close } = useImageViewer()
+
 const router = useRouter()
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
@@ -74,12 +89,13 @@ const repostedLabel = computed(() => {
 const confirming = ref(false)
 const removing = ref(false)
 
-// 「…」の中身（event.md 4.6・4.7・4.11）。イベントでない投稿は、本人ならいつでも直せる。
+// 「…」の中身（event.md 4.6・4.7・4.11）。ふつうの投稿は、本人ならいつでも直せる。
+// 記事の「編集」は、書く画面ができるまで出さない（今の M-01 で開くと、本文が空になる）。
 // 複製は、自分が開いたイベントなら、どの状態でも出す
 const copyable = computed(() => props.post.mine && !!props.post.event)
 const editable = computed(() => {
   const { mine, event } = props.post
-  return mine && (!event || canEdit(event))
+  return mine && !isArticle.value && (!event || canEdit(event))
 })
 const callable = computed(() => {
   const { mine, event } = props.post
@@ -90,13 +106,14 @@ const callable = computed(() => {
 const deleteMessage = computed(() => {
   const { mine, author, event } = props.post
   const losesApplications = !!event && canCallOff(event)
+  const kind = isArticle.value ? '記事' : '投稿'
   const notice = losesApplications ? '。参加者とキャンセル待ちの人には、中止として通知します' : ''
   if (!mine) {
     const applications = losesApplications ? ' 参加の申し込みも消えます' : ''
-    return `${author.displayName}さんの投稿を削除しますか？${applications}（グループの管理者として削除します）${notice}`
+    return `${author.displayName}さんの${kind}を削除しますか？${applications}（グループの管理者として削除します）${notice}`
   }
   const lost = losesApplications ? 'コメントといいね、参加の申し込み' : 'コメントといいね'
-  return `この投稿を削除しますか？ ${lost}も消えます${notice}`
+  return `この${kind}を削除しますか？ ${lost}も消えます${notice}`
 })
 
 let opening = false // 詳細を読んでいる間は、もう一度読まない
@@ -228,9 +245,10 @@ function openDetail(event: MouseEvent) {
 async function remove() {
   if (removing.value) return
   removing.value = true
+  const done = isArticle.value ? '記事を削除しました' : '投稿を削除しました'
   try {
     await deletePost(props.post.id)
-    snackbar.show('投稿を削除しました')
+    snackbar.show(done)
     emitPostEvent({ type: 'deleted', id: props.post.id })
   } catch (error) {
     const failure = toApiError(error)
@@ -250,7 +268,20 @@ async function remove() {
 
 <template>
   <!-- キーボードでは、日時のリンクから詳細を開ける -->
-  <article ref="root" class="post" :class="{ clickable: !detail }" @click="openDetail">
+  <article
+    ref="root"
+    class="post"
+    :class="{ clickable: !detail, 'article-detail': detailArticle }"
+    @click="openDetail"
+  >
+    <!-- 記事の詳細は、見出し画像と題名を、アイコンより上に横いっぱいで出す -->
+    <ArticleHeading
+      v-if="detailArticle"
+      class="article-heading"
+      :article="detailArticle"
+      @show="show"
+    />
+
     <RouterLink
       :to="`/users/${post.author.username}`"
       class="avatar"
@@ -356,47 +387,69 @@ async function remove() {
         </v-menu>
       </div>
 
-      <p class="content" data-test="content"><HashtagText :text="post.content" /></p>
-
-      <PostMediaGrid v-if="post.media.length > 0" :media="post.media" />
-
-      <!-- イベントでは、本は課題本としてカードの中に出す -->
-      <EventCard
-        v-if="post.event"
-        :post-id="post.id"
-        :event="post.event"
-        :book="post.book"
-        :detail="detail"
-        @event-change="(changed) => emit('event-change', changed)"
-        @event-stale="emit('event-stale')"
-      />
-      <BookLink v-else-if="post.book" :book="post.book" />
-
-      <p v-if="detail" class="muted exact">
+      <p v-if="detailArticle" class="muted exact">
         <time :datetime="post.createdAt">{{ formatExact(post.createdAt) }}</time>
         <span v-if="post.editedAt"> · 編集済み</span>
+        ·
+        <span data-test="reading-time">約{{ detailArticle.readingMinutes }}分で読めます</span>
       </p>
 
-      <div class="actions">
-        <!-- 一覧では詳細へ。詳細では入力欄へ。数は 0 でも出す -->
-        <v-btn
-          class="comment-count"
-          variant="text"
-          size="small"
-          density="comfortable"
-          min-width="32"
-          :to="detail ? undefined : `/posts/${post.id}`"
-          :prepend-icon="mdiCommentOutline"
-          :aria-label="`コメント ${post.commentCount} 件`"
-          data-test="comment-count"
-          @click="detail && emit('comment')"
-        >
-          {{ post.commentCount }}
-        </v-btn>
-        <RepostButton :post="post" />
-        <LikeButton :post="post" />
+      <!-- 本文から後ろ。記事の詳細では、アイコンの下まで広げる -->
+      <div class="rest">
+        <ArticleBody v-if="detailArticle" :article="detailArticle" @show="show" />
+        <ArticleCard v-else-if="post.article" :post-id="post.id" :article="post.article" />
+        <p v-else-if="post.content !== null" class="content" data-test="content">
+          <HashtagText :text="post.content" />
+        </p>
+
+        <PostMediaGrid v-if="post.media.length > 0" :media="post.media" />
+
+        <!-- イベントでは、本は課題本としてカードの中に出す -->
+        <EventCard
+          v-if="post.event"
+          :post-id="post.id"
+          :event="post.event"
+          :book="post.book"
+          :detail="detail"
+          @event-change="(changed) => emit('event-change', changed)"
+          @event-stale="emit('event-stale')"
+        />
+        <BookLink v-else-if="post.book" :book="post.book" />
+
+        <p v-if="detail && !detailArticle" class="muted exact">
+          <time :datetime="post.createdAt">{{ formatExact(post.createdAt) }}</time>
+          <span v-if="post.editedAt"> · 編集済み</span>
+        </p>
+
+        <div class="actions">
+          <!-- 一覧では詳細へ。詳細では入力欄へ。数は 0 でも出す -->
+          <v-btn
+            class="comment-count"
+            variant="text"
+            size="small"
+            density="comfortable"
+            min-width="32"
+            :to="detail ? undefined : `/posts/${post.id}`"
+            :prepend-icon="mdiCommentOutline"
+            :aria-label="`コメント ${post.commentCount} 件`"
+            data-test="comment-count"
+            @click="detail && emit('comment')"
+          >
+            {{ post.commentCount }}
+          </v-btn>
+          <RepostButton :post="post" />
+          <LikeButton :post="post" />
+        </div>
       </div>
     </div>
+
+    <ImageViewer
+      v-if="detailArticle"
+      :media="viewerMedia"
+      :index="shown"
+      @move="shown = $event"
+      @close="close"
+    />
 
     <ConfirmDialog
       v-model="confirming"
@@ -432,6 +485,17 @@ async function remove() {
 }
 .post.clickable:hover {
   background: rgba(var(--v-theme-primary), 0.03);
+}
+/* 記事の詳細：1段目に見出し画像と題名、2段目にアイコンと名前。本文はアイコンの下から横いっぱい */
+.article-detail {
+  flex-wrap: wrap;
+}
+.article-detail .article-heading {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.article-detail .rest {
+  margin-left: -52px; /* アイコン 40px ＋ 間 12px */
 }
 .avatar {
   flex: none;

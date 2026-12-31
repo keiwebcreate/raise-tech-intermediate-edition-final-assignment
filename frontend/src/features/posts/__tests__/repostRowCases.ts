@@ -6,7 +6,6 @@ import { ApiError } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
 import { emitPostEvent } from '../postEvents'
-import type { Post } from '../postsApi'
 import { post } from './fixtures'
 import { expectReposts, mockRepostRequests } from './repostHelpers'
 
@@ -20,7 +19,7 @@ export function repostRowCases({
   mount: () => ReturnType<typeof mountScreen>
   setPage: (page: CursorPage<TimelineItem>) => void
   readCount: () => number
-  row: (target: Post, id: number) => TimelineItem
+  row: (target: ReturnType<typeof post>, id: number) => TimelineItem
 }) {
   const target = () => post({ id: 7, content: '元の本文', repostCount: 2 })
   const labels = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) =>

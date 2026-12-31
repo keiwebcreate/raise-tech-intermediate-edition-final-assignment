@@ -25,6 +25,14 @@ import { useFollowStore } from '@/features/follows/followStore'
 import { usePostLikeStore } from '@/features/likes/postLikeStore'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { mockRepostRequests, expectReposts } from './repostHelpers'
+import {
+  articleCard,
+  articleDetail,
+  articlePost,
+  articlePostDetail,
+} from '../../articles/__tests__/fixtures'
+import { deferred } from '../../events/__tests__/myEventsFixtures'
+import { checkArticleRenderErrors } from '../../articles/__tests__/renderErrors'
 
 vi.mock('@/features/comments/commentsApi')
 vi.mock('@/features/follows/followApi')
@@ -46,6 +54,65 @@ describe('PostPage（S-04）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('記事の全文', () => {
+    checkArticleRenderErrors()
+    it('取得した記事の題名と全文を出す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(articlePostDetail())
+      const { wrapper } = await mountScreen('/posts/1')
+      expect(wrapper.get('h2[data-test="article-title"]').text()).toBe(articleCard().title)
+      expect(wrapper.get('[data-test="article-body"]').text()).toContain('高校生のときに読んだ本。')
+    })
+
+    it('updated で題名を替えて全文を保ち、読み直しで全文も替える', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(articlePostDetail())
+      const { wrapper } = await mountScreen('/posts/1')
+      const pending = deferred<postsApi.PostDetail>()
+      vi.mocked(postsApi.fetchPost).mockReturnValueOnce(pending.promise)
+      emitPostEvent({
+        type: 'updated',
+        post: articlePost({ article: articleCard({ title: '新しい題名' }) }),
+      })
+      await flushPromises()
+      expect(wrapper.get('[data-test="article-title"]').text()).toBe('新しい題名')
+      expect(wrapper.get('[data-test="article-body"]').text()).toContain('高校生のときに読んだ本。')
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      pending.resolve(
+        articlePostDetail({
+          article: articleDetail({
+            title: '新しい題名',
+            blocks: [{ type: 'paragraph', text: '新しい全文' }],
+          }),
+        }),
+      )
+      await flushPromises()
+      expect(wrapper.get('[data-test="article-body"]').text()).toBe('新しい全文')
+      expect(wrapper.text()).not.toContain('高校生のときに読んだ本。')
+    })
+
+    it('updated 後の読み直し失敗でも題名と全文・コメントを残す', async () => {
+      vi.mocked(postsApi.fetchPost).mockResolvedValueOnce(articlePostDetail())
+      vi.mocked(commentsApi.fetchComments).mockResolvedValueOnce({
+        items: [comment({ content: '残るコメント' })],
+        nextCursor: null,
+      })
+      const { wrapper } = await mountScreen('/posts/1')
+      vi.mocked(postsApi.fetchPost).mockRejectedValueOnce(
+        new ApiError(500, 'INTERNAL_ERROR', '失敗'),
+      )
+      emitPostEvent({
+        type: 'updated',
+        post: articlePost({ article: articleCard({ title: '直した題名' }) }),
+      })
+      await flushPromises()
+      expect(wrapper.get('[data-test="article-title"]').text()).toBe('直した題名')
+      expect(wrapper.get('[data-test="article-body"]').text()).toContain('高校生のときに読んだ本。')
+      expect(wrapper.text()).toContain('残るコメント')
+      expect(wrapper.text()).not.toContain('読み込みに失敗しました')
+      expect(postsApi.fetchPost).toHaveBeenCalledTimes(2)
+      expect(commentsApi.fetchComments).toHaveBeenCalledTimes(1)
+    })
+  })
 
   describe('リポストのボタン', () => {
     let requests: ReturnType<typeof mockRepostRequests>

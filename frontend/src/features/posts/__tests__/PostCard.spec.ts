@@ -23,6 +23,13 @@ import { approvalGroup, openGroup, deferred } from './postPlaceHelpers'
 import { copySource, copyFields, type CopyFixture } from '../../events/__tests__/copyFixtures'
 import { mockRepostRequests } from './repostHelpers'
 import { mdiRepeatVariant } from '@mdi/js'
+import { checkArticleRenderErrors } from '../../articles/__tests__/renderErrors'
+import {
+  articleCard,
+  articleDetail,
+  articlePost,
+  articlePostDetail,
+} from '../../articles/__tests__/fixtures'
 
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
@@ -49,6 +56,137 @@ describe('PostCard（投稿1件）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('記事', () => {
+    checkArticleRenderErrors()
+    it('一覧に記事カードだけを1つ出す', async () => {
+      const { wrapper } = await mountPart(PostCard, { post: articlePost() })
+      expect(wrapper.findAll('[data-test="article-card"]')).toHaveLength(1)
+      expect(wrapper.find('[data-test="content"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="article-body"]').exists()).toBe(false)
+    })
+
+    it.each([
+      '[data-test="article-title"]',
+      '[data-test="article-card"] img',
+      '[data-test="read-more"]',
+    ])('%sを押すと詳細へ1回だけ移る', async (selector) => {
+      const { wrapper, router } = await mountPart(PostCard, { post: articlePost() })
+      const push = vi.spyOn(router, 'push')
+      await wrapper.get(selector).trigger('click', { button: 0 })
+      await flushPromises()
+      expect(push).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/1'))
+    })
+
+    it.each([null, '2026-12-27T02:01:00.000Z'])(
+      '全文は題名→人→日時→本文→本→いいねの順で日時は1つ（editedAt=%s）',
+      async (editedAt) => {
+        const { wrapper } = await mountPart(PostCard, {
+          post: articlePostDetail({ book, editedAt }),
+          detail: true,
+        })
+        const parts = [
+          '[data-test="article-title"]',
+          '[data-test="author"]',
+          '.exact',
+          '[data-test="article-body"]',
+          `a[href="/books/${book.id}"]`,
+          '[data-test="like"]',
+        ].map((selector) => wrapper.get(selector).element)
+        for (let index = 1; index < parts.length; index++) {
+          expect(
+            parts[index - 1]!.compareDocumentPosition(parts[index]!) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          ).toBeTruthy()
+        }
+        expect(wrapper.findAll('.exact')).toHaveLength(1)
+        expect(wrapper.get('.exact').text()).toContain('2026年12月27日 11:00')
+        expect(wrapper.get('[data-test="reading-time"]').text()).toBe('約5分で読めます')
+        expect(wrapper.text().includes('編集済み')).toBe(editedAt !== null)
+        expect(wrapper.find('[data-test="content"]').exists()).toBe(false)
+        expect(wrapper.find('[data-test="article-card"]').exists()).toBe(false)
+      },
+    )
+
+    it.each([0, 2])('画像%sから開き、矢印で移り、閉じると押したボタンに戻る', async (index) => {
+      const { wrapper, router } = await mountPart(PostCard, {
+        post: articlePostDetail(),
+        detail: true,
+      })
+      const button = wrapper.findAll('[data-test="article-image"]')[index]!
+      await button.trigger('click')
+      await flushPromises()
+      const urls = [
+        articleDetail().headerImageUrl,
+        'https://s3.example/articles/a.webp?signature=a',
+        'https://s3.example/articles/b.webp?signature=b',
+      ]
+      expect(body().get('img.large').attributes('src')).toBe(urls[index])
+      await click(`[data-test="${index === 0 ? 'next' : 'previous'}-image"]`)
+      expect(body().get('img.large').attributes('src')).toBe(urls[1])
+      await click('[data-test="close-viewer"]')
+      expect(document.activeElement).toBe(button.element)
+      expect(router.currentRoute.value.path).toBe('/search')
+    })
+
+    it('自分の記事には削除だけを出して編集を出さない', async () => {
+      await mountPart(PostCard, { post: articlePost() })
+      await click('[data-test="menu"]')
+      expect(body().find('[data-test="delete"]').exists()).toBe(true)
+      expect(body().find('[data-test="edit"]').exists()).toBe(false)
+    })
+
+    it('ふつうの投稿の編集は残る', async () => {
+      await mountPart(PostCard, { post: post() })
+      await click('[data-test="menu"]')
+      expect(body().get('[data-test="edit"]').text()).toBe('編集')
+    })
+
+    it.each([true, false])('削除の確認は記事の文言（本人=%s）', async (mine) => {
+      await mountPart(PostCard, { post: articlePost({ mine, canDelete: true }) })
+      await click('[data-test="menu"]')
+      await click('[data-test="delete"]')
+      expect(body().text()).toContain(
+        mine
+          ? 'この記事を削除しますか？ コメントといいねも消えます'
+          : 'たろうさんの記事を削除しますか？（グループの管理者として削除します）',
+      )
+      expect(postsApi.deletePost).not.toHaveBeenCalled()
+    })
+
+    it('消したあとに記事の文言と削除の知らせを出す', async () => {
+      vi.mocked(postsApi.deletePost).mockResolvedValue()
+      const collected = collectPostEvents()
+      scope = collected.scope
+      const { pinia } = await mountPart(PostCard, { post: articlePost() })
+      await click('[data-test="menu"]')
+      await click('[data-test="delete"]')
+      await click('[data-test="confirm"]')
+      expect(postsApi.deletePost).toHaveBeenCalledExactlyOnceWith(1)
+      expect(collected.events).toEqual([{ type: 'deleted', id: 1 }])
+      expect(useSnackbarStore(pinia).message).toBe('記事を削除しました')
+    })
+
+    it.each([
+      ['book', `a[href="/books/${book.id}"]`, book.title],
+      ['group', '[data-test="post-group"]', approvalGroup.name],
+      ['repost', '[data-test="reposted-by"]', '花子さんがリポスト'],
+    ] as const)('%s付きでも記事カードを出す', async (kind, selector, text) => {
+      const { wrapper } = await mountPart(PostCard, {
+        post: articlePost({
+          article: articleCard(),
+          ...(kind === 'book' ? { book } : {}),
+          ...(kind === 'group' ? { group: approvalGroup } : {}),
+        }),
+        ...(kind === 'repost'
+          ? { repostedBy: { id: 2, username: 'hanako', displayName: '花子', iconUrl: null } }
+          : {}),
+      })
+      expect(wrapper.findAll('[data-test="article-card"]')).toHaveLength(1)
+      expect(wrapper.get(selector).text()).toContain(text)
+    })
+  })
 
   describe('イベントの複製', () => {
     const sourcePost = () =>
