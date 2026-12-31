@@ -56,6 +56,11 @@ test('名前・自己紹介・アイコンを直すと、プロフィール・�
 
   await expect(page).toHaveURL(`/users/${user.username}`)
   await expect(postCard(page, text)).toBeVisible()
+  // スマホの閉じた引き出しには、前に開いたときのアイコンが残る。開くと読み直すので、開いてから数える
+  if (await openDrawer.isVisible()) {
+    await openDrawer.click()
+    await expect(page.locator('.v-navigation-drawer .counts')).toBeVisible()
+  }
   await expect(page.getByRole('main').locator('.v-avatar img')).toHaveCount(0)
 })
 
