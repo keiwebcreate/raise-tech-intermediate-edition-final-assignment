@@ -47,6 +47,34 @@ RSpec.describe "動画の投稿API", type: :request do
     end
   end
 
+  it "動画の確かめが画像の処理を待ちきれないと429で、一時キーを残して送り直せる（#138）", openapi: false do
+    stub_const("HeavyMedia::WAIT_SECONDS", 0.05)
+    stub_video_processing
+    allow(VideoInspector).to receive(:call).and_call_original # 本物を通して、LOCK の順番待ちまで進める
+    key = tmp_video_key(user)
+    params = { type: "normal", content: "動画", media: [ key ], requestKey: "c" * 32 }
+    scheduled = []
+    allow(S3ObjectsDeleteJob).to receive(:schedule) { |keys| scheduled.concat(keys) }
+    Prosopite.pause do
+      with_media_lock do
+        post "/api/posts", params: params, as: :json
+        aggregate_failures do
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.parsed_body).to eq("code" => "MEDIA_BUSY",
+            "message" => "ただいま混み合っています。少し待ってから、もう一度お試しください", "errors" => [])
+          expect(Post.count).to eq(0)
+          expect(scheduled).not_to include(key)
+          expect(MediaStorage).to have_received(:download)
+          expect(MediaStorage).not_to have_received(:put)
+        end
+      end
+      stub_video_processing
+      post "/api/posts", params: params, as: :json
+      expect(response).to have_http_status(:created)
+      expect(Post.count).to eq(1)
+    end
+  end
+
   it "280文字以内の93種類は投稿して全種類記録できる（#138）", openapi: false do
     names = (0...93).map { |index| (0x4e00 + index).chr(Encoding::UTF_8) }
     content = "文 #{names.map { |name| "##{name}" }.join(' ')}"
