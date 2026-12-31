@@ -8,3 +8,10 @@ export function newArticleLink(groupId?: number): RouteLocationRaw {
 export function editArticlePath(id: number): string {
   return `/articles/${id}/edit`
 }
+
+// 下書きの一覧と、下書きの続きを書く画面
+export const ARTICLE_DRAFTS_PATH = '/articles/drafts'
+
+export function editDraftPath(id: number): string {
+  return `${ARTICLE_DRAFTS_PATH}/${id}/edit`
+}

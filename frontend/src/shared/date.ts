@@ -62,6 +62,18 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
   return then.year === japanTime(now).year ? day : `${then.year}年${day}`
 }
 
+// 下書きを保存した時刻：「12:30 に保存」「12月28日 21:05 に保存」「2025年12月28日 21:05 に保存」。
+// 日本時間で見て、今日でなければ日付を、年が違えば年も付ける
+export function formatSavedAt(iso: string, now: Date = new Date()): string {
+  const saved = japanTime(new Date(iso))
+  const today = japanTime(now)
+  const sameYear = saved.year === today.year
+  const sameDay = sameYear && saved.month === today.month && saved.day === today.day
+  const year = sameYear ? '' : `${saved.year}年`
+  const day = sameDay ? '' : `${year}${saved.month}月${saved.day}日 `
+  return `${day}${saved.hour}:${saved.minute} に保存`
+}
+
 // イベントの開始の日時。例：「2027年1月10日（日）14:00」
 export function formatEventStart(startsAt: string): string {
   const start = japanTime(new Date(startsAt))
