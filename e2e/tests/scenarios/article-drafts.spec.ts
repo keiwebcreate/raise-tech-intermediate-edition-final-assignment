@@ -7,6 +7,7 @@ import {
   createDraft,
   openArticleEditor,
   openDrafts,
+  pressDraftList,
   publishArticle,
   saveDraft,
 } from '../../fixtures/articles.ts'
@@ -284,12 +285,12 @@ test('保存直後は確認せず離れられ、そのあと入力すると離�
   await openArticleEditor(page)
   await titleField(page).fill(newText('離れる下書き'))
   const id = await saveDraft(page)
-  await page.locator('[data-test="open-drafts"]:visible').click()
+  await pressDraftList(page)
   await expect(page).toHaveURL('/articles/drafts')
   await expect(confirmation(page)).toBeHidden()
   await row(page, id).getByRole('link').click()
   await paragraph(page).fill('まだ保存していない追記')
-  await page.locator('[data-test="open-drafts"]:visible').click()
+  await pressDraftList(page)
   await expect(confirmation(page)).toContainText('保存していない変更があります。破棄しますか？')
   await confirmation(page).getByRole('button', { name: 'キャンセル', exact: true }).click()
   await expect(paragraph(page)).toHaveValue('まだ保存していない追記')

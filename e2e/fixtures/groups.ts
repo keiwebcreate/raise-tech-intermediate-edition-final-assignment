@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
+import { openEvent } from './events.ts'
 import { composeDialog, openCompose } from './posts.ts'
+import { isMobileWidth } from './screen.ts'
 
 // DB は消さず、ほかのテストのグループも並ぶので、名前は毎回違う言葉を頭に付ける
 export const newWord = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -120,4 +122,30 @@ export async function writeGroupPost(page: Page, name: string, text: string) {
   await expect(dialog).toBeHidden()
   await expect(page.getByText(`${name}に投稿しました`, { exact: true })).toBeVisible()
   return saved
+}
+
+// 「イベントを開く」は上の固定の欄にあり、スマホには出ない（group.md 4.3）。スマホは「＋」→「イベント」
+export async function openGroupEvent(page: Page) {
+  if (isMobileWidth(page)) return openEvent(page)
+  await page.locator('[data-test="open-group-event"]').click()
+}
+
+// グループのページから、このグループに1件投稿して、API の返事を返す。
+// パソコンは上の固定の欄、スマホは「＋」（出す場所は「＋」が入れたまま、選び直さない）
+export async function postInGroupPage(page: Page, text: string) {
+  const mobile = isMobileWidth(page)
+  if (mobile) await openCompose(page)
+  const form = mobile ? composeDialog(page) : page.locator('[data-test="group-composer"] form')
+  const content = form.getByRole('textbox', { name: '本文', exact: true })
+  await content.fill(text)
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/posts',
+  )
+  await form.getByRole('button', { name: '投稿する', exact: true }).click()
+  const response = await created
+  expect(response.status()).toBe(201)
+  if (mobile) await expect(form).toBeHidden()
+  else await expect(content).toHaveValue('')
+  return response
 }

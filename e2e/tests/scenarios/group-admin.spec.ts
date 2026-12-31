@@ -7,6 +7,8 @@ import {
   groupAction,
   groupCard,
   newWord,
+  openGroupEvent,
+  postInGroupPage,
   pressGroupAction,
   requestRows,
   writeGroupPost,
@@ -53,7 +55,7 @@ test('名前と参加方法を変え、部外者の申し込みを取り消し�
   const group = await createGroup(page, { name })
   const text = newText('参加方法を変えても残る投稿')
   await writeGroupPost(page, name, text)
-  await page.locator('[data-test="open-group-event"]').click()
+  await openGroupEvent(page)
   const values = eventValues()
   await fillEvent(page, values)
   const created = page.waitForResponse((response) => isReply(response, '/api/posts', 'POST'))
@@ -156,14 +158,7 @@ test('削除すると一覧から消え、戻るで設定に来ず、別の人�
   const group = await createGroup(page, { name })
   // 本物の続きを作る。21件目は次のページにあり、先の20件が消えることを確かめる。
   const texts = Array.from({ length: 21 }, (_, index) => newText(`削除前の投稿${index}`))
-  for (const text of texts) {
-    const form = page.locator('[data-test="group-composer"] form')
-    await form.getByRole('textbox', { name: '本文', exact: true }).fill(text)
-    const created = page.waitForResponse((response) => isReply(response, '/api/posts', 'POST'))
-    await form.getByRole('button', { name: '投稿する', exact: true }).click()
-    expect((await created).status()).toBe(201)
-    await expect(form.getByRole('textbox', { name: '本文', exact: true })).toHaveValue('')
-  }
+  for (const text of texts) await postInGroupPage(page, text)
   const b = await signUpAnother(page)
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))

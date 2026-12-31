@@ -18,12 +18,20 @@ import { signUpAnother } from '../../fixtures/follows.ts'
 import { createGroup, newWord, pressGroupAction } from '../../fixtures/groups.ts'
 import { notificationCard, readNotifications, refreshBell } from '../../fixtures/notifications.ts'
 import { openPost } from '../../fixtures/posts.ts'
+import { isMobileWidth } from '../../fixtures/screen.ts'
 import { expectHome, fillLogin, logout, newUser, PASSWORD, signUp } from '../../fixtures/user.ts'
 
 // アカウントの退会（A-05・S-16。authentication.md 4.5）
 
 const loginHeading = (page: Page) => page.getByRole('heading', { name: 'ログイン' })
 const SWITCHED = '別のアカウントに切り替わっています。ページを読み込み直してください'
+
+// スマホの投稿の詳細は、見出しが「←」で、引き出しを開くボタンがない。先に戻る
+async function leaveDetail(page: Page) {
+  if (!isMobileWidth(page)) return
+  await page.getByRole('button', { name: '戻る', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'メニューを開く', exact: true })).toBeVisible()
+}
 
 // 退会の画面や設定の中身が、どれも出ていないこと
 async function expectNothingInside(page: Page) {
@@ -80,6 +88,7 @@ test('グループとイベントを持つ人が退会すると、参加して�
     await b.page.goto(path)
     await apply(b.page)
 
+    await leaveDetail(page)
     await openAccountDeletion(page)
     const groups = deletionSection(page, 'deleted-groups')
     await expect(groups.getByRole('heading')).toHaveText('消えるグループ（1件）')
@@ -118,6 +127,7 @@ test('申し込みがある人が退会すると、イベントの参加者か�
     const list = participantsDialog(host.page).locator('[data-test="participants-list"]')
     await expect(list).toContainText(`@${user.username}`)
 
+    await leaveDetail(page)
     await openAccountDeletion(page)
     const applications = deletionSection(page, 'canceled-applications')
     await expect(applications.getByRole('heading')).toHaveText('取り消しになる申し込み（1件）')

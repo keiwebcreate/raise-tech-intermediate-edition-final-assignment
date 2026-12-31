@@ -1,4 +1,6 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
+
+import { isMobileWidth } from './screen.ts'
 
 export type ArticleBlock =
   | { type: 'heading' | 'paragraph' | 'quote'; text: string }
@@ -145,4 +147,25 @@ export async function createDraft(page: Page, input: ArticleInput) {
   const saved: { id: number; title: string; group: { id: number } | null } = await response.json()
   expect(saved.title).toBe(input.title)
   return saved
+}
+
+// スマホは、↑ ↓ × を選んだブロックにだけ出す（article.md）。中の欄にフォーカスして選ぶ
+// （中央を押すと、画像ブロックでは「画像を変える」に当たる）
+export async function selectBlock(block: Locator) {
+  await block.getByRole('textbox').focus()
+}
+
+// プレビューと下書きの一覧は、スマホでは「…」の中
+async function openEditorMenu(page: Page) {
+  if (isMobileWidth(page)) await page.locator('[data-test="editor-menu"]').click()
+}
+
+export async function togglePreview(page: Page) {
+  await openEditorMenu(page)
+  await page.locator('[data-test="toggle-preview"]:visible').click()
+}
+
+export async function pressDraftList(page: Page) {
+  await openEditorMenu(page)
+  await page.locator('[data-test="open-drafts"]:visible').click()
 }
