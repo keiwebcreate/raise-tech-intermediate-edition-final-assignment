@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "画像の API：投稿の画像を送る", type: :request, openapi: { tags: [ "Api::Media" ] } do
+  include ServerLimitsHelpers
   let(:user) { create(:user) }
 
   def send_file(file)
@@ -32,6 +33,21 @@ RSpec.describe "画像の API：投稿の画像を送る", type: :request, opena
 
   context "ログインしている" do
     before { sign_in(user) }
+
+    it "画像の処理が混雑すると429 MEDIA_BUSYで、S3へ置かない（#138）" do
+      stub_const("HeavyMedia::WAIT_SECONDS", 0.05)
+      file = image_upload(width: 20, height: 20)
+      MediaStorage.client
+      with_media_lock do
+        send_file(file)
+        aggregate_failures do
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.parsed_body).to eq("code" => "MEDIA_BUSY",
+            "message" => "ただいま混み合っています。少し待ってから、もう一度お試しください", "errors" => [])
+          expect(MediaStorage.client.api_requests).to be_empty
+        end
+      end
+    end
 
     it "自分の一時置き場に、横 1600px の WebP で置き、キーと期限付き URL を 201 で返す" do
       send_file(image_upload(width: 3200, height: 1800))

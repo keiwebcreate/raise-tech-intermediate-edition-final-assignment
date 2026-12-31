@@ -6,6 +6,42 @@ RSpec.describe "記事の編集 API", type: :request do
   let(:article) { published_article(user: user) }
   before { sign_in(user) }
 
+  it "101種類への編集は記事・タグ・画像を変えず422（#138）", openapi: false do
+    original = article.attributes
+    before_counts = [ Post.count, Hashtag.count, PostHashtag.count ]
+    allow(MediaStorage).to receive(:copy).and_call_original
+    patch "/api/articles/#{article.post_id}", params: { headerImageKey: tmp_image_key(user),
+      blocks: [ paragraph((1..101).map { |number| "#tag#{number}" }.join(" ")) ] }, as: :json
+    aggregate_failures do
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to eq("code" => "VALIDATION_ERROR", "message" => "入力内容を確認してください",
+        "errors" => [ field_error("blocks", "ハッシュタグは1つの記事に100個までです") ])
+      expect(article.reload.attributes).to eq(original)
+      expect([ Post.count, Hashtag.count, PostHashtag.count ]).to eq(before_counts)
+      expect(MediaStorage).not_to have_received(:copy)
+    end
+  end
+
+  it "題名だけ直すときも保存済みの本文101種類を数え直す（#138）", openapi: false do
+    article.update!(blocks: [ paragraph((1..101).map { |number| "#tag#{number}" }.join(" ")) ])
+    original = article.attributes
+    patch "/api/articles/#{article.post_id}", params: { title: "変更" }, as: :json
+    aggregate_failures do
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body).to include("code" => "VALIDATION_ERROR",
+        "errors" => [ field_error("blocks", "ハッシュタグは1つの記事に100個までです") ])
+      expect(article.reload.attributes).to eq(original)
+    end
+  end
+
+  it "100種類ちょうどへの編集は全部記録する（#138）", openapi: false do
+    patch "/api/articles/#{article.post_id}", params: {
+      blocks: [ paragraph((1..100).map { |number| "#tag#{number}" }.join(" ")) ]
+    }, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(PostHashtag.where(post_id: article.post_id).count).to eq(100)
+  end
+
   it "見出し画像・本文・本を変えると 200" do
     book = create(:book)
     header_key = tmp_image_key(user, "a")
