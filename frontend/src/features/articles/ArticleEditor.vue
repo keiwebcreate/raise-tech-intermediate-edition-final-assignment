@@ -686,7 +686,11 @@ async function save() {
 /* 上の帯と下の文字数は固定なので、キーボードで移った欄がその下に隠れないようにする。
    textarea には scroll-margin が効かないので、ページ全体の余白で指定する（この画面がある間だけ） */
 html:has(.article-editor) {
-  scroll-padding-block: 88px 64px;
+  scroll-padding-block: 88px 80px;
+}
+/* 帯の下に失敗の文が出ている間は、帯が伸びる */
+html:has(.article-editor .editor-bar .v-alert) {
+  scroll-padding-top: 176px;
 }
 </style>
 
