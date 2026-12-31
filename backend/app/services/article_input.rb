@@ -3,6 +3,9 @@
 class ArticleInput
   TITLE_MAX = 100
   TITLE_REQUIRED_MESSAGE = "題名を入力してください"
+  # 記事1つに付けられるハッシュタグ（違う名前の数。hashtag.md 3章）
+  MAX_HASHTAGS = 100
+  TOO_MANY_HASHTAGS_MESSAGE = "ハッシュタグは1つの記事に#{MAX_HASHTAGS}個までです"
 
   attr_reader :title, :header_image_key, :blocks, :key_fields
 
@@ -30,8 +33,8 @@ class ArticleInput
     errors.merge!(@read.errors)
     check_keys(errors)
     # ブロックに誤りがあるときは、重ねて言わない
-    if @required && errors.keys.none? { |field| field.start_with?("blocks") } && ArticleBlocks.char_count(@blocks).zero?
-      errors["blocks"] = "本文を入力してください"
+    if @required && errors.keys.none? { |field| field.start_with?("blocks") }
+      errors["blocks"] = body_error
     end
 
     list = errors.compact.sort_by { |field, _| field_order(field) }
@@ -74,6 +77,13 @@ class ArticleInput
     return TITLE_REQUIRED_MESSAGE if @required && !VisibleText.any?(@title)
 
     "題名は100文字以内で入力してください" if @title.length > TITLE_MAX
+  end
+
+  # 公開するときの本文の確かめ。ハッシュタグは、記録（HashtagRecorder）と同じ数え方にする
+  def body_error
+    return "本文を入力してください" if ArticleBlocks.char_count(@blocks).zero?
+
+    TOO_MANY_HASHTAGS_MESSAGE if HashtagText.names(ArticleBlocks.hashtag_text(@blocks)).size > MAX_HASHTAGS
   end
 
   # 使ってよい画像のキーか。同じキーの2回目からと、使えないキーを誤りにして、使ったキーを key_fields に覚える

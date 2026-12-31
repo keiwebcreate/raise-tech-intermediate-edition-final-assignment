@@ -1,6 +1,7 @@
 require "rails_helper"
 
 RSpec.describe "PostVideo" do
+  include ServerLimitsHelpers
   let(:user) { create(:user) }
   let(:key) { tmp_video_key(user) }
   let(:target) { "posts/2026/12/#{'b' * 32}.mp4" }
@@ -38,6 +39,29 @@ RSpec.describe "PostVideo" do
     expect { store }.to raise_error(PostVideo::Rejected, message)
     expect(MediaStorage).not_to have_received(:put)
     expect(VideoCleaner).not_to have_received(:call) unless cleaner_called
+  end
+
+  it "別の動画が S3 の大きさを調べている間、2本目は S3 に触らずすぐ断る（#138）" do
+    first_key = tmp_video_key(Struct.new(:id).new(user.id + 1), "c")
+    with_video_in_progress(first_key) do |owner|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      aggregate_failures do
+        expect_media_busy { store }
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.3
+        expect(owner).to be_alive
+        expect(MediaStorage).not_to have_received(:size).with(key)
+        expect(MediaStorage).not_to have_received(:download)
+        expect(MediaStorage).not_to have_received(:put)
+      end
+    end
+  end
+
+  it "S3 の失敗のあとも次の動画を処理できる（#138）" do
+    allow(MediaStorage).to receive(:size).with(key).and_raise(IOError, "一時障害")
+    expect { store }.to raise_error(IOError, "一時障害")
+    allow(MediaStorage).to receive(:size).with(key).and_return(1)
+    store
+    expect(MediaStorage).to have_received(:put).once
   end
 
   it "1回だけ落とし、その同じファイルを調べて加工し、開いたファイルを put する" do

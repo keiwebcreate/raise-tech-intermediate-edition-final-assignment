@@ -10,6 +10,7 @@ class PostMediaChange
     @user = user
     @value = value
     @copied = []
+    @stored_videos = [] # 正式な場所に置けた動画の、一時置き場のキー
   end
 
   # キーはサーバーが付けた名前しか受けないので、画像か動画かは拡張子で決めてよい
@@ -37,12 +38,14 @@ class PostMediaChange
   end
 
   # 一時置き場の画像・動画を正式な場所へ置いて、付けたい順のキー（送っていなければ nil）をブロックに渡す。
-  # 保存できなかったら、置いたファイルは使われないので消す
+  # 保存できなかったら、置いたファイルは使われないので消す。
+  # 保存できたら、使い終わった一時置き場の動画を消す（同じ動画で、重い処理を何度もさせないように）
   def copying(post, existing)
     saved = false
     keys = @value&.map { |key| existing.include?(key) ? key : place(post, key) }
     result = yield keys
     saved = true
+    S3ObjectsDeleteJob.schedule(@stored_videos) if @stored_videos.any?
     result
   ensure
     S3ObjectsDeleteJob.schedule(@copied) if !saved && @copied.any?
@@ -90,7 +93,7 @@ class PostMediaChange
     video ? store_video(post, tmp_key, key) : copy_image(tmp_key, key)
     key
   rescue MediaStorage::NotFound
-    reject(post) # 一時置き場のファイルは1日で消える
+    reject(post) # 一時置き場のファイルは1日で消える（動画は、保存できたあとにも消す）
   end
 
   def copy_image(tmp_key, key)
@@ -103,6 +106,7 @@ class PostMediaChange
   def store_video(post, tmp_key, key)
     @copied << key
     PostVideo.store(tmp_key, to: key)
+    @stored_videos << tmp_key
   rescue PostVideo::Rejected => error
     S3ObjectsDeleteJob.schedule([ tmp_key ]) # 決まりに合わない動画は、送り直せないので消す
     reject(post, error.message)

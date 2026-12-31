@@ -13,6 +13,11 @@ class PostCreator
     # 同じ番号の投稿が、同時に保存された。こちらで写した画像は、copying が消す予約にしている。
     # 見つからなければ別の一意の索引なので、そのまま投げる
     PostInput.find_sent(user, request_key) || raise
+  rescue ActiveRecord::RecordInvalid => error
+    # 同じ番号の送り直しが重なると、先の投稿が確定したあとで、一時置き場の動画がないと断られることがある。
+    # そのときだけ番号を探し直す。クエリキャッシュには、はじめの「ない」が残っているので使わない
+    sent = request_key && media_gone?(error) && Post.uncached { PostInput.find_sent(user, request_key) }
+    sent || raise
   end
 
   def self.create(user, attributes, request_key)
@@ -54,5 +59,10 @@ class PostCreator
       HashtagRecorder.call(post: post, text: post.content) # 行をつかむ時間を短くするため、最後
     end
   end
-  private_class_method :create, :add_type_errors, :save
+
+  # 一時置き場の画像・動画がもうないという失敗か
+  def self.media_gone?(error)
+    error.record.errors[:media].include?(PostMediaChange::NOT_FOUND_MESSAGE)
+  end
+  private_class_method :create, :add_type_errors, :save, :media_gone?
 end

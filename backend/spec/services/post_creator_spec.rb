@@ -15,6 +15,63 @@ RSpec.describe PostCreator, "動画" do
 
   include_examples "投稿動画の保存と後始末"
 
+  def insert_winner(owner, request_key)
+    start = Queue.new
+    thread = Thread.new do
+      start.pop(timeout: 1)
+      ActiveRecord::Base.connection_pool.with_connection do
+        create(:post, user: owner, request_key: request_key)
+      end
+    end
+    start << true
+    thread.value
+  ensure
+    thread&.join
+  end
+
+  [ false, true ].each do |cached|
+    it "動画の消失前に確定した同じ番号の投稿を返す（キャッシュ #{cached}、#138）" do
+      request_key = "c" * 32
+      winner = nil
+      allow(PostVideo).to receive(:store) do |_, to:|
+        stored_keys << to
+        winner = insert_winner(user, request_key)
+        # 別接続の INSERT では、呼び出し元の「まだない」というキャッシュは消えない。
+        expect(PostInput.find_sent(user, request_key)).to be_nil if cached
+        raise MediaStorage::NotFound
+      end
+      result = if cached
+        ActiveRecord::Base.cache { submit_video(request_key: request_key) }
+      else
+        submit_video(request_key: request_key)
+      end
+      expect(result.id).to eq(winner.id)
+      expect(Post.count).to eq(1)
+      expect(PostMedium.count).to eq(0)
+      expect(scheduled_keys).to eq([ stored_keys ])
+    end
+  end
+
+  [ :no_key, :other_user, :other_error ].each do |kind|
+    it "#{kind} は先行投稿を返さず入力の誤りを保つ（#138）" do
+      request_key = kind == :no_key ? nil : "c" * 32
+      owner = kind == :other_user ? create(:user) : user
+      allow(PostVideo).to receive(:store) do |_, to:|
+        stored_keys << to
+        insert_winner(owner, request_key)
+        raise PostVideo::Rejected, "MP4 の動画を選んでください" if kind == :other_error
+
+        raise MediaStorage::NotFound
+      end
+      message = kind == :other_error ? "MP4 の動画を選んでください" : "画像・動画が見つかりません。選び直してください"
+      expect { submit_video(request_key: request_key) }.to raise_error(ActiveRecord::RecordInvalid) do |error|
+        expect(error.record.errors.to_hash).to eq(media: [ message ])
+      end
+      expect(Post.count).to eq(1)
+      expect(PostMedium.count).to eq(0)
+    end
+  end
+
   it "イベント項目が不正なら動画を落とさず調べない" do
     expect(PostVideo).not_to receive(:store)
     expect(MediaStorage).not_to receive(:download)
@@ -198,6 +255,11 @@ RSpec.describe PostCreator do
 
     def keys(count)
       %w[a b c d e].first(count).map { |letter| tmp_image_key(user, letter) }
+    end
+
+    it "画像だけの投稿では一時キーを消す予約をしない（#138）" do
+      expect(S3ObjectsDeleteJob).not_to receive(:schedule)
+      expect(create_post(media: keys(1))).to be_persisted
     end
 
     it "一時置き場から posts/{年}/{月}/ へ写して、送った順に付ける" do

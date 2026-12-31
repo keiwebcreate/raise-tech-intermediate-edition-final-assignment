@@ -14,6 +14,51 @@ RSpec.describe "記事の公開 API", type: :request do
     expect(response.parsed_body).to eq("code" => code, "message" => message, "errors" => errors)
   end
 
+  [ false, true ].each do |from_draft|
+    it "101種類のタグは公開せず、画像・タグ・下書きを保つ（下書き #{from_draft}）", openapi: false do
+      draft = create(:article_draft, user: user) if from_draft
+      original_draft = draft&.attributes
+      attributes = { headerImageKey: tmp_image_key(user),
+                     blocks: [ paragraph((1..101).map { |number| "#tag#{number}" }.join(" ")) ] }
+      attributes[:draftId] = draft.id if draft
+      allow(MediaStorage).to receive(:copy).and_call_original
+      before_counts = [ Post.count, Hashtag.count, PostHashtag.count ]
+      submit(**attributes)
+      aggregate_failures do
+        expect_error(:unprocessable_content, "VALIDATION_ERROR", "入力内容を確認してください",
+                     [ field_error("blocks", "ハッシュタグは1つの記事に100個までです") ])
+        expect([ Post.count, Hashtag.count, PostHashtag.count ]).to eq(before_counts)
+        expect(MediaStorage).not_to have_received(:copy)
+        expect(draft.reload.attributes).to eq(original_draft) if draft
+      end
+    end
+  end
+
+  it "100種類ちょうどは公開し、全種類を記録する（#138）", openapi: false do
+    names = (1..100).map { |number| "tag#{number}" }
+    submit(blocks: [ paragraph(names.map { |name| "##{name}" }.join(" ")) ])
+    expect(response).to have_http_status(:created)
+    expect(Post.count).to eq(1)
+    expect(PostHashtag.count).to eq(100)
+    expect(Hashtag.pluck(:name)).to match_array(names)
+  end
+
+  it "同じタグ200回と見出し・説明のタグは本文1種類だけ記録する（#138）", openapi: false do
+    submit(blocks: [ paragraph(([ "#SF", "#sf" ] * 100).join(" ")),
+                    { "type" => "heading", "text" => "#見出し" }, image_block(tmp_image_key(user), "#説明") ])
+    expect(response).to have_http_status(:created)
+    expect(PostHashtag.count).to eq(1)
+    expect(Hashtag.pluck(:name)).to eq([ "sf" ])
+  end
+
+  it "下書きは101種類でも保存できる（#138）", openapi: false do
+    blocks = [ paragraph((1..101).map { |number| "#tag#{number}" }.join(" ")) ]
+    post "/api/articles/drafts", params: { title: "下書き", blocks: blocks }, as: :json
+    expect(response).to have_http_status(:created)
+    expect(ArticleDraft.sole.blocks).to eq(blocks)
+    expect([ Post.count, Hashtag.count, PostHashtag.count ]).to eq([ 0, 0, 0 ])
+  end
+
   it "draftId を付けると下書きを消して送った内容を201で公開する" do
     draft = create(:article_draft, user: user, title: "保存した題名")
     submit(draftId: draft.id, title: "公開する題名", requestKey: "d" * 32)
