@@ -47,7 +47,7 @@ describe('グループの API（group.md 7章）', () => {
   })
 
   it.each([true, false, undefined])(
-    'fetchGroup の verifyUser=%s を通信に渡す',
+    'fetchGroup は verifyUser=%s でも X-User-Id を付けて聞く',
     async (verifyUser) => {
       identifyUser(() => 7)
       let header: unknown
@@ -56,7 +56,7 @@ describe('グループの API（group.md 7章）', () => {
         return { data: group(), status: 200, statusText: 'OK', headers: {}, config }
       }
       await expect(fetchGroup(5, { verifyUser })).resolves.toEqual(group())
-      expect(header).toBe(verifyUser ? '7' : undefined)
+      expect(header).toBe('7')
     },
   )
 

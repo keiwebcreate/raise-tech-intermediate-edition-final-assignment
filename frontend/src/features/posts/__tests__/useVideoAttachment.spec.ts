@@ -416,6 +416,24 @@ describe('useVideoAttachment（付ける動画の状態）', () => {
     expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:1')
   })
 
+  // 入力欄が消えたあとに、ファイルの選択が届くことがある（#143）
+  it('部品がなくなったあとの retry と add は、送り先を求めず、見本も作らない', async () => {
+    vi.mocked(videoApi.putVideo).mockRejectedValueOnce(new Error('cut'))
+    const state = start()
+    await state.add(clip('first'))
+    expect(state.status.value).toBe('failed')
+    scope.stop()
+    vi.mocked(videoApi.requestVideoUpload).mockClear()
+    createObjectURL.mockClear()
+
+    await state.retry()
+    await state.add(clip('second'))
+
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(videoApi.requestVideoUpload).not.toHaveBeenCalled()
+    expect(state.video.value).toBeNull()
+  })
+
   it('人が替わると、送り終えた動画も空にする', async () => {
     const state = start()
     await state.add(clip())

@@ -193,6 +193,20 @@ describe('退会の画面（S-16・#122）', () => {
   // 後に登録した方が先に動くので、部品を外してから、上の後片付けをする
   enableAutoUnmount(afterEach)
 
+  // 別のタブで人が替わっていても、だれを退会させるのかが分かる（#143）
+  it('パスワードの欄の上に、自分の @ユーザー名の1行を出す', async () => {
+    const { pinia } = await open()
+    const line = () => body().get('[data-test="account-name"]')
+
+    expect(line().text()).toBe('@taro のアカウントを退会します')
+    expect(isBefore(line().element, passwordInput().element)).toBe(true)
+
+    useAuthStore(pinia).user = { ...me, username: 'hanako' }
+    await flushPromises()
+
+    expect(line().text()).toBe('@hanako のアカウントを退会します')
+  })
+
   describe('下見の読み込み', () => {
     it('読み込み中は「読み込み中」の骨組みを出し、パスワードの欄はない', async () => {
       fetchPreview().mockReturnValue(new Promise(() => {}))

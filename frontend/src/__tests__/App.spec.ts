@@ -27,7 +27,7 @@ async function mountAt(path: string, status: 'checking' | 'ready' | 'failed', lo
   await router.push(path)
   const wrapper = mount(App, { global: { plugins: [pinia, router, createAppVuetify()] } })
   await flushPromises()
-  return { wrapper, router }
+  return { wrapper, router, auth }
 }
 
 describe('App', () => {
@@ -66,6 +66,36 @@ describe('App', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('まだ投稿がありません'))
     expect(wrapper.get('h1').text()).toBe('ホーム')
     expect(wrapper.find('nav[aria-label="メニュー"]').exists()).toBe(true)
+  })
+
+  // ログアウト・期限切れの一瞬、前の画面を作り直さない（#143）
+  it('ログインが要る画面で未ログインなら、読み込み中だけで、中身を読みに行かない', async () => {
+    const { wrapper } = await mountAt('/', 'ready')
+
+    expect(wrapper.find('[aria-label="読み込み中"]').exists()).toBe(true)
+    expect(timelineApi.fetchTimeline).not.toHaveBeenCalled()
+  })
+
+  it('開いている間に user が空になっても、画面を作り直さず、読み込み中だけにする', async () => {
+    const { wrapper, auth } = await mountAt('/', 'ready', true)
+    await vi.waitFor(() => expect(wrapper.text()).toContain('まだ投稿がありません'))
+    const calls = vi.mocked(timelineApi.fetchTimeline).mock.calls.length
+
+    auth.user = null
+    await flushPromises()
+
+    expect(timelineApi.fetchTimeline).toHaveBeenCalledTimes(calls)
+    expect(wrapper.find('[aria-label="読み込み中"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['/login', 'ログイン'],
+    ['/no-such-page', 'ページが見つかりません'],
+  ])('%s は未ログインでも、読み込み中にせずに出す', async (path, text) => {
+    const { wrapper } = await mountAt(path, 'ready')
+
+    await vi.waitFor(() => expect(wrapper.text()).toContain(text))
+    expect(wrapper.find('[aria-label="読み込み中"]').exists()).toBe(false)
   })
 
   it('ログイン画面には、メニューを出さない', async () => {

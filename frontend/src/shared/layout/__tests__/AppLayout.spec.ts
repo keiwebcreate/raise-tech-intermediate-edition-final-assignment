@@ -24,6 +24,7 @@ import { routes } from '@/router'
 import { ApiError } from '@/shared/api/errors'
 import AppLayout from '@/shared/layout/AppLayout.vue'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
+import { reloadPage } from '@/shared/reload'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { entry } from '../../../features/books/__tests__/fixtures'
 import { profile } from '../../../features/follows/__tests__/fixtures'
@@ -32,6 +33,7 @@ import { stubBrowserForVuetify } from '../../__tests__/browserStubs'
 vi.mock('@/features/auth/authApi')
 vi.mock('@/features/notifications/notificationsApi')
 vi.mock('@/features/users/usersApi')
+vi.mock('@/shared/reload')
 
 const me = {
   id: 1,
@@ -693,6 +695,79 @@ describe('AppLayout', () => {
     )
     expect(auth.user).toEqual(me)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  // 前のお知らせに続けて出ても、5秒出る（#143）。時計は Vuetify の部品が持つので、部品ごと描いて確かめる
+  describe('お知らせを続けて出したとき', () => {
+    const shownTexts = () =>
+      [...document.querySelectorAll('.v-snackbar--active .v-snackbar__content')].map((content) =>
+        content.textContent?.trim(),
+      )
+
+    it.each(['B', 'A'])(
+      'A の4.9秒後に %s を出したら、そこから5秒を数え直す（同じ文でも同じ）',
+      async (next) => {
+        const { pinia } = await mountAt(1280)
+        const snackbar = useSnackbarStore(pinia)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          snackbar.show('A')
+          await vi.advanceTimersByTimeAsync(0)
+          await vi.advanceTimersByTimeAsync(4900)
+          snackbar.show(next)
+          await vi.advanceTimersByTimeAsync(0)
+          await vi.advanceTimersByTimeAsync(4900)
+
+          expect(snackbar.visible).toBe(true)
+          expect(shownTexts()).toEqual([next])
+
+          await vi.advanceTimersByTimeAsync(200)
+          expect(snackbar.visible).toBe(false)
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    )
+  })
+
+  describe('別のアカウントに切り替わった知らせ（#143）', () => {
+    const MESSAGE = '別のアカウントに切り替わっています。ページを読み込み直してください'
+
+    it.each([1280, 375])(
+      '幅 %i：知らせがあるときだけ、中身の前に文と「もう一度読み込む」を出し、押すと読み込み直す',
+      async (width) => {
+        const { wrapper, pinia } = await mountAt(width)
+        const reload = () =>
+          wrapper.findAll('button').filter((button) => button.text() === 'もう一度読み込む')
+        expect(wrapper.find('[data-test="user-changed"]').exists()).toBe(false)
+        expect(reload()).toHaveLength(0)
+
+        // 未実装でも、ほかの例が動くように、この例の中で読む
+        const modulePath = '../../userChangedStore'
+        const { useUserChangedStore } = await import(/* @vite-ignore */ modulePath)
+        useUserChangedStore(pinia).show(MESSAGE)
+        await flushPromises()
+
+        const alert = wrapper.get('[data-test="user-changed"]')
+        // テストの中では、v-alert に付けた data-test は transition の代わりの要素に付き、role は内側になる
+        expect(
+          wrapper
+            .find(
+              '[data-test="user-changed"][role="alert"], [data-test="user-changed"] [role="alert"]',
+            )
+            .exists(),
+        ).toBe(true)
+        expect(alert.text()).toContain(MESSAGE)
+        const content = wrapper.findAll('p').find((p) => p.text() === '中身')!
+        expect(
+          alert.element.compareDocumentPosition(content.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy()
+        expect(reload()).toHaveLength(1)
+
+        await reload()[0]!.trigger('click')
+        expect(reloadPage).toHaveBeenCalledTimes(1)
+      },
+    )
   })
 
   describe('自分のアイコン', () => {
