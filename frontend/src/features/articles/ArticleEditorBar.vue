@@ -64,4 +64,14 @@ h1 {
   gap: 8px;
   margin-left: auto;
 }
+/* 「下書き保存」と「公開する」を1段に収める */
+@media (max-width: 359px) {
+  .row,
+  .actions {
+    gap: 4px;
+  }
+  .row {
+    padding: 0 4px;
+  }
+}
 </style>

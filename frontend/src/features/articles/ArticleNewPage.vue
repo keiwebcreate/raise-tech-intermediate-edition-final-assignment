@@ -22,14 +22,24 @@ type State =
   | { kind: 'ready'; key: number; place: GroupOption | null; dropped?: DroppedPlace }
 const state = shallowRef<State>({ kind: 'loading' })
 
-// ?group= の文字。ほかの画面へ移る途中は null
-const source = computed(() =>
-  route.name === 'article-new' ? String(route.query.group ?? '') : null,
-)
+// 開くもの。new:{?group= の文字} か draft:{下書きの番号}。ほかの画面へ移る途中は null
+const source = computed(() => {
+  if (route.name === 'article-new') return `new:${String(route.query.group ?? '')}`
+  if (route.name === 'article-draft-edit') return `draft:${String(route.params.id)}`
+  return null
+})
+let shown: string | null = null // 今開いているもの
 let generation = 0 // 待つ間に別のグループや画面へ移ったら、遅れた返事は使わない
 onUnmounted(() => (generation += 1))
 
-async function load(query: string) {
+// 書いている画面で下書きを作った。URL が下書きのものに変わっても、画面を作り直さない
+function onDrafted(id: number) {
+  shown = `draft:${id}`
+}
+
+async function load() {
+  shown = source.value
+  const query = shown?.startsWith('new:') ? shown.slice('new:'.length) : ''
   generation += 1
   const current = generation
   const open = (place: GroupOption | null, dropped?: DroppedPlace) => {
@@ -52,9 +62,9 @@ async function load(query: string) {
 
 watch(
   source,
-  (query) => {
-    if (query === null) generation += 1
-    else void load(query)
+  (next) => {
+    if (next === null) generation += 1
+    else if (next !== shown) void load()
   },
   { immediate: true },
 )
@@ -65,10 +75,11 @@ watch(
     v-if="state.kind === 'ready'"
     :key="state.key"
     :target="{ mode: 'create', place: state.place, dropped: state.dropped }"
+    @drafted="onDrafted"
   />
   <div v-else>
     <ArticleEditorBar title="記事を書く" @close="goBack" />
     <v-skeleton-loader v-if="state.kind === 'loading'" type="list-item-avatar-three-line" />
-    <LoadFailed v-else test-id="reload" @reload="load(source ?? '')" />
+    <LoadFailed v-else test-id="reload" @reload="load" />
   </div>
 </template>

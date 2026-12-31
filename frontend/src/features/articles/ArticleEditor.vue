@@ -24,6 +24,7 @@ import type { PostDetail } from '@/features/posts/postsApi'
 import { useBrokenImages } from '@/features/posts/useBrokenImages'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
+import { formatSavedAt } from '@/shared/date'
 import { useForm } from '@/shared/form/useForm'
 import { useGoBack } from '@/shared/layout/useGoBack'
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
@@ -35,8 +36,10 @@ import { useLeaveGuard } from '@/shared/useLeaveGuard'
 import { useUnloadGuard } from '@/shared/useUnloadGuard'
 import ArticleAddButtons from './ArticleAddButtons.vue'
 import ArticleBlockEditor from './ArticleBlockEditor.vue'
+import { createArticleDraft, updateArticleDraft } from './articleDraftsApi'
 import ArticleEditorBar from './ArticleEditorBar.vue'
 import {
+  applySavedImages,
   BLOCK_LABELS,
   BODY_MAX,
   countBody,
@@ -50,6 +53,7 @@ import {
   type ArticleDraft,
   type BlockType,
 } from './articleForm'
+import { ARTICLE_DRAFTS_PATH, editDraftPath } from './articleLinks'
 import ArticlePreview from './ArticlePreview.vue'
 import { createArticle, updateArticle, type ArticleInput } from './articlesApi'
 import { clearImageSlot, fillImageSlot, type ImageSlot } from './imageSlot'
@@ -62,6 +66,8 @@ const props = defineProps<{
     | { mode: 'create'; place: GroupOption | null; dropped?: DroppedPlace }
     | { mode: 'edit'; post: PostDetail; draft: ArticleDraft }
 }>()
+// 下書きを新しく作った。URL を変える前に知らせる（呼ぶ側が、画面を作り直さないように）
+const emit = defineEmits<{ drafted: [id: number] }>()
 const target = props.target
 const editing = target.mode === 'edit'
 
@@ -87,9 +93,22 @@ const place = shallowRef<GroupOption | null>(target.mode === 'create' ? target.p
 const placeField = useTemplateRef<InstanceType<typeof PostPlaceField>>('placeField')
 
 const currentDraft = (): ArticleDraft => ({ title: title.value, header, blocks: blocks.value })
-// 開いたときの内容。打つとブロックの中身は書き換わるので、ここで文字列にして持つ
-const opened = snapshot(draft, bookId())
+// 開いたとき・下書きを保存したときの内容。打つとブロックの中身は書き換わるので、ここで文字列にして持つ
+let opened = snapshot(draft, bookId())
 const changed = () => snapshot(currentDraft(), bookId()) !== opened
+
+// ---- 下書きとのつながり ----
+
+const draftId = ref<number | null>(null) // null なら、次の保存で新しく作る
+const savedAt = ref<string | null>(null)
+let savedPlaceId: number | null = null // サーバーの下書きに入っている出す場所
+let lost = false // 下書きが消えていて、今の文がどこにも保存されていない
+
+// 出す場所が、使えなくなって自分のタイムラインに戻っている
+const dropped = () => placeField.value?.droppedFrom !== undefined
+// 保存ずみの下書きだけ、出す場所を選び直したことも「変えた」にする。自動で外れただけでは数えない
+const placeChanged = () =>
+  draftId.value !== null && !dropped() && (place.value?.id ?? null) !== savedPlaceId
 
 const root = useTemplateRef<HTMLElement>('root')
 
@@ -103,6 +122,10 @@ async function focusOn(selector: string) {
 const blockSelector = (id: number) => `[data-block-id="${id}"]`
 const fieldSelector = (id: number) => `${blockSelector(id)} input, ${blockSelector(id)} textarea`
 const focusSubmit = () => focusOn('[data-test="submit-article"]')
+// どちらのボタンから送ったか。回る印と、失敗したときの戻り先に使う
+const action = ref<'draft' | 'publish'>('publish')
+const focusPressed = () =>
+  action.value === 'draft' ? focusOn('[data-test="save-draft"]') : focusSubmit()
 
 // ---- 誤り ----
 
@@ -130,9 +153,9 @@ async function focusError() {
 }
 
 // 画面で分かる誤り。あればプレビューを閉じて出し、false を返す
-function check(): boolean {
+function check(options?: { draft?: boolean }): boolean {
   sentIds.value = blocks.value.map((block) => block.id)
-  errors.value = validateArticle(title.value, blocks.value)
+  errors.value = validateArticle(title.value, blocks.value, options)
   message.value = ''
   if (Object.keys(errors.value).length === 0) return true
   previewing.value = false
@@ -221,7 +244,8 @@ async function onPicked(event: Event) {
   input.value = '' // 同じファイルをもう一度選べるように
   const where = picking
   picking = null
-  if (!file || !where || sending.value > 0) return
+  // 保存の途中で画像が足されないように
+  if (!file || !where || sending.value > 0 || submitting.value) return
 
   if (where.kind === 'header') {
     delete errors.value.headerImageKey
@@ -265,7 +289,8 @@ let left = false // 返事を待つ間に画面を離れた
 onUnmounted(() => (left = true))
 
 // ログアウト・期限切れ（auth.user がいない）では聞かない
-const needsConfirm = () => !saved.value && auth.user !== null && (sending.value > 0 || changed())
+const needsConfirm = () =>
+  !saved.value && auth.user !== null && (sending.value > 0 || lost || changed() || placeChanged())
 const { confirming: leaving, discard } = useLeaveGuard(needsConfirm, { onUpdate: true })
 useUnloadGuard(needsConfirm)
 
@@ -298,22 +323,47 @@ async function cancelConfirm() {
   await focusSubmit()
 }
 
+// 失敗の code。useForm の onFailure には status しか届かないので、ここで覚える
+let failedCode = ''
+
 // 断られたら、選べる場所を読み直してから失敗を出す。自動では送り直さない
 // （グループの人だけに見せる文が、全員に公開されてしまう）
-async function create(input: Parameters<typeof createArticle>[0]) {
+async function request<T>(groupId: number | null, run: () => Promise<T>): Promise<T> {
   try {
-    return await createArticle(input)
+    return await run()
   } catch (error) {
-    if (toApiError(error).code === 'NOT_GROUP_MEMBER' && input.groupId !== null) {
-      emitGroupRefused(input.groupId)
+    failedCode = toApiError(error).code
+    if (failedCode === 'NOT_GROUP_MEMBER' && groupId !== null) {
+      emitGroupRefused(groupId)
       await placeField.value?.reload()
     }
     throw error
   }
 }
 
+const limitReached = ref(false) // 下書きが20件あって断られた
+const draftsHref = router.resolve(ARTICLE_DRAFTS_PATH).href
+
+// 送る前の片付け
+function startSending(by: 'draft' | 'publish') {
+  action.value = by
+  failedCode = ''
+  limitReached.value = false
+}
+
+// 下書きが消えていた。文は残して、次の保存で新しく作る
+function forgetDraft() {
+  draftId.value = null
+  savedAt.value = null
+  lost = true
+  message.value =
+    'この下書きは見つかりません。もう一度「下書き保存」を押すと、新しい下書きとして保存します'
+}
+
 // 送って失敗したあとの片付け。確認を閉じ、誤りがあれば書く欄を出して移れるようにする
 function onFailure() {
+  if (failedCode === 'DRAFT_NOT_FOUND') forgetDraft()
+  if (failedCode === 'DRAFT_LIMIT_REACHED') limitReached.value = true
   confirmOpen.value = false
   if (Object.keys(errors.value).length > 0) previewing.value = false
 }
@@ -322,7 +372,7 @@ function onFailure() {
 // ボタンへ戻してから誤りの所を見せる
 async function afterFailure() {
   if (leaving.value) return // 「破棄しますか？」の後ろへ移らない
-  if (message.value || Object.keys(errors.value)[0] === 'blocks') await focusSubmit()
+  if (message.value || Object.keys(errors.value)[0] === 'blocks') await focusPressed()
   if (!message.value) await focusError()
 }
 
@@ -331,12 +381,15 @@ async function publish() {
   const groupId = asked.value?.id ?? null
   const me = auth.user?.id
   sentIds.value = blocks.value.map((block) => block.id)
+  startSending('publish')
   await submit(
     {},
     async () => {
       const input = { ...articleInput(), groupId }
       // 返事が途切れて、同じ内容のまま押し直しても、2件にならない
-      const created = await create({ ...input, requestKey: requestKey.keyFor(input) })
+      const created = await request(groupId, () =>
+        createArticle({ ...input, requestKey: requestKey.keyFor(input) }),
+      )
       saved.value = true
       confirmOpen.value = false
       requestKey.clear()
@@ -354,6 +407,57 @@ async function publish() {
     onFailure,
   )
   if (!saved.value && !left) await afterFailure()
+}
+
+// 下書き保存。空でもよい。返事を待つ間は欄を押せなくするので、打った文は消えない
+async function saveDraft() {
+  if (editing || sendDisabled.value || !check({ draft: true })) return
+  const id = draftId.value
+  const groupId = place.value?.id ?? null
+  // 出す場所が外れている間は groupId を送らず、下書きの出す場所を残す
+  const keepPlace = id !== null && dropped()
+  const me = auth.user?.id
+  let failed = false
+  let stayed = false
+  startSending('draft')
+  await submit(
+    {},
+    async () => {
+      const input = articleInput()
+      const result = await request(keepPlace ? null : groupId, () =>
+        id === null
+          ? createArticleDraft({ ...input, groupId })
+          : updateArticleDraft(id, { ...input, ...(!keepPlace && { groupId }) }),
+      )
+      if (auth.user?.id !== me) return
+      draftId.value = result.id
+      savedAt.value = result.updatedAt
+      lost = false
+      // 待つ間に場所の読み込みが終わって place が変わることがあるので、送った値を覚える
+      if (!keepPlace) savedPlaceId = groupId
+      applySavedImages(currentDraft(), result)
+      // 消した画像はサーバーからもなくなるので、「元に戻す」を出さない
+      if (removed.value?.block.type === 'image') removed.value = null
+      opened = snapshot(currentDraft(), bookId())
+      snackbar.show('下書きを保存しました')
+      if (left) return
+      if (leaving.value) return discard()
+      stayed = true
+      if (id !== null) return
+      emit('drafted', result.id)
+      // 移れなくても、保存はできている
+      await router.replace(editDraftPath(result.id)).catch(() => {})
+    },
+    () => {
+      failed = true
+      onFailure()
+    },
+  )
+  if (left) return
+  if (failed) return afterFailure()
+  // 押せなくした間にフォーカスが外れたら、ボタンへ戻す
+  await nextTick()
+  if (stayed && document.activeElement === document.body) await focusPressed()
 }
 
 // 「←」で編集の画面に戻らないように、投稿の詳細から来たときは戻り、ほかは置きかえて移る
@@ -410,6 +514,15 @@ async function save() {
     <form ref="form" class="editor article-editor" novalidate @submit.prevent>
       <ArticleEditorBar :title="editing ? '記事の編集' : '記事を書く'" @close="goBack">
         <v-btn
+          v-if="!isMobile && !editing"
+          variant="text"
+          color="primary"
+          data-test="open-drafts"
+          :to="ARTICLE_DRAFTS_PATH"
+        >
+          下書きの一覧
+        </v-btn>
+        <v-btn
           v-if="!isMobile"
           variant="text"
           color="primary"
@@ -418,7 +531,7 @@ async function save() {
         >
           {{ previewing ? '編集に戻る' : 'プレビュー' }}
         </v-btn>
-        <v-menu v-else>
+        <v-menu v-if="isMobile">
           <template #activator="{ props: menu }">
             <v-btn
               v-bind="menu"
@@ -435,13 +548,28 @@ async function save() {
                 {{ previewing ? '編集に戻る' : 'プレビュー' }}
               </v-list-item-title>
             </v-list-item>
+            <v-list-item v-if="!editing" data-test="open-drafts" :to="ARTICLE_DRAFTS_PATH">
+              <v-list-item-title>下書きの一覧</v-list-item-title>
+            </v-list-item>
           </v-list>
         </v-menu>
+        <v-btn
+          v-if="!editing"
+          variant="outlined"
+          color="primary"
+          rounded="pill"
+          data-test="save-draft"
+          :loading="submitting && action === 'draft'"
+          :disabled="sendDisabled"
+          @click="saveDraft"
+        >
+          下書き保存
+        </v-btn>
         <v-btn
           color="primary"
           rounded="pill"
           data-test="submit-article"
-          :loading="submitting"
+          :loading="submitting && action === 'publish'"
           :disabled="sendDisabled"
           @click="onSubmit"
         >
@@ -450,6 +578,17 @@ async function save() {
         <template #below>
           <v-alert v-if="message" type="error" variant="tonal" density="compact" class="ma-2">
             {{ message }}
+            <!-- 書いている画面を残したまま、いらない下書きを消せるように -->
+            <a
+              v-if="limitReached"
+              class="drafts-tab"
+              :href="draftsHref"
+              target="_blank"
+              rel="noopener"
+              data-test="open-drafts-tab"
+            >
+              下書きの一覧を新しいタブで開く
+            </a>
           </v-alert>
         </template>
       </ArticleEditorBar>
@@ -651,16 +790,19 @@ async function save() {
 
       <ArticlePreview v-if="preview" class="preview-area" :article="preview" :book="book" />
 
-      <p
-        class="body-count"
-        :class="{
-          warning: BODY_MAX - bodyLength <= 500 && bodyLength <= BODY_MAX,
-          over: bodyLength > BODY_MAX,
-        }"
-        data-test="body-count"
-      >
-        本文 {{ numbers.format(bodyLength) }} / {{ numbers.format(BODY_MAX) }}
-      </p>
+      <div class="footer">
+        <span v-if="savedAt" data-test="saved-at">{{ formatSavedAt(savedAt) }}</span>
+        <p
+          class="body-count"
+          :class="{
+            warning: BODY_MAX - bodyLength <= 500 && bodyLength <= BODY_MAX,
+            over: bodyLength > BODY_MAX,
+          }"
+          data-test="body-count"
+        >
+          本文 {{ numbers.format(bodyLength) }} / {{ numbers.format(BODY_MAX) }}
+        </p>
+      </div>
     </form>
 
     <!-- モーダルは body の下に出るので、中のフォームは入れ子にならない -->
@@ -791,17 +933,26 @@ html:has(.article-editor .editor-bar .v-alert) {
   border-radius: 8px;
   font-size: 0.8125rem;
 }
-/* 長い記事のどこにいても見えるように、下に固定する */
-.body-count {
+/* 長い記事のどこにいても見えるように、下に固定する。左は保存した時刻、右は文字数 */
+.footer {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
   padding: 8px 16px;
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
   font-size: 0.8125rem;
-  text-align: right;
+}
+.body-count {
+  margin: 0 0 0 auto;
+}
+.drafts-tab {
+  display: block;
+  margin-top: 4px;
+  color: inherit;
 }
 .warning {
   color: #8a6100;
