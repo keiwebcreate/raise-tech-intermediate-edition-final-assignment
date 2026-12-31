@@ -3,6 +3,7 @@ import { mdiCalendarBlankOutline, mdiLock } from '@mdi/js'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { fetchUserArticles } from '@/features/articles/articlesApi'
 import { useAuthStore } from '@/features/auth/authStore'
 import BookCover from '@/features/books/BookCover.vue'
 import StarRating from '@/features/books/StarRating.vue'
@@ -17,6 +18,8 @@ import FollowButton from '@/features/follows/FollowButton.vue'
 import { useFollowStore } from '@/features/follows/followStore'
 import PostCard from '@/features/posts/PostCard.vue'
 import { onPostEvent } from '@/features/posts/postEvents'
+import PostList from '@/features/posts/PostList.vue'
+import type { Post } from '@/features/posts/postsApi'
 import { usePostReactions } from '@/features/posts/usePostReactions'
 import { SHELF_STATUSES, statusLabel } from '@/features/bookshelf/status'
 import { fetchUserPosts, type TimelineItem } from '@/features/timeline/timelineApi'
@@ -30,7 +33,7 @@ import ReviewText from './ReviewText.vue'
 import UserAvatar from './UserAvatar.vue'
 import { fetchProfile, type UserProfile } from './usersApi'
 
-// プロフィール（S-05）。タブは「投稿」「本棚」。「記事」は、その機能ができたら足す
+// プロフィール（S-05）。タブは「投稿」「記事」「本棚」
 const route = useRoute()
 const router = useRouter()
 const pageTitle = usePageTitleStore()
@@ -52,7 +55,10 @@ const EMPTY_FILTERED: Record<ShelfStatus, string> = {
 // ほかの画面へ移る途中は null
 const username = computed(() => (route.name === 'profile' ? String(route.params.username) : null))
 // タブは URL の tab。知らない値は「投稿」
-const tab = computed(() => (route.query.tab === 'bookshelf' ? 'bookshelf' : 'posts'))
+const tab = computed(() => {
+  const value = route.query.tab
+  return value === 'articles' || value === 'bookshelf' ? value : 'posts'
+})
 // 絞り込みは URL の status。知らない値は「すべて」
 const filter = computed<ShelfFilter>(
   () => FILTERS.find((item) => item.value === route.query.status)?.value ?? 'all',
@@ -93,6 +99,22 @@ const {
   return page
 })
 
+const {
+  items: articles,
+  status: articleStatus,
+  loadingMore: loadingMoreArticles,
+  moreError: moreArticlesError,
+  hasMore: hasMoreArticles,
+  load: loadArticles,
+  loadMore: loadMoreArticles,
+  reset: resetArticles,
+} = useCursorList<Post>(async (cursor) => {
+  const mark = reactions.mark()
+  const page = await fetchUserArticles(shownName, cursor)
+  reactions.learn(page.items, mark)
+  return page
+})
+
 let generation = 0
 
 async function loadProfile() {
@@ -114,13 +136,14 @@ async function loadProfile() {
   }
 }
 
-// 別の人に変わった・読み直すときは、2つの一覧を忘れてから、プロフィールを読む
+// 別の人に変わった・読み直すときは、3つの一覧を忘れてから、プロフィールを読む
 function open() {
   profile.value = null
   state.value = 'loading'
   shownFilter = 'all' // 前の人の絞り込みは持ち越さない
   resetShelf()
   resetPosts()
+  resetArticles()
   void loadProfile()
 }
 
@@ -128,6 +151,8 @@ function open() {
 function showTab() {
   if (tab.value === 'posts') {
     if (postStatus.value === 'idle') void loadPosts()
+  } else if (tab.value === 'articles') {
+    if (articleStatus.value === 'idle') void loadArticles()
   } else if (shelfStatus.value === 'idle' || filter.value !== shownFilter) {
     shownFilter = filter.value
     void loadShelf()
@@ -159,19 +184,23 @@ function setFilter(value: ShelfFilter) {
 // 「投稿」の URL には何も付けない。「本棚」へ戻るときは、前の絞り込みのまま
 function setTab(value: unknown) {
   if (value === 'bookshelf') setFilter(shownFilter)
-  else void router.replace({ path: route.path, query: {} })
+  else if (value === 'articles') {
+    void router.replace({ path: route.path, query: { tab: 'articles' } })
+  } else void router.replace({ path: route.path, query: {} })
 }
 
 // この人の投稿だけを一覧に出す。作った投稿は、自分のプロフィールのときだけ
 onPostEvent((event) => {
   if (event.type === 'deleted') {
     posts.value = posts.value.filter((item) => item.post.id !== event.id)
+    articles.value = articles.value.filter((item) => item.id !== event.id)
     return
   }
   if (event.type === 'updated') {
     posts.value = posts.value.map((item) =>
       item.post.id === event.post.id ? { ...item, post: event.post } : item,
     )
+    articles.value = articles.value.map((item) => (item.id === event.post.id ? event.post : item))
     return
   }
   // プロフィールが届く前でも分かるように、URL の名前で見る。
@@ -268,6 +297,9 @@ function onRemoved(bookId: number) {
 
       <v-tabs :model-value="tab" color="primary" grow @update:model-value="setTab">
         <v-tab id="profile-tab-posts" value="posts" aria-controls="profile-tabpanel">投稿</v-tab>
+        <v-tab id="profile-tab-articles" value="articles" aria-controls="profile-tabpanel">
+          記事
+        </v-tab>
         <v-tab id="profile-tab-bookshelf" value="bookshelf" aria-controls="profile-tabpanel">
           本棚
         </v-tab>
@@ -306,6 +338,25 @@ function onRemoved(bookId: number) {
           :loading="loadingMorePosts"
           :failed="morePostsError !== null"
           @load="loadMorePosts"
+        />
+      </section>
+
+      <section
+        v-else-if="tab === 'articles'"
+        id="profile-tabpanel"
+        role="tabpanel"
+        aria-labelledby="profile-tab-articles"
+      >
+        <PostList
+          :status="articleStatus"
+          :items="articles"
+          empty-text="まだ記事がありません"
+          reload-test-id="reload-articles"
+          :has-more="hasMoreArticles"
+          :loading-more="loadingMoreArticles"
+          :more-failed="moreArticlesError !== null"
+          @reload="loadArticles"
+          @more="loadMoreArticles"
         />
       </section>
 
