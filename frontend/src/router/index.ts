@@ -48,6 +48,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/articles/ArticleNewPage.vue'),
     meta: { ownBar: true, hideFab: true },
   },
+  // 記事の下書きの一覧（S-18）
+  {
+    path: '/articles/drafts',
+    name: 'article-drafts',
+    component: () => import('@/features/articles/ArticleDraftsPage.vue'),
+    meta: { title: '記事の下書き', back: true },
+  },
   // 下書きの続きを書く（S-17）。「記事を書く」と同じ部品にして、はじめての保存で画面を作り直さない
   {
     path: '/articles/drafts/:id(\\d+)/edit',
