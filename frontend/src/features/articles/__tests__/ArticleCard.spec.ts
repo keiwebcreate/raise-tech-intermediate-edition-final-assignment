@@ -32,6 +32,17 @@ describe('ArticleCard（記事の一覧）', () => {
     expect(wrapper.find('b').exists()).toBe(false)
   })
 
+  it('書き出しの HTML と URL は文字で出し、タグもリンクにしない', async () => {
+    const excerpt = '<b>書き出し</b> https://example.com/ #読書'
+    const { wrapper } = await mountPart(ArticleCard, {
+      postId: 1,
+      article: articleCard({ excerpt }),
+    })
+    const shown = wrapper.get('[data-test="article-excerpt"]')
+    expect(shown.text()).toBe(excerpt)
+    expect(shown.find('b,a').exists()).toBe(false)
+  })
+
   it('見出し画像は飾りの img で、ボタンにしない', async () => {
     const article = articleCard()
     const { wrapper } = await mountPart(ArticleCard, { postId: 1, article })

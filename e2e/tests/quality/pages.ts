@@ -1,4 +1,10 @@
 import { test, type Page } from '@playwright/test'
+import {
+  articleCard,
+  createArticle,
+  openArticle,
+  uploadArticleImage,
+} from '../../fixtures/articles.ts'
 
 import {
   deletionSection,
@@ -304,7 +310,55 @@ export async function openDroppedEventCopy(page: Page) {
   await eventDialog(page).getByText(COPY_DROPPED_MESSAGE, { exact: true }).waitFor()
 }
 
+// 題名・本文・説明それぞれに、320px で折り返しが必要な切れ目のない英数字を入れる。
+async function withLongArticle(page: Page) {
+  const user = await signUp(page)
+  const imageKey = await uploadArticleImage(page)
+  const bodyImageKey = await uploadArticleImage(page)
+  const long = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(3).slice(0, 100)
+  const title = newText().replaceAll(' ', '') + long.slice(0, 80)
+  await createArticle(page, {
+    title,
+    headerImageKey: imageKey,
+    blocks: [
+      { type: 'heading', text: long },
+      { type: 'paragraph', text: long },
+      { type: 'quote', text: long },
+      { type: 'list', items: [long] },
+      { type: 'image', imageKey: bodyImageKey, caption: long },
+    ],
+  })
+  return { title, user }
+}
+
 export const TARGET_PAGES: TargetPage[] = [
+  {
+    name: 'タイムライン（記事のカード）',
+    open: async (page) => {
+      const { title } = await withLongArticle(page)
+      await page.goto('/')
+      await articleCard(page, title).locator('[data-test="read-more"]').waitFor()
+    },
+  },
+  {
+    name: '投稿の詳細（記事の全文）',
+    open: async (page) => {
+      const { title } = await withLongArticle(page)
+      await page.goto('/')
+      await openArticle(page, title)
+      await page.getByRole('heading', { level: 1, name: '投稿', exact: true }).waitFor()
+      await page.locator('h3[data-test="block-heading"]').waitFor()
+      await page.locator('[data-test="block-image"] figcaption').waitFor()
+    },
+  },
+  {
+    name: 'プロフィールの「記事」タブ',
+    open: async (page) => {
+      const { title, user } = await withLongArticle(page)
+      await page.goto(`/users/${user.username}?tab=articles`)
+      await articleCard(page, title).locator('[data-test="read-more"]').waitFor()
+    },
+  },
   {
     name: '自分のイベント（開いたイベント・長い題名・複製のボタン）',
     open: async (page) => {
