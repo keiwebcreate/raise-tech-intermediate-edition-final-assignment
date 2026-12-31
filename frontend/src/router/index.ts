@@ -41,6 +41,20 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/posts/PostPage.vue'),
     meta: { title: '投稿', back: true },
   },
+  // 記事を書く（S-17）。帯は画面が自分で出す（meta.title を付けない）
+  {
+    path: '/articles/new',
+    name: 'article-new',
+    component: () => import('@/features/articles/ArticleNewPage.vue'),
+    meta: { ownBar: true, hideFab: true },
+  },
+  // 公開した記事の編集（S-17）
+  {
+    path: '/articles/:id(\\d+)/edit',
+    name: 'article-edit',
+    component: () => import('@/features/articles/ArticleEditPage.vue'),
+    meta: { ownBar: true, hideFab: true },
+  },
   // ハッシュタグの投稿一覧（S-10）。見出し（#言葉）は画面が入れる
   {
     path: '/hashtags/:name',

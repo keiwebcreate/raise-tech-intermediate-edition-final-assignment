@@ -35,8 +35,9 @@ import { useReplyThreads } from './useReplyThreads'
 
 // 投稿の詳細（S-04）のコメント欄と返信（comment.md 4章）。別の投稿では、部品ごと作り直す
 const props = defineProps<{ postId: number }>()
-// 投稿に直接付いたコメントが増えた・減った（投稿のコメント数を合わせる）
-const emit = defineEmits<{ count: [delta: number] }>()
+// count：投稿に直接付いたコメントが増えた・減った（投稿のコメント数を合わせる）
+// missing：読み込みで、投稿がもうないと分かった
+const emit = defineEmits<{ count: [delta: number]; missing: [] }>()
 
 const auth = useAuthStore()
 const follows = useFollowStore()
@@ -62,7 +63,9 @@ onUnmounted(() => (alive = false))
 
 function learnMissing(error: unknown) {
   const failure = toApiError(error)
-  if (failure.code === 'POST_NOT_FOUND') missing.value = failure.message
+  if (failure.code !== 'POST_NOT_FOUND') return
+  missing.value = failure.message
+  emit('missing')
 }
 
 // 読んで、フォローといいねの状態も合わせる

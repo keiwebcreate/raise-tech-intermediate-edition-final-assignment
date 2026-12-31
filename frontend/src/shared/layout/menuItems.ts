@@ -9,6 +9,8 @@ import {
   mdiCalendarOutline,
   mdiCog,
   mdiCogOutline,
+  mdiFileDocumentEdit,
+  mdiFileDocumentEditOutline,
   mdiHome,
   mdiHomeOutline,
   mdiMagnify,
@@ -27,6 +29,7 @@ export type MenuItem = {
   icon: string
   activeIcon: string // 今いる画面は、塗りのアイコンにする
   showsUnread?: boolean // 未読の通知の数を出す
+  drawerOnly?: boolean // スマホの引き出しだけに出す（左のメニューには、専用のボタンがある）
 }
 
 // メニューの項目（screen-design.md 3.2）。できた画面だけを並べ、機能を作るたびに足す
@@ -81,6 +84,15 @@ export function menuItems(username: string): MenuItem[] {
       mobile: 'drawer',
       icon: mdiAccountOutline,
       activeIcon: mdiAccount,
+    },
+    {
+      label: '記事を書く',
+      to: '/articles/new',
+      path: '/articles/new',
+      mobile: 'drawer',
+      drawerOnly: true,
+      icon: mdiFileDocumentEditOutline,
+      activeIcon: mdiFileDocumentEdit,
     },
     {
       label: '設定',

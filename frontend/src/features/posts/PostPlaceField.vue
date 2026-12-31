@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
-import { placeHint, type DroppedPlace } from './placeHint'
+import { DROPPED_MESSAGE, NOT_POSTABLE_MESSAGE, placeHint, type DroppedPlace } from './placeHint'
 import PlaceName from './PlaceName.vue'
 
 // 投稿の「出す場所」（post.md 3章）。null は自分のタイムライン。
@@ -23,7 +23,6 @@ const groups = shallowRef<GroupOption[]>([]) // 読めているときだけ入�
 // 出す文。黙って全員に公開しないように出し続け、グループを選び直すか、投稿できたら消す。
 // ある間は、投稿の前に確かめる（PostForm）
 const dropped = shallowRef<DroppedPlace | null>(props.initialDropped ?? null)
-const DROPPED = '「自分のタイムライン」に戻しました。ログインしている人全員が見られます'
 
 let asked = 0 // 何回目の読み込みか
 let loaded = false // 1回でも読めたか
@@ -51,7 +50,7 @@ async function load(reloading: boolean) {
     // 名前や参加方法が変わっていることがあるので、新しく届いたものに入れ替える
     const fresh = found.find((group) => group.id === selected.id)
     if (!fresh) {
-      const message = reloading || loaded ? DROPPED : `このグループには投稿できません。${DROPPED}`
+      const message = reloading || loaded ? DROPPED_MESSAGE : NOT_POSTABLE_MESSAGE
       dropped.value = { from: selected.name, message }
     }
     emit('update:modelValue', fresh ?? null)

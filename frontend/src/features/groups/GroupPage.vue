@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { mdiCalendarPlusOutline } from '@mdi/js'
+import { mdiCalendarPlusOutline, mdiFileDocumentEditOutline } from '@mdi/js'
 import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
+import { useRouter } from 'vue-router'
 
+import { newArticleLink } from '@/features/articles/articleLinks'
 import { useComposerStore } from '@/features/posts/composerStore'
 import PostForm from '@/features/posts/PostForm.vue'
 import PostList from '@/features/posts/PostList.vue'
@@ -41,6 +43,7 @@ const BUTTONS = {
 
 const snackbar = useSnackbarStore()
 const composer = useComposerStore()
+const router = useRouter()
 const fab = useFabGroupStore()
 const { isMobile } = useScreenWidth()
 
@@ -49,6 +52,7 @@ const confirmingLeave = ref(false)
 const leaveMessage = ref('') // 確認を開いたときの文。閉じる途中で変わらないように持つ
 const checkFailed = ref(false) // 退会の確認の前に、グループを読めなかった
 const leftByChoice = ref(false) // 自分で退会した（書きかけがあっても、入力欄を残さない）
+const confirmingArticle = ref(false) // 上の欄の書きかけを捨てて、記事を書くかの確認
 
 const {
   group,
@@ -71,6 +75,7 @@ const {
   confirmingLeave.value = false
   checkFailed.value = false
   leftByChoice.value = false
+  confirmingArticle.value = false
 })
 
 const action = computed(() => (group.value ? groupAction(group.value) : null))
@@ -89,6 +94,28 @@ const showComposer = computed(
   () =>
     !isMobile.value && (member.value || (!leftByChoice.value && postForm.value?.dirty === true)),
 )
+
+// 「記事を書く」。上の欄の書きかけは、画面を移ると消えるので確かめる
+function writeArticle() {
+  if (postForm.value?.dirty) confirmingArticle.value = true
+  else openArticle()
+}
+
+function openArticle() {
+  confirmingArticle.value = false
+  if (group.value) void router.push(newArticleLink(group.value.id))
+}
+
+// 確認を「キャンセル」や Esc で閉じたら、「記事を書く」へ戻す
+const articleButton = useTemplateRef<ComponentPublicInstance>('articleButton')
+watch(confirmingArticle, async (open) => {
+  if (open) return
+  await nextTick()
+  const active = document.activeElement
+  if (active === document.body || active?.closest('.article-confirm')) {
+    ;(articleButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
+  }
+})
 
 watch(
   () => (member.value ? option.value : undefined),
@@ -275,6 +302,18 @@ watch(confirmingLeave, (open) => {
             >
               イベントを開く
             </v-btn>
+            <v-btn
+              v-if="member"
+              ref="articleButton"
+              type="button"
+              variant="text"
+              color="primary"
+              data-test="write-group-article"
+              :prepend-icon="mdiFileDocumentEditOutline"
+              @click="writeArticle"
+            >
+              記事を書く
+            </v-btn>
           </template>
         </PostForm>
       </div>
@@ -347,6 +386,14 @@ watch(confirmingLeave, (open) => {
     danger
     :loading="acting"
     @confirm="send('leave')"
+  />
+  <ConfirmDialog
+    v-model="confirmingArticle"
+    class="article-confirm"
+    message="編集内容を破棄しますか？"
+    confirm-label="破棄する"
+    danger
+    @confirm="openArticle"
   />
 </template>
 

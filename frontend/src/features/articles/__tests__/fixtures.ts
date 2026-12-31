@@ -1,6 +1,7 @@
 import type { ArticleCard, ArticleDetail } from '../articlesApi'
 import type { Post, PostDetail } from '@/features/posts/postsApi'
 import { post, postDetail } from '../../posts/__tests__/fixtures'
+import type { DraftBlock } from '../articleForm'
 
 export function articleCard(values: Partial<ArticleCard> = {}): ArticleCard {
   return {
@@ -51,4 +52,28 @@ export function articlePostDetail(values: Partial<PostDetail> = {}): PostDetail 
     article: articleDetail(),
     ...values,
   }
+}
+
+// API の見本とは分ける。slot は描画とアップロードで同じ入れ物を持ち続ける。
+export function draftBlocks(): DraftBlock[] {
+  return [
+    { id: 11, type: 'heading', text: '見出し' },
+    { id: 12, type: 'paragraph', text: '段落' },
+    { id: 13, type: 'quote', text: '引用' },
+    { id: 14, type: 'list', text: ' 一つ目 \n\n 二つ目 ' },
+    {
+      id: 15,
+      type: 'image',
+      slot: {
+        image: { key: 'temporary/a.webp', url: 'https://s3.example/a.webp' },
+        uploading: false,
+        error: '',
+      },
+      caption: '説明',
+    },
+  ]
+}
+
+export function imageFile(type = 'image/png', size = 10): File {
+  return new File([new Uint8Array(size)], 'article.png', { type })
 }

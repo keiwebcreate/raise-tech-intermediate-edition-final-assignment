@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
+import {
+  mdiArrowLeft,
+  mdiFileDocumentEditOutline,
+  mdiLogout,
+  mdiPencilPlusOutline,
+  mdiPlus,
+} from '@mdi/js'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -28,6 +34,7 @@ const composer = useComposerStore()
 const pageTitle = usePageTitleStore()
 
 const items = computed(() => menuItems(auth.user?.username ?? ''))
+const sideItems = computed(() => items.value.filter((item) => !item.drawerOnly))
 const bottomItems = computed(() => items.value.filter((item) => item.mobile === 'bottom'))
 const drawerItems = computed(() => items.value.filter((item) => item.mobile === 'drawer'))
 
@@ -141,7 +148,7 @@ async function logout() {
       <p v-if="isDesktop" class="brand">ほんとも</p>
       <nav aria-label="メニュー">
         <RouterLink
-          v-for="item in items"
+          v-for="item in sideItems"
           :key="item.path"
           :to="item.to"
           class="item"
@@ -177,6 +184,28 @@ async function logout() {
         data-test="compose"
         @click="composer.openNew()"
       />
+      <!-- メニューの並び（nav）ではなく、「投稿する」と同じ「作る」ボタンとして下に置く -->
+      <v-btn
+        v-if="isDesktop"
+        to="/articles/new"
+        color="primary"
+        variant="outlined"
+        rounded="pill"
+        :prepend-icon="mdiFileDocumentEditOutline"
+        data-test="write-article"
+      >
+        記事を書く
+      </v-btn>
+      <v-btn
+        v-else
+        to="/articles/new"
+        class="compose-icon"
+        color="primary"
+        variant="outlined"
+        :icon="mdiFileDocumentEditOutline"
+        aria-label="記事を書く"
+        data-test="write-article"
+      />
       <v-menu location="top">
         <template #activator="{ props }">
           <button
@@ -207,8 +236,10 @@ async function logout() {
       </v-menu>
     </div>
 
-    <div class="column">
-      <header v-if="isMobile || title || showBack" class="top">
+    <!-- ownBar の画面は帯を自分で出し、スマホでは下のメニューも出さない。
+         書いた文が消えないように、slot の親は幅が変わっても同じ要素にする -->
+    <div class="column" :class="{ 'own-bar': route.meta.ownBar }">
+      <header v-if="!route.meta.ownBar && (isMobile || title || showBack)" class="top">
         <button v-if="showBack" type="button" class="back" aria-label="戻る" @click="goBack">
           <v-icon :icon="mdiArrowLeft" />
         </button>
@@ -226,7 +257,12 @@ async function logout() {
       <slot />
     </div>
 
-    <nav v-if="isMobile" class="bottom" aria-label="メニュー" data-test="bottom-menu">
+    <nav
+      v-if="isMobile && !route.meta.ownBar"
+      class="bottom"
+      aria-label="メニュー"
+      data-test="bottom-menu"
+    >
       <RouterLink
         v-for="item in bottomItems"
         :key="item.path"
@@ -422,6 +458,9 @@ async function logout() {
 .mobile .column {
   border-inline: none;
   padding-bottom: 136px; /* 下のメニューと「＋」に隠れないように */
+}
+.mobile .column.own-bar {
+  padding-bottom: 0; /* 下のメニューがない */
 }
 .top {
   position: sticky;

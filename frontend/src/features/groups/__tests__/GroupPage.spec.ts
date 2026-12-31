@@ -111,6 +111,7 @@ async function press(kind: 'join' | 'request' | 'withdraw' | 'leave') {
 describe('GroupPage（S-12 グループのページ）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(groupsApi.fetchPostableGroups).mockResolvedValue([])
     stubBrowserForVuetify()
     fetchMembers.mockResolvedValue(page([owner, hanako]))
     vi.mocked(postsApi.fetchGroupPosts).mockResolvedValue({ items: [], nextCursor: null })
@@ -122,6 +123,69 @@ describe('GroupPage（S-12 グループのページ）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('記事を書く入口', () => {
+    it.each(['cancel', 'escape'] as const)(
+      '書きかけの確認を %s で閉じると記事を書くボタンへフォーカスを戻す',
+      async (answer) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus: 'member' })
+        await body().get('textarea[name="content"]').setValue('残す書きかけ')
+        await click('[data-test="write-group-article"]')
+        const dialog = body().get(
+          '.article-confirm [role="dialog"], [role="dialog"].article-confirm',
+        )
+        const cancel = dialog.get<HTMLButtonElement>('[data-test="cancel"]')
+        // Vuetify は最前面のダイアログを次のタイマーで確定する。
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        cancel.element.focus()
+        if (answer === 'cancel') await cancel.trigger('click')
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(
+            body().get('[data-test="write-group-article"]').element,
+          ),
+        )
+        expect(router.currentRoute.value.path).toBe('/groups/5')
+        composerText('残す書きかけ')
+      },
+    )
+    it.each(['member', 'owner'] as const)(
+      '%s は現在のグループの記事を書く画面へ移る',
+      async (myStatus) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus })
+        await click('[data-test="write-group-article"]')
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe('/articles/new?group=5'),
+        )
+      },
+    )
+    it.each(['discard', 'cancel'] as const)(
+      '上の欄の書きかけを確かめて %s に従う',
+      async (answer) => {
+        vi.stubGlobal('innerWidth', 1280)
+        const { router } = await open({ myStatus: 'member' })
+        await body().get('textarea[name="content"]').setValue('グループの書きかけ')
+        await click('[data-test="write-group-article"]')
+        expect(body().text()).toContain('編集内容を破棄しますか？')
+        expect(router.currentRoute.value.path).toBe('/groups/5')
+        const confirm = body()
+          .findAll('[role="dialog"]')
+          .find((d) => d.text().includes('編集内容を破棄しますか？'))!
+        await confirm
+          .get(`[data-test="${answer === 'discard' ? 'confirm' : 'cancel'}"]`)
+          .trigger('click')
+        await flushPromises()
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe(
+            answer === 'discard' ? '/articles/new?group=5' : '/groups/5?tab=members',
+          ),
+        )
+        if (answer === 'cancel') composerText('グループの書きかけ')
+      },
+    )
+  })
 
   describe('リポストのボタン', () => {
     beforeEach(() => mockRepostRequests())
@@ -390,7 +454,9 @@ describe('GroupPage（S-12 グループのページ）', () => {
         expect(body().find('#group-tab-posts').exists()).toBe(visible)
         expect(body().find('[data-test="group-composer"]').exists()).toBe(member && width >= 768)
         expect(body().find('[data-test="open-group-event"]').exists()).toBe(member && width >= 768)
-        expect(body().text()).not.toContain('記事を書く')
+        expect(body().find('[data-test="write-group-article"]').exists()).toBe(
+          member && width >= 768,
+        )
         expect(readCalls()).toEqual(visible ? [1, 0, 0] : [0, 0, 0])
         expect(body().text().includes(LOCKED)).toBe(!visible)
       },

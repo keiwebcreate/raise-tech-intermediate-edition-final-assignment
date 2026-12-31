@@ -8,10 +8,10 @@ import { useLeaveGuard } from '../useLeaveGuard'
 describe('変えたまま離れるときの確認', () => {
   enableAutoUnmount(afterEach)
 
-  async function open(needsConfirm: () => boolean) {
+  async function open(needsConfirm: () => boolean, options?: { onUpdate: boolean }) {
     let guard!: ReturnType<typeof useLeaveGuard>
     const Editing = defineComponent(() => {
-      guard = useLeaveGuard(needsConfirm)
+      guard = options ? useLeaveGuard(needsConfirm, options) : useLeaveGuard(needsConfirm)
       return () => h('p', '編集中')
     })
     const Other = { render: () => h('p', 'ほか') }
@@ -47,6 +47,27 @@ describe('変えたまま離れるときの確認', () => {
 
     expect(guard.confirming.value).toBe(false)
     expect(path()).toBe('/a')
+  })
+
+  it('onUpdate があれば同じ画面の group の変更も確認し、キャンセルと破棄が効く', async () => {
+    const { router, guard } = await open(() => true, { onUpdate: true })
+    const first = await go(router, '/edit?group=5')
+    expect(guard.confirming.value).toBe(true)
+    expect(router.currentRoute.value.fullPath).toBe('/edit')
+    guard.confirming.value = false
+    await first.done
+    expect(router.currentRoute.value.fullPath).toBe('/edit')
+    const second = await go(router, '/edit?group=5')
+    guard.discard()
+    await second.done
+    expect(router.currentRoute.value.fullPath).toBe('/edit?group=5')
+  })
+
+  it('onUpdate を付けなければ同じ画面の group の変更では聞かない', async () => {
+    const { router, guard } = await open(() => true)
+    await router.push('/edit?group=5')
+    expect(guard.confirming.value).toBe(false)
+    expect(router.currentRoute.value.fullPath).toBe('/edit?group=5')
   })
 
   it('聞く必要があれば、答えが出るまで移らない。「破棄する」で移る', async () => {

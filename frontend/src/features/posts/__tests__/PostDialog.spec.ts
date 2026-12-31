@@ -280,7 +280,7 @@ describe('PostDialog（M-01）', () => {
   })
 
   async function setup() {
-    const { wrapper, pinia } = await mountPart(PostDialog)
+    const { wrapper, pinia, router } = await mountPart(PostDialog)
     const composer = useComposerStore(pinia)
     const type = async (text: string) => {
       await body().get('textarea[name="content"]').setValue(text)
@@ -292,8 +292,110 @@ describe('PostDialog（M-01）', () => {
     }
     const textareaValue = () =>
       (body().get('textarea[name="content"]').element as HTMLTextAreaElement).value
-    return { wrapper, composer, type, open, textareaValue }
+    return { wrapper, composer, type, open, textareaValue, router }
   }
+
+  describe('記事へ移る', () => {
+    it.each(['cancel', 'escape'] as const)(
+      '書きかけの確認を %s で閉じると記事ボタンへフォーカスを戻す',
+      async (answer) => {
+        const { composer, open, type, textareaValue, router } = await setup()
+        await open(() => composer.openNew())
+        await type('残す本文')
+        await click('[data-test="kind-article"]')
+        const dialog = body()
+          .findAll('[role="dialog"]')
+          .find(
+            (item) => item.text().includes(DISCARD) && item.attributes('aria-label') === '確認',
+          )!
+        const cancel = dialog.get<HTMLButtonElement>('[data-test="cancel"]')
+        // Vuetify は最前面のダイアログを次のタイマーで確定する。
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        cancel.element.focus()
+        if (answer === 'cancel') await cancel.trigger('click')
+        else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(body().get('[data-test="kind-article"]').element),
+        )
+        expect(textareaValue()).toBe('残す本文')
+        expect(composer.target).not.toBeNull()
+        expect(router.currentRoute.value.path).toBe('/search')
+      },
+    )
+    it('書きかけがなければ閉じて記事へ移り、種類の切り替えにはしない', async () => {
+      const { composer, open, router } = await setup()
+      await open(() => composer.openNew())
+      expect(body().get('[data-test="kind-article"]').text()).toBe('記事')
+      expect(body().get('[data-test="kind-article"]').attributes('aria-pressed')).toBeUndefined()
+      await click('[data-test="kind-article"]')
+      await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/articles/new'))
+      expect(composer.target).toBeNull()
+      expect(body().text()).not.toContain(DISCARD)
+    })
+    it.each(['discard', 'cancel'] as const)(
+      '書きかけがあれば確認して %s に従う',
+      async (answer) => {
+        const { composer, open, type, textareaValue, router } = await setup()
+        await open(() => composer.openNew())
+        await type('残す本文')
+        await click('[data-test="kind-article"]')
+        expect(body().text()).toContain(DISCARD)
+        expect(router.currentRoute.value.path).toBe('/search')
+        await click(`[data-test="${answer === 'discard' ? 'confirm' : 'cancel'}"]`)
+        await vi.waitFor(() =>
+          expect(router.currentRoute.value.fullPath).toBe(
+            answer === 'discard' ? '/articles/new' : '/search',
+          ),
+        )
+        expect(composer.target === null).toBe(answer === 'discard')
+        const remaining = answer === 'discard' ? null : textareaValue()
+        expect(remaining).toBe(answer === 'discard' ? null : '残す本文')
+      },
+    )
+    it('選んだ出す場所だけを引き継ぎ、本文・本・イベントを URL に入れない', async () => {
+      vi.mocked(fetchPostableGroups).mockResolvedValue([openGroup])
+      const { composer, open, type, router } = await setup()
+      await open(() => composer.openNew({ book, content: '持ち越さない本文' }))
+      await type('変更した本文')
+      await choosePlace(body(), openGroup.name)
+      await click('[data-test="kind-article"]')
+      await click('[data-test="confirm"]')
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.fullPath).toBe('/articles/new?group=5'),
+      )
+      expect(router.currentRoute.value.query).toEqual({ group: '5' })
+      expect(composer.target).toBeNull()
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+    it('編集では記事の入口がない', async () => {
+      const { composer, open } = await setup()
+      await open(() => composer.openEdit(post()))
+      expect(body().find('[data-test="kind-article"]').exists()).toBe(false)
+    })
+    it('記事への移動をキャンセルしたあと×で破棄しても、記事へ移らない', async () => {
+      const { composer, open, type, router } = await setup()
+      await open(() => composer.openNew())
+      await type('書きかけ')
+      await click('[data-test="kind-article"]')
+      await click('[data-test="cancel"]')
+      await click('[data-test="close"]')
+      await click('[data-test="confirm"]')
+      expect(composer.target).toBeNull()
+      expect(router.currentRoute.value.fullPath).toBe('/search')
+    })
+    it('投稿を送っている間は記事へ移らない', async () => {
+      vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+      const { composer, open, type, router } = await setup()
+      await open(() => composer.openNew())
+      await type('本文')
+      await body().get('form').trigger('submit')
+      await flushPromises()
+      await click('[data-test="kind-article"]')
+      expect(router.currentRoute.value.path).toBe('/search')
+      expect(composer.target).not.toBeNull()
+      expect(body().text()).not.toContain(DISCARD)
+    })
+  })
 
   it('何も書いていなければ、確かめずに閉じる', async () => {
     const { composer, open } = await setup()
