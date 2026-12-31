@@ -28,7 +28,8 @@ Rails.application.configure do
   # config.ssl_options = { redirect: { exclude: ->(request) { request.path == "/up" } } }
 
   # Log to STDOUT with the current request id as a default log tag.
-  config.log_tags = [ :request_id ]
+  # 本当の接続元も付ける（「Started … for」の行の IP は、CloudFront の住所になる。detailed-design.md 4.4）
+  config.log_tags = [ :request_id, ->(request) { ClientIp.from(request) } ]
   config.logger   = ActiveSupport::TaggedLogging.logger(STDOUT)
 
   # Change to "debug" to log everything (including potentially personally-identifiable information!).
