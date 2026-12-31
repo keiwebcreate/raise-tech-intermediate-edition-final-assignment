@@ -21,6 +21,32 @@ export type ArticleDetail = ArticleCard & {
   blocks: ArticleBlock[]
 }
 
+// 公開・編集で送る形。画像はキーだけを送る（imageUrl を付けると 422 になる）
+export type ArticleBlockInput =
+  | { type: 'heading' | 'paragraph' | 'quote'; text: string }
+  | { type: 'list'; items: string[] }
+  | { type: 'image'; imageKey: string | null; caption: string }
+export type ArticleInput = {
+  title: string
+  headerImageKey: string | null
+  blocks: ArticleBlockInput[]
+  bookId: number | null
+}
+
+// 公開。groupId は必ず渡す（省くと、サーバーは全員に公開する）
+export async function createArticle(
+  input: ArticleInput & { groupId: number | null; requestKey: string },
+): Promise<Post> {
+  const { data } = await api.post<Post>('/articles', input)
+  return data
+}
+
+// 公開した記事の編集。変えた項目だけを渡す（出す場所は変えられない）
+export async function updateArticle(id: number, input: Partial<ArticleInput>): Promise<Post> {
+  const { data } = await api.patch<Post>(`/articles/${id}`, input)
+  return data
+}
+
 // プロフィールの「記事」タブ（profile.md 7.1）
 export async function fetchUserArticles(
   username: string,
