@@ -341,6 +341,7 @@ defineExpose({
   ),
   submitting,
   place, // 記事へ移るときに引き継ぐ出す場所（M-01）
+  droppedGroupId: computed(() => placeField.value?.droppedId), // 外れたときは、そのグループ
 })
 </script>
 

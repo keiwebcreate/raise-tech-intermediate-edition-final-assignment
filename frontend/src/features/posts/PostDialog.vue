@@ -61,7 +61,8 @@ function requestArticle() {
 }
 
 function openArticle() {
-  const groupId = form.value?.place?.id // 閉じると入力欄がなくなるので、先に読む
+  // 閉じると入力欄がなくなるので、先に読む。外れたグループも引き継いで、記事の画面でも知らせる
+  const groupId = form.value?.place?.id ?? form.value?.droppedGroupId
   composer.close()
   void router.push(newArticleLink(groupId))
 }

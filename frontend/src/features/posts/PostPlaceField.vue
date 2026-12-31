@@ -51,7 +51,7 @@ async function load(reloading: boolean) {
     const fresh = found.find((group) => group.id === selected.id)
     if (!fresh) {
       const message = reloading || loaded ? DROPPED_MESSAGE : NOT_POSTABLE_MESSAGE
-      dropped.value = { from: selected.name, message }
+      dropped.value = { id: selected.id, from: selected.name, message }
     }
     emit('update:modelValue', fresh ?? null)
   }
@@ -71,6 +71,7 @@ defineExpose({
   reload: () => load(true), // 失敗しても投げない
   // 戻した1行を出している間の、外れたグループの名前
   droppedFrom: computed(() => dropped.value?.from),
+  droppedId: computed(() => dropped.value?.id), // 同じく、外れたグループの番号
   clearDropped: () => {
     dropped.value = null
   },
