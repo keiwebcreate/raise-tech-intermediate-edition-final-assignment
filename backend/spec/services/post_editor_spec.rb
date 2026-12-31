@@ -16,11 +16,11 @@ RSpec.describe PostEditor, "動画" do
 
   include_examples "投稿動画の保存と後始末"
 
-  it "画像を動画に替えて古い画像だけ消す" do
+  it "画像を動画に替えて古い画像と使い終わった一時動画を消す" do
     image = create(:post_medium, post: target)
     result = submit_video
     expect(result.media.sole.media_type).to eq("video")
-    expect(scheduled_keys).to eq([ [ image.s3_key ] ])
+    expect(scheduled_keys).to eq([ [ image.s3_key ], [ video_key ] ])
   end
 
   it "動画を画像に替えて古い動画だけ消す" do

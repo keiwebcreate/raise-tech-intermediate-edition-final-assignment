@@ -8,6 +8,47 @@ RSpec.describe "ArticleInput" do
     input_for(user: user, **article_attributes(**attributes)).tap(&:validate!)
   end
 
+  describe "記事全体のハッシュタグ上限（#138）" do
+    let(:tags) { (1..101).map { |number| "#tag#{number}" } }
+    let(:limit_message) { "ハッシュタグは1つの記事に100個までです" }
+
+    it "101種類は blocks の誤り" do
+      expect(validation_errors { check(blocks: [ paragraph(tags.join(" ")) ]) })
+        .to eq([ field_error("blocks", limit_message) ])
+    end
+
+    it "段落・引用・箇条書きに分かれた101種類も合計する" do
+      blocks = [ paragraph(tags.first(40).join(" ")),
+                 { "type" => "quote", "text" => tags[40, 40].join(" ") },
+                 { "type" => "list", "items" => tags.last(21) } ]
+      expect(validation_errors { check(blocks: blocks) }).to eq([ field_error("blocks", limit_message) ])
+    end
+
+    it "題名の誤り、タグ数の誤りの順で返す" do
+      expect(validation_errors { check(title: "", blocks: [ paragraph(tags.join(" ")) ]) })
+        .to eq([ field_error("title", "題名を入力してください"), field_error("blocks", limit_message) ])
+    end
+
+    it "100種類ちょうどは通る" do
+      expect { check(blocks: [ paragraph(tags.first(100).join(" ")) ]) }.not_to raise_error
+    end
+
+    it "同じタグ200回と大文字小文字の違いは1種類" do
+      expect { check(blocks: [ paragraph(([ "#SF", "#sf" ] * 100).join(" ")) ]) }.not_to raise_error
+    end
+
+    it "見出しと画像の説明は100種類に足さない" do
+      blocks = [ paragraph(tags.first(100).join(" ")), { "type" => "heading", "text" => "#見出し" },
+                 image_block(tmp_image_key(user), "#画像説明") ]
+      expect { check(blocks: blocks) }.not_to raise_error
+    end
+
+    it "required false は101種類を通す" do
+      input = ArticleInput.new(user: user, required: false, attributes: article_attributes(blocks: [ paragraph(tags.join(" ")) ]))
+      expect { input.validate! }.not_to raise_error
+    end
+  end
+
   it "題名の前後を取り、改行は空白にする" do
     expect(check(title: "　題名\r\n続き\n　").title).to eq("題名 続き")
   end

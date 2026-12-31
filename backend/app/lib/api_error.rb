@@ -148,6 +148,12 @@ class ApiError < StandardError
         message: "本の情報の期限が切れました。もう一度検索してください")
   end
 
+  # 画像・動画の重い処理が重なっている。errors は必ず空（media を入れると、画面が動画を「断られた」にして選び直させる）
+  def self.media_busy
+    new(status: :too_many_requests, code: "MEDIA_BUSY",
+        message: "ただいま混み合っています。少し待ってから、もう一度お試しください")
+  end
+
   def self.book_search_unavailable
     new(status: :service_unavailable, code: "BOOK_SEARCH_UNAVAILABLE",
         message: "今は本を探せません。時間をおいて再度お試しください")

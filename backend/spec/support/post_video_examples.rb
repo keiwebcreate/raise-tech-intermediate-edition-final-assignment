@@ -13,6 +13,20 @@ RSpec.shared_examples "投稿動画の保存と後始末" do
     allow(S3ObjectsDeleteJob).to receive(:schedule) { |keys| scheduled_keys << keys.dup }
   end
 
+  it "成功した動画の一時キーだけを確定後に1回削除予約する（#138）" do
+    committed_media = []
+    allow(S3ObjectsDeleteJob).to receive(:schedule) do |keys|
+      expect(ActiveRecord::Base.connection.transaction_open?).to be(false)
+      committed_media << PostMedium.where(s3_key: stored_keys).pluck(:s3_key)
+      scheduled_keys << keys.dup
+    end
+    result = submit_video
+    expect(result).to be_persisted
+    expect(scheduled_keys).to eq([ [ video_key ] ])
+    expect(committed_media).to eq([ stored_keys ])
+    expect(result.reload.media.pluck(:s3_key)).to eq(stored_keys)
+  end
+
   it "一時キーと正式キーを store に渡し、トランザクション外で1回だけ処理して video として付ける" do
     expect(PostVideo).to receive(:store).with(video_key, to: anything).once do |_, to:|
       expect(ActiveRecord::Base.connection.transaction_open?).to be(false)

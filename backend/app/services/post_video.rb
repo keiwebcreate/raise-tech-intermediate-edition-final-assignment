@@ -29,6 +29,12 @@ class PostVideo
   # 確かめたのと同じ手元のファイルを使うので、確かめたあとの差し替えはできない
   # 決まりに合わなければ Rejected。一時置き場にもうなければ MediaStorage::NotFound
   def self.store(tmp_key, to:)
+    # ほかの動画の処理中なら、待たずに断る（S3 にも触らない）
+    HeavyMedia::VIDEO.synchronize(wait: 0) { check_and_store(tmp_key, to: to) }
+  end
+
+  # store の中身。動画の席を持っている間に呼ぶ
+  def self.check_and_store(tmp_key, to:)
     check_size(MediaStorage.size(tmp_key)) # 大きすぎるものは、落とさずに断る
 
     # どちらの一時ファイルも、途中で失敗してもブロックを出るときに消える
@@ -59,5 +65,5 @@ class PostVideo
     raise Rejected, TYPE_MESSAGE unless mp4 && h264 && info.seconds&.positive?
     raise Rejected, LIMIT_MESSAGE if info.seconds > MAX_SECONDS
   end
-  private_class_method :check_size, :check_content
+  private_class_method :check_and_store, :check_size, :check_content
 end
