@@ -76,7 +76,7 @@ describe('PostCard（投稿1件）', () => {
       await wrapper.get(selector).trigger('click', { button: 0 })
       await flushPromises()
       expect(push).toHaveBeenCalledTimes(1)
-      expect(router.currentRoute.value.path).toBe('/posts/1')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/posts/1'))
     })
 
     it.each([null, '2026-12-27T02:01:00.000Z'])(
