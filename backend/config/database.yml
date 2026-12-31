@@ -70,6 +70,10 @@ production:
     database: hontomo_production
     username: hontomo
     password: <%= ENV["HONTOMO_DATABASE_PASSWORD"] %>
+    # RDS へは必ず暗号化してつなぎ、証明書と住所の名前で、本物の RDS かも確かめる（infrastructure.md 7.3）。
+    # cache・queue は下の <<: で引き継ぐ。証明書は本番の Dockerfile が入れている
+    ssl_mode: verify_identity
+    ssl_ca: /rails/config/certs/rds-global-bundle.pem
   cache:
     <<: *primary_production
     database: hontomo_production_cache

@@ -101,6 +101,24 @@ RSpec.describe "認証の API：ログイン", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
+    it "同じ /64 で住所を変えて10回失敗しても、別住所の正しいパスワードは 429", openapi: false do
+      Prosopite.pause do
+        10.times do |index|
+          login(password: "wrong-password", ip: "2001:db8:1:2::#{index + 1}")
+          expect(response).to have_http_status(:unauthorized)
+        end
+
+        login(ip: "2001:DB8:1:2::99")
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.parsed_body).to eq(
+          "code" => "TOO_MANY_LOGIN_ATTEMPTS", "message" => "しばらくしてから再度お試しください", "errors" => []
+        )
+        expect(set_cookie_line("access_token")).to be_nil
+        expect(set_cookie_line("refresh_token")).to be_nil
+      end
+    end
+
     it "最初の失敗から15分たつと戻る（失敗を重ねても延びない）", openapi: false do
       freeze_time
       fail_times(1)

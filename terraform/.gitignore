@@ -9,9 +9,15 @@
 *.tfvars
 !*.tfvars.example
 
-# plan の保存ファイルと、それを読める形にしたもの（アカウント ID が入る）
+# plan の保存ファイルと、それを読める形にしたもの（アカウント ID や合言葉が入る）。
+# このフォルダに Git に入れる JSON はないので、JSON は全部入れない（terraform.tfvars.json もここで拾う）。
+# この .gitignore は terraform/ の中にしか効かない。読める形にしたものを保存するときは、必ず terraform/ の中に置く
+# （例：terraform -chdir=terraform show -json … > plan.json は、リポジトリのいちばん上に書き出されるので対象外）
 *.tfplan
-*tfplan*.json
+tfplan*
+*.out
+*.json
+*plan*.txt
 
 # 異常終了のログ
 crash*.log

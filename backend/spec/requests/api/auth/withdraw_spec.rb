@@ -148,6 +148,37 @@ RSpec.describe "認証の API：退会", :memory_cache, type: :request do
       expect_kept
     end
 
+    it "同じ /64 のログイン9回と退会1回の失敗で、別住所の退会もログインも 429 で何も消さない", openapi: false do
+      Prosopite.pause do
+        refresh_token = RefreshToken.issue_for(user)
+        cookies["refresh_token"] = refresh_token
+        9.times do |index|
+          login("wrong-password", from: "2001:db8:1:2::#{index + 1}")
+          expect(response).to have_http_status(:unauthorized)
+        end
+        withdraw({ password: "wrong-password" }, from: "2001:db8:1:2::10")
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body).to eq(wrong_password)
+
+        # 両方の返事と保持を確認するため、片方が違っても最後まで確かめる
+        aggregate_failures do
+          withdraw(from: "2001:DB8:1:2::11")
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.parsed_body).to eq(too_many)
+          expect_cookies_kept
+          expect_kept
+
+          login("password123", from: "2001:db8:1:2::12")
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.parsed_body).to eq(too_many)
+          expect_kept
+          expect(User.where(id: other.id)).to exist
+          expect(RefreshToken.find_by(token_hash: Digest::SHA256.hexdigest(refresh_token))&.revoked_at).to be_nil
+          expect(RefreshToken.where(token_hash: Digest::SHA256.hexdigest(refresh_token))).to exist
+        end
+      end
+    end
+
     it "退会の失敗が10回で、同じ接続元のログインも 429。ほかの接続元は使える", openapi: false do
       Prosopite.pause { 10.times { withdraw({ password: "wrong-password" }) } }
       expect(response).to have_http_status(:unprocessable_content)
