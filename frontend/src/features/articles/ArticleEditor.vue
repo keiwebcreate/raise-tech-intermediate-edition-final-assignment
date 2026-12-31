@@ -318,10 +318,12 @@ function onFailure() {
   if (Object.keys(errors.value).length > 0) previewing.value = false
 }
 
-// 欄の誤りでなければ、押したボタンへ戻す
+// 欄の誤りでなければ、押したボタンへ戻す。ブロック全体の誤りは移れる欄がないので、
+// ボタンへ戻してから誤りの所を見せる
 async function afterFailure() {
-  if (message.value) await focusSubmit()
-  else await focusError()
+  if (leaving.value) return // 「破棄しますか？」の後ろへ移らない
+  if (message.value || Object.keys(errors.value)[0] === 'blocks') await focusSubmit()
+  if (!message.value) await focusError()
 }
 
 async function publish() {
@@ -703,6 +705,7 @@ async function save() {
   align-items: center;
   min-width: 0;
   margin: 0;
+  white-space: nowrap; /* 長いグループ名でも「出す場所：」は折らず、名前を「…」で切る */
 }
 .book {
   display: flex;
