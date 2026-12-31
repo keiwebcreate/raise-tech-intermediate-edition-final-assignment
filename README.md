@@ -4,13 +4,13 @@
 
 RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを作り続ける）として開発しています。講義の候補の **BookLog（読書記録）** と **MeetHub（勉強会・イベント掲示板）** を組み合わせました。
 
-## 現在の状況（2026-12-30 時点）
+## 現在の状況（2026-12-31 時点）
 
 **画面から使えるもの**
 
 - 新規登録・ログイン・ログアウト
 - 本を題名か ISBN で探し（なければ手で入れて）、本棚に状態・星・感想・表紙の画像を記録する。「自分だけ」の記録は、ほかの人に出ない
-- 投稿を書く・読む・直す・消す。本と、画像4枚までを付けられる
+- 投稿を書く・読む・直す・消す。本と、画像4枚までか動画1本（MP4・100MB・2分20秒まで）を付けられる
 - タイムラインの「すべて」「フォロー中」「グループ」タブ
 - フォロー、投稿とコメントへのいいね、コメントと返信
 - リポスト（投稿を自分のフォロワーに広める・取り消す）。一覧の「〇〇さんがリポスト」と、リポストした人の一覧
@@ -24,13 +24,12 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 
 **サーバー（API）だけできているもの**（画面はこれから）
 
-- 投稿の動画（動画を送って、投稿に付ける）
 - 記事（公開・編集・下書きと、プロフィールの「記事」の一覧）
 
 **これから作るもの**
 
 - 上の「サーバーだけ」の画面
-- AWS へのデプロイ
+- AWS へのデプロイ（AWS の構成は [`terraform/`](terraform/) にコードで書きました。`terraform plan`〔何が作られるかの予告〕まで確かめていて、AWS にはまだ何も作っていません）
 
 | 工程 | 状況 | 成果物 |
 |---|---|---|
@@ -38,8 +37,8 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 | 基本設計 | 完了 | [機能一覧・機能定義書](docs/features.md)・[画面設計書](docs/screen-design.md)・[DB 設計書](docs/database-design.md)・[技術スタック](docs/tech-stack.md)・[インフラ構成](docs/infrastructure.md) |
 | 詳細設計 | 完了 | [詳細設計書](docs/detailed-design.md)（API の共通の決まりと一覧） |
 | 環境構築 | 完了 | Docker の開発環境・CI・E2E テストの土台・API の仕様書を作るしくみ |
-| 実装・テスト | **実装中**（下の「作る機能」の 1〜5 と、グループの作成・参加・ページ・中の投稿・管理、通知、ユーザー検索・ハッシュタグ、アカウントの退会、リポスト、イベントの複製は画面まで。動画の投稿、記事（公開・編集・下書き）はサーバーだけ） | [API の仕様書](backend/doc/openapi.yaml) |
-| AWS へのデプロイ | これから | — |
+| 実装・テスト | **実装中**（下の「作る機能」の 1〜8 は画面まで。記事（公開・編集・下書き）はサーバーだけ） | [API の仕様書](backend/doc/openapi.yaml) |
+| AWS へのデプロイ | これから（構成のコードは書いた） | [Terraform のコード](terraform/) |
 
 ## 作る機能
 
@@ -54,7 +53,7 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 | 5 | イベント | 定員・締め切り・キャンセル待ち・**自動の繰り上げ**・変更と中止 | できた |
 | 6 | グループ | 誰でも入れる／承認制。「グループ」のタブ。イベントの複製 | できた |
 | 7 | そのほか | 通知・ユーザー検索・ハッシュタグ・アカウントの退会 | できた |
-| 8 | 広める・見せる | 動画の投稿・リポスト | リポストはできた。動画の投稿は、サーバーだけできた |
+| 8 | 広める・見せる | 動画の投稿・リポスト | できた |
 | 9 | 記事 | 見出しや画像の入った長い文章・下書き | 公開・編集・下書きは、サーバーだけできた |
 
 画面のイメージは [`docs/mockups/`](docs/mockups/) の HTML の見本で見られます（手元に取得して `index.html` を開きます。色は仮です）。
@@ -119,6 +118,7 @@ flowchart LR
 | `backend/` | Rails（API） |
 | `frontend/` | Vue（画面） |
 | `e2e/` | E2E テスト（Playwright） |
+| `terraform/` | AWS の構成（Terraform） |
 | `docs/` | 設計書と画面の見本 |
 | `compose.yaml` | 開発用のコンテナ |
 | `.github/workflows/` | CI |
@@ -183,3 +183,25 @@ npm run dev
 | E2E（6種類のブラウザ。公開の前） | `e2e/` で `npx playwright install` → `npm run test:all`（Edge は別に入っている必要があります） |
 
 止めるときは `docker compose stop` です。
+
+## AWS の構成（Terraform）を確かめる
+
+[`terraform/`](terraform/) は AWS の部品を書いたコードです。ここに書くコマンドは、AWS に何も作りません（`apply` と `destroy` は含みません）。必要なもの：Terraform 1.17 以上・[Trivy](https://trivy.dev/)（設定の弱い所を調べる道具）・Node.js 26。リポジトリのいちばん上で流します。
+
+```powershell
+terraform -chdir=terraform init -input=false
+terraform -chdir=terraform fmt -check -recursive
+terraform -chdir=terraform validate
+trivy config --exit-code 1 --skip-files "**/*.tfplan" --ignorefile terraform/.trivyignore terraform
+node --test terraform/functions/spa-rewrite.test.mjs
+```
+
+`plan`（何が作られるかの予告）は AWS の設定を読むので、`aws configure` で AWS の鍵（リージョンはシドニー）を入れておく必要があります。サーバーのイメージを指定しない場合と指定する場合で、作るものが変わるため、2回流します（メールアドレスと digest は、確かめるための仮の値です）。
+
+```powershell
+terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" -out=stage1.tfplan
+$dummy = 'sha256:' + ('0' * 64)
+terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" -var "image_digest=$dummy" -out=stage2.tfplan
+```
+
+`plan` の表示には AWS のアカウント ID が出るので、そのまま人に見せたり貼ったりしないでください。`*.tfplan` は Git に入りません。

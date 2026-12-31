@@ -6,7 +6,7 @@ const UP_URL = 'http://127.0.0.1:3011/up'
 export default async function globalSetup() {
   // CI では、ワークフローが Rails を起動しておく。
   // 手元では作り直す（ログインの失敗の回数はメモリにあるので、0 に戻る）
-  if (!process.env.CI) composeE2e('up', '-d', '--force-recreate', 'backend-e2e')
+  if (!process.env.CI) composeE2e('up', '-d', '--no-deps', '--force-recreate', 'backend-e2e')
 
   for (let tried = 0; tried < 90; tried += 1) {
     const response = await fetch(UP_URL).catch(() => null)

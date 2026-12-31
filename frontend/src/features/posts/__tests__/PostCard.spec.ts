@@ -859,6 +859,32 @@ describe('PostCard（投稿1件）', () => {
       await vi.waitFor(() => expect(path(mounted)).toBe('/posts/1'))
     })
 
+    const videoPost = () =>
+      post({
+        media: [
+          { type: 'video', key: 'posts/2026/12/a.mp4', url: 'https://s3.example/posts/a.mp4' },
+        ],
+      })
+
+    it('動画（再生などのボタン）を押しても移らない', async () => {
+      const mounted = await mountPart(PostCard, { post: videoPost() })
+      // 移る先の画面は遅れて読み込まれるので、行き先ではなく、移ろうとしたかを見る
+      const push = vi.spyOn(mounted.router, 'push')
+
+      await mounted.wrapper.get('video').trigger('click')
+      await flushPromises()
+
+      expect(push).not.toHaveBeenCalled()
+      expect(path(mounted)).toBe('/search')
+    })
+
+    it('動画の投稿でも、本文を押すと詳細へ移る', async () => {
+      const mounted = await mountPart(PostCard, { post: videoPost() })
+
+      await mounted.wrapper.get('[data-test="content"]').trigger('click')
+      await vi.waitFor(() => expect(path(mounted)).toBe('/posts/1'))
+    })
+
     it('名前を押したときは、詳細ではなくプロフィールへ', async () => {
       const mounted = await mountPart(PostCard, { post: post() })
 

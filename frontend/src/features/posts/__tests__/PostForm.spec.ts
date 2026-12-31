@@ -1,6 +1,16 @@
 import { config, enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { defineComponent, effectScope, h, type EffectScope } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { fetchPostableGroups, type GroupOption } from '@/features/groups/groupsApi'
 
 vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
@@ -36,6 +46,31 @@ import {
 } from './postPlaceHelpers'
 
 vi.mock('@/features/posts/postsApi')
+
+// 動画の API とファイルの確かめは差し替える（jsdom は動画を読めない）。
+// まだないファイルでも、ほかのテストが読み込めるように、import はせず、差し替えの中身だけを書く
+const videoApi = vi.hoisted(() => ({
+  requestVideoUpload: vi.fn<(size: number) => Promise<{ key: string; uploadUrl: string }>>(),
+  putVideo:
+    vi.fn<
+      (
+        uploadUrl: string,
+        file: File,
+        onProgress: (percent: number) => void,
+        signal: AbortSignal,
+      ) => Promise<void>
+    >(),
+}))
+const videoFile = vi.hoisted(() => ({
+  videoFileError: vi.fn<(file: File) => string | null>(),
+  videoLengthError: vi.fn<(url: string) => Promise<string | null>>(),
+}))
+vi.mock('@/features/posts/videoApi', () => videoApi)
+vi.mock('@/features/posts/videoFile', () => ({
+  ...videoFile,
+  VIDEO_TYPE_MESSAGE: 'MP4 の動画を選んでください',
+  VIDEO_LIMIT_MESSAGE: '動画は100MB・2分20秒までです',
+}))
 
 const POST_FAILED = '投稿に失敗しました。時間をおいて再度お試しください'
 
@@ -2021,6 +2056,718 @@ describe('PostForm（投稿の入力欄）', () => {
 
       const [, sentValue] = vi.mocked(postsApi.updatePost).mock.calls[0] ?? []
       expect(sentValue?.media).toEqual([saved('a').key, uploaded('b').key])
+    })
+  })
+
+  describe('動画を付ける（P-07）', () => {
+    const createObjectURL = vi.fn<(file: Blob) => string>()
+    const revokeObjectURL = vi.fn<(url: string) => void>()
+    const REFUSED = 'MP4 の動画を選んでください'
+    const LIMIT = '動画は100MB・2分20秒までです'
+    const MIXED = '画像と動画は一緒に投稿できません'
+    const WAITING = '動画を確かめています。数秒かかることがあります'
+    const savedVideo = {
+      type: 'video' as const,
+      key: 'posts/2026/12/old.mp4',
+      url: 'https://s3.example/posts/old.mp4',
+    }
+    const savedImage = {
+      type: 'image' as const,
+      key: 'posts/2026/12/a.webp',
+      url: 'https://s3.example/posts/a.webp',
+    }
+    const newImage = { key: 'tmp/1/b.webp', url: 'https://s3.example/tmp/b.webp' }
+    const newVideo = (n: number) => `tmp/1/video-${n}.mp4`
+    const clip = (name = 'a') => new File(['movie'], `${name}.mp4`, { type: 'video/mp4' })
+    const photo = () => new File(['image'], 'b.jpg', { type: 'image/jpeg' })
+    const rejection = (status: number | null, fieldErrors: Record<string, string> = {}) =>
+      new ApiError(status, 'ERROR', NETWORK_ERROR_MESSAGE, fieldErrors)
+
+    beforeAll(() => {
+      // jsdom にはない。部品を片付ける afterEach のあとで戻すので、afterAll にする
+      Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
+      Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true })
+    })
+    afterAll(() => {
+      Reflect.deleteProperty(URL, 'createObjectURL')
+      Reflect.deleteProperty(URL, 'revokeObjectURL')
+    })
+
+    beforeEach(() => {
+      let urls = 0
+      let uploads = 0
+      createObjectURL.mockImplementation(() => `blob:${++urls}`)
+      videoFile.videoFileError.mockReturnValue(null)
+      videoFile.videoLengthError.mockResolvedValue(null)
+      videoApi.requestVideoUpload.mockImplementation(() => {
+        uploads += 1
+        return Promise.resolve({ key: newVideo(uploads), uploadUrl: 'https://s3.example/put' })
+      })
+      videoApi.putVideo.mockResolvedValue()
+      vi.mocked(postsApi.uploadImage).mockResolvedValue(newImage)
+      vi.mocked(postsApi.createPost).mockResolvedValue(post())
+      vi.mocked(postsApi.updatePost).mockResolvedValue(post())
+    })
+
+    // 投稿できない状態を作る
+    const stall = {
+      checking: () => videoFile.videoLengthError.mockReturnValue(new Promise(() => {})),
+      uploading: () => videoApi.putVideo.mockReturnValue(new Promise(() => {})),
+      failed: () => videoApi.putVideo.mockRejectedValue(new Error('cut')),
+    }
+
+    // jsdom はファイルを選べないので、選ばれた中身を入れてから change を起こす
+    async function choose(
+      input: { element: Element; trigger: (event: string) => Promise<void> },
+      file: File,
+    ) {
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+
+    async function videoSetup(props: Record<string, unknown> = {}) {
+      const mounted = await setup(props)
+      const { wrapper } = mounted
+      const videoButton = () => wrapper.get<HTMLButtonElement>('[data-test="attach-video"]')
+      const videoInput = () => wrapper.get<HTMLInputElement>('input[aria-label="動画を選ぶ"]')
+      const imageInput = () => wrapper.get<HTMLInputElement>('input[aria-label="画像を選ぶ"]')
+      const pickVideo = (file = clip()) => choose(videoInput(), file)
+      const pickImage = () => choose(imageInput(), photo())
+      const preview = () => wrapper.find('video[aria-label="選んだ動画"]')
+      const removeButton = () => wrapper.get<HTMLButtonElement>('[data-test="remove-video"]')
+      const retryButton = () => wrapper.get<HTMLButtonElement>('[data-test="retry-video"]')
+      const removeVideo = async () => {
+        await removeButton().trigger('click')
+        await flushPromises()
+      }
+      const retry = async () => {
+        await retryButton().trigger('click')
+        await flushPromises()
+      }
+      const videoStatus = () => wrapper.get('[data-test="video-status"]').text()
+      const errorText = () => wrapper.find('[data-test="media-error"]')
+      const sendDisabled = () => mounted.button.attributes('disabled') !== undefined
+      const videoDisabled = () => videoButton().attributes('disabled') !== undefined
+      const imageDisabled = () => mounted.imageButton().attributes('disabled') !== undefined
+      return {
+        ...mounted,
+        videoButton,
+        videoInput,
+        imageInput,
+        pickVideo,
+        pickImage,
+        preview,
+        removeButton,
+        retryButton,
+        removeVideo,
+        retry,
+        videoStatus,
+        errorText,
+        sendDisabled,
+        videoDisabled,
+        imageDisabled,
+      }
+    }
+
+    const created = () => vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
+    const updated = () => vi.mocked(postsApi.updatePost).mock.calls.map(([, input]) => input)
+
+    it('「動画」で欄を開く。MP4 を1本だけ。画像の欄より後ろに置く', async () => {
+      const { wrapper, videoButton, videoInput } = await videoSetup()
+      const clicked = vi.spyOn(videoInput().element, 'click')
+
+      await videoButton().trigger('click')
+
+      expect(clicked).toHaveBeenCalled()
+      expect(videoButton().text()).toBe('動画')
+      expect(videoButton().attributes('aria-label')).toBe('動画')
+      expect(videoInput().attributes('accept')).toBe('video/mp4')
+      expect(videoInput().attributes('multiple')).toBeUndefined()
+      expect(
+        wrapper.findAll('input[type="file"]').map((input) => input.attributes('aria-label')),
+      ).toEqual(['画像を選ぶ', '動画を選ぶ'])
+      expect(
+        wrapper.findAll('[data-test^="attach-"]').map((item) => item.attributes('data-test')),
+      ).toEqual(['attach-image', 'attach-video', 'attach-book'])
+    })
+
+    it('同じファイルを選び直せるように、欄の値を空に戻す', async () => {
+      const { videoInput, pickVideo } = await videoSetup()
+      const set = vi.fn<(value: string) => void>()
+      Object.defineProperty(videoInput().element, 'value', {
+        configurable: true,
+        get: () => 'C:\\fakepath\\a.mp4',
+        set,
+      })
+
+      await pickVideo()
+
+      expect(set).toHaveBeenCalledWith('')
+    })
+
+    it('選ぶと送り、投稿するとキーと requestKey が渡って、見本が消える', async () => {
+      const file = clip()
+      const {
+        textarea,
+        submit,
+        pickVideo,
+        preview,
+        videoStatus,
+        videoDisabled,
+        imageDisabled,
+        dirty,
+      } = await videoSetup()
+      expect(dirty()).toBe(false)
+
+      await textarea.setValue('本文')
+      await pickVideo(file)
+
+      expect(videoApi.requestVideoUpload).toHaveBeenCalledExactlyOnceWith(file.size)
+      expect(videoApi.putVideo).toHaveBeenCalledExactlyOnceWith(
+        'https://s3.example/put',
+        file,
+        expect.any(Function),
+        expect.any(AbortSignal),
+      )
+      expect(preview().attributes('src')).toBe('blob:1')
+      expect(videoStatus()).toBe('動画の準備ができました')
+      await submit()
+
+      expect(postsApi.createPost).toHaveBeenCalledExactlyOnceWith({
+        content: '本文',
+        media: [newVideo(1)],
+        requestKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+      })
+      expect(preview().exists()).toBe(false)
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:1')
+      expect(videoDisabled()).toBe(false)
+      expect(imageDisabled()).toBe(false)
+      expect(dirty()).toBe(false)
+    })
+
+    it('動画だけでは投稿できない', async () => {
+      const { pickVideo, preview, sendDisabled, submit } = await videoSetup()
+
+      await pickVideo()
+      await submit()
+
+      expect(preview().exists()).toBe(true)
+      expect(sendDisabled()).toBe(true)
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['checking', false],
+      ['uploading', false],
+      ['failed', false],
+      ['checking', true],
+      ['uploading', true],
+      ['failed', true],
+    ] as const)('%s の間は投稿されず、閉じる前に確かめる（編集=%s）', async (state, edit) => {
+      stall[state]()
+      const { textarea, pickVideo, preview, sendDisabled, submit, dirty } = await videoSetup(
+        edit ? { post: post() } : {},
+      )
+
+      await pickVideo()
+      // 本文を打つ前に見る（打つと、それだけで true になる）
+      expect(dirty()).toBe(true)
+      await textarea.setValue('本文')
+      await submit()
+
+      expect(preview().exists()).toBe(true)
+      expect(sendDisabled()).toBe(true)
+      expect(postsApi.createPost).not.toHaveBeenCalled()
+      expect(postsApi.updatePost).not.toHaveBeenCalled()
+    })
+
+    it('動画を付けただけでも、閉じる前に確かめる。外せば確かめない', async () => {
+      const { pickVideo, removeVideo, dirty } = await videoSetup()
+      expect(dirty()).toBe(false)
+
+      stall.uploading()
+      await pickVideo()
+      expect(dirty()).toBe(true)
+
+      await removeVideo()
+      expect(dirty()).toBe(false)
+    })
+
+    it('送信中に閉じると、送信を止める', async () => {
+      stall.uploading()
+      const { wrapper, pickVideo } = await videoSetup()
+      await pickVideo()
+      const signal = videoApi.putVideo.mock.calls[0]?.[3]
+      expect(signal?.aborted).toBe(false)
+
+      wrapper.unmount()
+
+      expect(signal?.aborted).toBe(true)
+    })
+
+    it('送れなかったら「もう一度送る」で、新しいキーで投稿できる', async () => {
+      videoApi.putVideo.mockRejectedValueOnce(new Error('cut'))
+      const { wrapper, textarea, pickVideo, retry, sendDisabled, submit } = await videoSetup()
+      await textarea.setValue('本文')
+      await pickVideo()
+      expect(wrapper.text()).toContain('動画の送信に失敗しました')
+      expect(sendDisabled()).toBe(true)
+
+      await retry()
+      await submit()
+
+      expect(videoApi.requestVideoUpload).toHaveBeenCalledTimes(2)
+      expect(created()[0]?.media).toEqual([newVideo(2)])
+    })
+
+    describe('画像と混ぜない', () => {
+      it('画像があれば「動画」は押せない。外せば押せる', async () => {
+        const { pickImage, removeImage, videoDisabled } = await videoSetup()
+        expect(videoDisabled()).toBe(false)
+
+        await pickImage()
+        expect(videoDisabled()).toBe(true)
+
+        await removeImage(0)
+        expect(videoDisabled()).toBe(false)
+      })
+
+      it('画像を送っている間も「動画」は押せない', async () => {
+        vi.mocked(postsApi.uploadImage).mockReturnValue(new Promise(() => {}))
+        const { pickImage, videoDisabled } = await videoSetup()
+
+        await pickImage()
+
+        expect(videoDisabled()).toBe(true)
+      })
+
+      it.each(['checking', 'uploading', 'failed', 'ready'] as const)(
+        '%s の動画があれば「画像」は押せない。「動画」は押せる。外せば戻る',
+        async (state) => {
+          if (state !== 'ready') stall[state]()
+          const { pickVideo, removeVideo, imageDisabled, videoDisabled } = await videoSetup()
+          expect(imageDisabled()).toBe(false)
+
+          await pickVideo()
+          expect(imageDisabled()).toBe(true)
+          expect(videoDisabled()).toBe(false)
+
+          await removeVideo()
+          expect(imageDisabled()).toBe(false)
+        },
+      )
+
+      it('投稿を送っている間は「動画」も「動画を外す」も押せない', async () => {
+        vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+        const { textarea, pickVideo, removeButton, videoDisabled, submit } = await videoSetup()
+        await textarea.setValue('本文')
+        await pickVideo()
+
+        await submit()
+
+        expect(videoDisabled()).toBe(true)
+        expect(removeButton().attributes('disabled')).toBeDefined()
+      })
+
+      it('画像があるのに動画が渡されたら、付けずに文を出す', async () => {
+        const { pickImage, pickVideo, preview, thumbnails, errorText } = await videoSetup()
+        await pickImage()
+
+        await pickVideo()
+
+        expect(errorText().text()).toBe(MIXED)
+        expect(preview().exists()).toBe(false)
+        expect(thumbnails()).toHaveLength(1)
+        expect(videoApi.requestVideoUpload).not.toHaveBeenCalled()
+      })
+
+      it('動画があるのに画像が渡されたら、付けずに文を出す', async () => {
+        const { pickImage, pickVideo, preview, thumbnails, errorText } = await videoSetup()
+        await pickVideo()
+
+        await pickImage()
+
+        expect(errorText().text()).toBe(MIXED)
+        expect(preview().exists()).toBe(true)
+        expect(thumbnails()).toHaveLength(0)
+        expect(postsApi.uploadImage).not.toHaveBeenCalled()
+      })
+    })
+
+    it.each(['checking', 'uploading', 'failed', 'ready'] as const)(
+      '%s の動画があるときに「動画」を押すと、欄を開かずに文を出す',
+      async (state) => {
+        if (state !== 'ready') stall[state]()
+        const { pickVideo, videoButton, videoInput, errorText, preview } = await videoSetup()
+        await pickVideo()
+        const clicked = vi.spyOn(videoInput().element, 'click')
+
+        await videoButton().trigger('click')
+
+        expect(clicked).not.toHaveBeenCalled()
+        expect(errorText().text()).toBe('動画は1本までです')
+        expect(preview().exists()).toBe(true)
+      },
+    )
+
+    describe('画面で分かる誤り', () => {
+      it.each([
+        ['種類が違う', () => videoFile.videoFileError.mockReturnValueOnce(REFUSED), REFUSED],
+        ['長すぎる', () => videoFile.videoLengthError.mockResolvedValueOnce(LIMIT), LIMIT],
+        [
+          'サーバーが大きさを断る',
+          () => videoApi.requestVideoUpload.mockRejectedValueOnce(rejection(422, { size: LIMIT })),
+          LIMIT,
+        ],
+      ])('%s動画は付けずに文を出し、次に選んだら消す', async (_name, arrange, message) => {
+        arrange()
+        const { pickVideo, preview, errorText, imageDisabled } = await videoSetup()
+
+        await pickVideo()
+
+        expect(errorText().text()).toBe(message)
+        expect(preview().exists()).toBe(false)
+        expect(imageDisabled()).toBe(false)
+
+        await pickVideo()
+
+        expect(errorText().exists()).toBe(false)
+        expect(preview().exists()).toBe(true)
+      })
+
+      it('動画の誤りは、前の画像の誤りに隠れない', async () => {
+        const { pickFiles, pickVideo, errorText } = await videoSetup()
+        await pickFiles(new File(['text'], 'note.txt', { type: 'text/plain' }))
+        videoFile.videoFileError.mockReturnValueOnce(REFUSED)
+
+        await pickVideo()
+
+        expect(errorText().text()).toBe(REFUSED)
+      })
+    })
+
+    describe('サーバーに断られた動画', () => {
+      // 作成と編集で、呼ぶ API だけが違う
+      async function refused(edit: boolean) {
+        const error = rejection(422, { media: REFUSED })
+        if (edit) vi.mocked(postsApi.updatePost).mockRejectedValueOnce(error)
+        else vi.mocked(postsApi.createPost).mockRejectedValueOnce(error)
+        const mounted = await videoSetup(edit ? { post: post() } : {})
+        await mounted.textarea.setValue('本文')
+        await mounted.pickVideo()
+        await mounted.submit()
+        const sends = () => (edit ? updated() : created())
+        expect(sends()).toHaveLength(1)
+        return { ...mounted, sends }
+      }
+
+      it.each([false, true])(
+        '見本と理由が残り、もう一度押しても送らない。外すと消えて押せる（編集=%s）',
+        async (edit) => {
+          const mounted = await refused(edit)
+          const { textarea, preview, errorText, sendDisabled, imageDisabled } = mounted
+          const { submit, sends, removeVideo, dirty } = mounted
+
+          expect(preview().exists()).toBe(true)
+          expect(errorText().text()).toBe(REFUSED)
+          expect(sendDisabled()).toBe(true)
+          expect(imageDisabled()).toBe(true)
+          // 本文をはじめの形に戻しても、動画があるので閉じる前に確かめる
+          await textarea.setValue(edit ? post().content : '')
+          expect(dirty()).toBe(true)
+          await textarea.setValue('直した本文')
+          await submit()
+          expect(sends()).toHaveLength(1)
+
+          await removeVideo()
+          expect(errorText().exists()).toBe(false)
+          expect(sendDisabled()).toBe(false)
+          expect(imageDisabled()).toBe(false)
+          await submit()
+          expect(sends()).toHaveLength(2)
+          expect(sends()[1]?.media).toBeUndefined()
+        },
+      )
+
+      it.each([false, true])(
+        '「動画」で欄が開き、別の動画を選ぶと入れ替わる（編集=%s）',
+        async (edit) => {
+          const {
+            videoButton,
+            videoInput,
+            pickVideo,
+            preview,
+            errorText,
+            sendDisabled,
+            submit,
+            sends,
+          } = await refused(edit)
+          const clicked = vi.spyOn(videoInput().element, 'click')
+
+          await videoButton().trigger('click')
+          expect(clicked).toHaveBeenCalled()
+          await pickVideo(clip('other'))
+
+          expect(preview().attributes('src')).toBe('blob:2')
+          expect(errorText().exists()).toBe(false)
+          expect(sendDisabled()).toBe(false)
+          await submit()
+          expect(sends()[1]?.media).toEqual([newVideo(2)])
+        },
+      )
+    })
+
+    it.each<[string, () => ApiError]>([
+      ['500', () => rejection(500)],
+      ['通信の失敗', () => rejection(null)],
+      ['409', () => rejection(409)],
+      ['本文の 422', () => rejection(422, { content: '280文字以内で入力してください' })],
+    ])('%sでは、見本が残り、同じキーで押し直せる', async (_name, error) => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(error())
+      const { textarea, pickVideo, preview, sendDisabled, submit } = await videoSetup()
+      await textarea.setValue('本文')
+      await pickVideo()
+
+      await submit()
+      expect(preview().exists()).toBe(true)
+      expect(sendDisabled()).toBe(false)
+      await submit()
+
+      expect(created().map((input) => input.media)).toEqual([[newVideo(1)], [newVideo(1)]])
+      expect(videoApi.requestVideoUpload).toHaveBeenCalledTimes(1)
+      // 送る中身が同じなので、同じ番号（2件にならない）
+      expect(created()[1]?.requestKey).toBe(created()[0]?.requestKey)
+    })
+
+    it('動画を選び直すと、新しい requestKey になる', async () => {
+      vi.mocked(postsApi.createPost).mockRejectedValue(rejection(null))
+      const { textarea, pickVideo, removeVideo, submit } = await videoSetup()
+      await textarea.setValue('本文')
+      await pickVideo()
+      await submit()
+
+      await removeVideo()
+      await pickVideo(clip('other'))
+      await submit()
+
+      expect(created()[1]?.media).toEqual([newVideo(2)])
+      expect(created()[1]?.requestKey).not.toBe(created()[0]?.requestKey)
+    })
+
+    describe('「投稿する」のあとの待ちの文', () => {
+      it.each([false, true])('新しい動画なら出す（編集=%s）', async (edit) => {
+        vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+        vi.mocked(postsApi.updatePost).mockReturnValue(new Promise(() => {}))
+        const { textarea, pickVideo, videoStatus, submit } = await videoSetup(
+          edit ? { post: post() } : {},
+        )
+        await textarea.setValue('本文')
+        await pickVideo()
+        expect(videoStatus()).toBe('動画の準備ができました')
+
+        await submit()
+
+        expect(videoStatus()).toBe(WAITING)
+      })
+
+      it('動画に触らない編集では出ない', async () => {
+        vi.mocked(postsApi.updatePost).mockReturnValue(new Promise(() => {}))
+        const { videoStatus, submit } = await videoSetup({ post: post({ media: [savedVideo] }) })
+
+        await submit()
+
+        expect(postsApi.updatePost).toHaveBeenCalledTimes(1)
+        expect(videoStatus()).toBe('')
+      })
+
+      it('画像だけの投稿では出ない', async () => {
+        vi.mocked(postsApi.createPost).mockReturnValue(new Promise(() => {}))
+        const { wrapper, textarea, pickFiles, submit } = await setup()
+        await textarea.setValue('本文')
+        await pickFiles(photo())
+
+        await submit()
+
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(wrapper.text()).not.toContain(WAITING)
+      })
+    })
+
+    describe('編集', () => {
+      it('動画の投稿を開くと、動画の見本だけが出て、画像の見本は1つもない', async () => {
+        const { wrapper, preview, videoStatus, sendDisabled, imageDisabled, dirty } =
+          await videoSetup({ post: post({ media: [savedVideo] }) })
+
+        expect(wrapper.findAll('[data-test="attached-image"]')).toHaveLength(0)
+        expect(preview().attributes('src')).toBe(savedVideo.url)
+        expect(videoStatus()).toBe('')
+        expect(sendDisabled()).toBe(false)
+        expect(imageDisabled()).toBe(true)
+        expect(dirty()).toBe(false)
+        expect(videoApi.requestVideoUpload).not.toHaveBeenCalled()
+      })
+
+      type Step = 'removeVideo' | 'removeImage' | 'pickVideo' | 'pickImage'
+
+      it.each<[string, typeof savedVideo | typeof savedImage, Step[], string[] | undefined]>([
+        ['触らなければ送らない', savedVideo, [], undefined],
+        ['動画を外したら空の並び', savedVideo, ['removeVideo'], []],
+        ['動画 → 画像', savedVideo, ['removeVideo', 'pickImage'], [newImage.key]],
+        ['画像 → 動画', savedImage, ['removeImage', 'pickVideo'], [newVideo(1)]],
+        ['動画 → 別の動画', savedVideo, ['removeVideo', 'pickVideo'], [newVideo(1)]],
+      ])('%s', async (_name, attached, steps, media) => {
+        const mounted = await videoSetup({ post: post({ media: [attached] }) })
+        expect(mounted.preview().exists()).toBe(attached.type === 'video')
+        expect(mounted.thumbnails()).toHaveLength(attached.type === 'image' ? 1 : 0)
+
+        const actions: Record<Step, () => Promise<void>> = {
+          removeVideo: mounted.removeVideo,
+          removeImage: () => mounted.removeImage(0),
+          pickVideo: () => mounted.pickVideo(),
+          pickImage: mounted.pickImage,
+        }
+        for (const step of steps) await actions[step]()
+        expect(mounted.dirty()).toBe(steps.length > 0)
+        await mounted.submit()
+
+        expect(updated()).toHaveLength(1)
+        expect(updated()[0]?.media).toEqual(media)
+      })
+    })
+
+    describe('イベントの投稿', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-12-31T00:00:00Z'))
+      })
+      afterEach(() => vi.useRealTimers())
+
+      it('同じ media で送る。「ふつう」から替えても動画は残る', async () => {
+        const { wrapper, textarea, pickVideo, preview, submit } = await videoSetup()
+        await textarea.setValue('説明')
+        await pickVideo()
+
+        await wrapper.setProps({ kind: 'event' })
+        await flushPromises()
+        expect(preview().exists()).toBe(true)
+        await fillEvent(wrapper)
+        await submit()
+
+        expect(created()[0]).toMatchObject({
+          media: [newVideo(1)],
+          event: { title: '1月の読書会' },
+        })
+      })
+
+      it('「イベント」から「ふつう」に替えても動画は残る', async () => {
+        const { wrapper, textarea, pickVideo, preview, submit } = await videoSetup({
+          kind: 'event',
+        })
+        await textarea.setValue('本文')
+        await pickVideo()
+
+        await wrapper.setProps({ kind: 'normal' })
+        await flushPromises()
+        expect(preview().exists()).toBe(true)
+        await submit()
+
+        expect(created()[0]?.media).toEqual([newVideo(1)])
+        expect(created()[0]).not.toHaveProperty('event')
+      })
+    })
+
+    describe('フォーカス', () => {
+      it('出す場所の確認から送って動画を断られたら、見本と理由を残して「動画を外す」へ', async () => {
+        vi.mocked(postsApi.createPost).mockRejectedValue(rejection(422, { media: REFUSED }))
+        const {
+          wrapper,
+          textarea,
+          pickVideo,
+          preview,
+          errorText,
+          removeButton,
+          sendDisabled,
+          submit,
+        } = await videoSetup({ initialGroup: openGroup })
+        await textarea.setValue('確認してから動画を投稿')
+        await pickVideo()
+        const source = preview().attributes('src')
+        expect(wrapper.find('[data-test="place-dropped"]').exists()).toBe(true)
+
+        await submit()
+        expect(postsApi.createPost).not.toHaveBeenCalled()
+        const confirm = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+        expect(confirm.text()).toBe('投稿する')
+        confirm.element.focus()
+        await confirm.trigger('click')
+        await flushPromises()
+
+        expect(postsApi.createPost).toHaveBeenCalledTimes(1)
+        expect(preview().attributes('src')).toBe(source)
+        expect(errorText().text()).toBe(REFUSED)
+        expect(sendDisabled()).toBe(true)
+        expect(document.activeElement).toBe(removeButton().element)
+      })
+
+      it('外したあとは「動画」ボタンへ', async () => {
+        const { pickVideo, removeButton, removeVideo, videoButton } = await videoSetup()
+        await pickVideo()
+        removeButton().element.focus()
+
+        await removeVideo()
+
+        expect(document.activeElement).toBe(videoButton().element)
+      })
+
+      it('「もう一度送る」を押したあとは「動画を外す」へ', async () => {
+        videoApi.putVideo
+          .mockRejectedValueOnce(new Error('cut'))
+          .mockReturnValue(new Promise(() => {}))
+        const { pickVideo, retryButton, retry, removeButton } = await videoSetup()
+        await pickVideo()
+        retryButton().element.focus()
+
+        await retry()
+
+        expect(document.activeElement).toBe(removeButton().element)
+      })
+
+      // 本物のブラウザは、押せなくなったボタンからフォーカスを外す（body になる）
+      it.each(['投稿する', 'body'])(
+        '断られたあとは「動画を外す」へ（はじめの場所=%s）',
+        async (from) => {
+          vi.mocked(postsApi.createPost).mockRejectedValue(rejection(422, { media: REFUSED }))
+          const { textarea, button, pickVideo, removeButton, submit } = await videoSetup()
+          await textarea.setValue('本文')
+          await pickVideo()
+          if (from === 'body') (document.activeElement as HTMLElement | null)?.blur()
+          else (button.element as HTMLElement).focus()
+
+          await submit()
+
+          expect(document.activeElement).toBe(removeButton().element)
+        },
+      )
+
+      it.each(['外す', 'もう一度送る', '断られる'])(
+        'ほかの所にあれば動かさない（%s）',
+        async (action) => {
+          if (action === 'もう一度送る') videoApi.putVideo.mockRejectedValueOnce(new Error('cut'))
+          vi.mocked(postsApi.createPost).mockRejectedValue(rejection(422, { media: REFUSED }))
+          const { textarea, pickVideo, removeVideo, retry, submit, preview } = await videoSetup()
+          await textarea.setValue('本文')
+          await pickVideo()
+          expect(preview().exists()).toBe(true)
+          ;(textarea.element as HTMLTextAreaElement).focus()
+
+          if (action === '外す') await removeVideo()
+          else if (action === 'もう一度送る') await retry()
+          else await submit()
+
+          expect(document.activeElement).toBe(textarea.element)
+        },
+      )
     })
   })
 })
