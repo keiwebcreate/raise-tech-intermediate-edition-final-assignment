@@ -88,16 +88,18 @@ function addComments(delta: number) {
   post.value = { ...post.value, commentCount: Math.max(0, post.value.commentCount + delta) }
 }
 
-// 直した・中止した知らせ。author のフォローの項目と event の参加者は知らせにないので、今のを残す。
-// URL は古くなっているかもしれないので残さず、イベントはすぐ読み直す（失敗したら今の表示のまま）
+// 直した・中止した知らせ。author のフォローの項目・event の参加者・記事の全文は知らせにないので、
+// 今のを残す。URL は古くなっているかもしれないので残さない。
+// イベントと記事はすぐ読み直す（失敗したら今の表示のまま）
 function showUpdated(updated: Post, current: PostDetail) {
   const participantsPreview = current.event?.participantsPreview ?? []
   post.value = {
     ...updated,
     author: current.author,
     event: updated.event && { ...updated.event, participantsPreview },
+    article: updated.article && current.article && { ...current.article, ...updated.article },
   }
-  if (updated.event) void read(updated.id).catch(() => {})
+  if (updated.event || updated.article) void read(updated.id).catch(() => {})
 }
 
 onPostEvent((event) => {
