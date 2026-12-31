@@ -207,8 +207,10 @@ async function logout() {
       </v-menu>
     </div>
 
-    <div class="column">
-      <header v-if="isMobile || title || showBack" class="top">
+    <!-- ownBar の画面は帯を自分で出し、スマホでは下のメニューも出さない。
+         書いた文が消えないように、slot の親は幅が変わっても同じ要素にする -->
+    <div class="column" :class="{ 'own-bar': route.meta.ownBar }">
+      <header v-if="!route.meta.ownBar && (isMobile || title || showBack)" class="top">
         <button v-if="showBack" type="button" class="back" aria-label="戻る" @click="goBack">
           <v-icon :icon="mdiArrowLeft" />
         </button>
@@ -226,7 +228,12 @@ async function logout() {
       <slot />
     </div>
 
-    <nav v-if="isMobile" class="bottom" aria-label="メニュー" data-test="bottom-menu">
+    <nav
+      v-if="isMobile && !route.meta.ownBar"
+      class="bottom"
+      aria-label="メニュー"
+      data-test="bottom-menu"
+    >
       <RouterLink
         v-for="item in bottomItems"
         :key="item.path"
@@ -422,6 +429,9 @@ async function logout() {
 .mobile .column {
   border-inline: none;
   padding-bottom: 136px; /* 下のメニューと「＋」に隠れないように */
+}
+.mobile .column.own-bar {
+  padding-bottom: 0; /* 下のメニューがない */
 }
 .top {
   position: sticky;

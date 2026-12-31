@@ -11,6 +11,7 @@ declare module 'vue-router' {
     title?: string // 画面の上の帯に出す見出し
     back?: boolean // 上の帯に「←」（戻る）を出す
     hideFab?: boolean // スマホの右下の「＋」を出さない（画面が投稿先を入れたときは出す。fabGroupStore）
+    ownBar?: boolean // 上の帯を画面が自分で出す。スマホではメニューも出さない
   }
 }
 
