@@ -1,3 +1,4 @@
+import type { ArticleCard, ArticleDetail } from '@/features/articles/articlesApi'
 import type { Book } from '@/features/books/booksApi'
 import type { EventDetail, EventInput, EventSummary } from '@/features/events/eventsApi'
 import type { GroupOption } from '@/features/groups/groupsApi'
@@ -13,12 +14,13 @@ export type Media = { type: 'image' | 'video'; key: string; url: string }
 export type Post = {
   id: number
   type: 'normal' | 'event' | 'article'
-  content: string
+  content: string | null // 記事だけ null
   author: { id: number; username: string; displayName: string; iconUrl: string | null }
   book: Book | null
   group: GroupOption | null // グループの中の投稿だけ
   event: EventSummary | null // イベントの投稿だけ。オンラインの URL は入らない
   media: Media[]
+  article: ArticleCard | null // 記事の投稿だけ
   createdAt: string
   editedAt: string | null
   mine: boolean
@@ -32,10 +34,11 @@ export type Post = {
 }
 
 // 投稿の詳細の形。投稿した人にフォローのボタンを出すので、author に項目が多い。
-// event には、参加者のアイコンと（見てよい人には）URL がある
-export type PostDetail = Omit<Post, 'author' | 'event'> & {
+// event には、参加者のアイコンと（見てよい人には）URL がある。article には全文がある
+export type PostDetail = Omit<Post, 'author' | 'event' | 'article'> & {
   author: UserListItem
   event: EventDetail | null
+  article: ArticleDetail | null
 }
 
 // 画像を送る（post.md 7.1）。返るのは一時置き場のキーと、見本に使う URL
