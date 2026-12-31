@@ -121,14 +121,40 @@ for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 640 })
     await openVideoComposer(page, true)
     const dialog = composeDialog(page)
-    const boxes = []
+    const buttons = []
     for (const name of ['画像', '動画', '本を付ける', '投稿する']) {
       const button = dialog.getByRole('button', { name, exact: true })
       await expect(button).toBeVisible()
-      const box = await button.boundingBox()
-      expect(box).not.toBeNull()
-      boxes.push(box!)
+      buttons.push((await button.elementHandle())!)
     }
+    // visible だけでは拡大中も通る。CSS transition と Web Animations の両方を待つ。
+    await expect
+      .poll(() =>
+        dialog.evaluate(
+          (element) =>
+            element
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.pending || animation.playState === 'running').length,
+        ),
+      )
+      .toBe(0)
+    // 同期処理で一括取得し、別フレームの座標を比べない。計測時にも終了を確認する。
+    const measured = await dialog.evaluate((element, buttons) => {
+      const content = element.querySelector('.v-overlay__content')!
+      return {
+        activeAnimations: element
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.pending || animation.playState === 'running').length,
+        transform: getComputedStyle(content).transform,
+        boxes: buttons.map((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      }
+    }, buttons)
+    expect(measured.activeAnimations).toBe(0)
+    expect(measured.transform).toBe('none')
+    const boxes = measured.boxes
     // 「投稿する」まで同じ段で、ボタン同士も重ならない。
     const first = boxes[0]!
     for (const box of boxes) {
