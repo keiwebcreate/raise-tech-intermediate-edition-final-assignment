@@ -407,7 +407,7 @@ async function save() {
 
 <template>
   <div ref="root">
-    <form ref="form" class="editor" novalidate @submit.prevent>
+    <form ref="form" class="editor article-editor" novalidate @submit.prevent>
       <ArticleEditorBar :title="editing ? '記事の編集' : '記事を書く'" @close="goBack">
         <v-btn
           v-if="!isMobile"
@@ -681,6 +681,14 @@ async function save() {
     />
   </div>
 </template>
+
+<style>
+/* 上の帯と下の文字数は固定なので、キーボードで移った欄がその下に隠れないようにする。
+   textarea には scroll-margin が効かないので、ページ全体の余白で指定する（この画面がある間だけ） */
+html:has(.article-editor) {
+  scroll-padding-block: 88px 64px;
+}
+</style>
 
 <style scoped>
 .editor {
