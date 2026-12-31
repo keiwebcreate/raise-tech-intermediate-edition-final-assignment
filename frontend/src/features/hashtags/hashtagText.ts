@@ -1,8 +1,10 @@
-import { trimContent } from '@/shared/text'
+import { countCharacters, trimContent } from '@/shared/text'
 
 // ハッシュタグの決まり（hashtag.md 3章）。サーバーの HashtagText（backend/app/lib/hashtag_text.rb）と同じ。
 // 片方を直したら、もう片方も直す（backend/spec/fixtures/hashtag_cases.json を両方のテストが読む）
 export const HASHTAG_MAX_LENGTH = 30
+// そろえる前の言葉の上限（コードポイント）。これより長い言葉は、サーバーもハッシュタグにしない
+const HASHTAG_MAX_INPUT_LENGTH = 280
 
 const WORD = String.raw`\p{L}\p{M}\p{N}_＿`
 // 絵文字の形を決める印。分類は「結合する記号」だが、この後ろの # は拾う（❤️ や 1️⃣ のすぐあと）
@@ -36,6 +38,7 @@ export function splitHashtags(text: string): HashtagPart[] {
   for (const match of text.matchAll(PATTERN)) {
     const word = match[1]
     if (word === undefined) continue // URL は、ただの文字のまま
+    if (countCharacters(word) > HASHTAG_MAX_INPUT_LENGTH) continue // 長すぎる言葉は、そろえない
     const name = normalize(word)
     if (!NAME.test(name)) continue
     if (match.index > end) parts.push({ text: text.slice(end, match.index), hashtag: null })

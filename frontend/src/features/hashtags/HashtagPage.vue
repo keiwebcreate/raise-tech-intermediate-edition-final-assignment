@@ -57,6 +57,11 @@ onPostEvent((event) => {
     items.value = items.value.filter((item) => item.id !== event.id)
     return
   }
+  // 記事の知らせはカードの形で全文がなく、このハッシュタグが付いているかを決められないので、読み直す
+  if (event.post.content === null) {
+    void load()
+    return
+  }
   const about = hashtagNames(event.post.content).includes(shown)
   if (event.type === 'updated') {
     items.value = about
