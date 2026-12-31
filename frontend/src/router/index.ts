@@ -48,6 +48,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/articles/ArticleNewPage.vue'),
     meta: { ownBar: true, hideFab: true },
   },
+  // 公開した記事の編集（S-17）
+  {
+    path: '/articles/:id(\\d+)/edit',
+    name: 'article-edit',
+    component: () => import('@/features/articles/ArticleEditPage.vue'),
+    meta: { ownBar: true, hideFab: true },
+  },
   // ハッシュタグの投稿一覧（S-10）。見出し（#言葉）は画面が入れる
   {
     path: '/hashtags/:name',
