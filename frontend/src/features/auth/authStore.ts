@@ -19,6 +19,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await authApi.fetchCsrfToken() // refresh の POST に要るので、先にもらう
       user.value = await authApi.fetchMe()
+      withdrawn.value = false // ログイン中の人がいれば、前の退会の印は残さない
       status.value = 'ready'
     } catch (error) {
       user.value = null
@@ -33,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function recheck(): Promise<void> {
+    withdrawingId = null // 前の退会の返事が捨てられて終わらなくても、次の期限切れを止めない
     user.value = null
     checking = check()
     return checking
@@ -57,6 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
     await authApi.logout()
     user.value = null
     sessionExpired.value = false
+    withdrawn.value = false
   }
 
   // プロフィールを直したら、メニューの名前とアイコンもそろえる。

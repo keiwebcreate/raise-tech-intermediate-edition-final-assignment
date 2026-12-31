@@ -1,7 +1,8 @@
 import type { Pinia } from 'pinia'
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
 
-import { identifyUser, onSessionExpired } from '@/shared/api/client'
+import { identifyUser, onSessionExpired, onUserChanged } from '@/shared/api/client'
+import { useUserChangedStore } from '@/shared/userChangedStore'
 import { useAuthStore } from './authStore'
 
 declare module 'vue-router' {
@@ -41,6 +42,7 @@ function redirectFor(
 export function installAuthGuard(router: Router, pinia: Pinia) {
   const auth = useAuthStore(pinia)
   identifyUser(() => auth.user?.id ?? null)
+  onUserChanged(useUserChangedStore(pinia).show)
 
   async function leaveIfNotAllowed() {
     const target = redirectFor(router.currentRoute.value, auth.user !== null, router)
