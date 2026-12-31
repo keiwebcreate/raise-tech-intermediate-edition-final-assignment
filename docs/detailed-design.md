@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.36 |
+| 版 | 1.37 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -155,9 +155,10 @@
 
 - 見るための URL は、Rails が作る**期限付きの URL（1時間）**。DB にはキーだけを持つ（[database-design.md](database-design.md) 8章）
 - 版1.11：画像を受ける所は `TemporaryImage`（確かめる・縮める・置く）にまとめ、`PostImage`・`CoverImage` が種類・大きさ・文言を持つ。投稿への付け外しは `PostMediaChange`（キーを確かめる → 正式な場所へ写す → 行をロックして保存 → 確定のあとに古いファイルを消す。保存できなければ写した分を消す）。写すのはほかの項目をすべて確かめたあとで、S3 を待つ間は行をロックしない
-- 版1.13：アイコン（`IconImage`）は、真ん中を正方形に切ってから 400×400 にそろえる（小さい画像は切ったあとに広げる）。`TemporaryImage` は、1辺が 65,535px を超える画像も断り、縮めるのはプロセス全体で1枚ずつにする（終わるたびに `GC.start`。libvips のスレッドは1つ）。一時置き場のキーの確かめと写しは `TemporaryImage.own_key?`・`copy`（表紙とアイコンで使う）
+- 版1.13：アイコン（`IconImage`）は、真ん中を正方形に切ってから 400×400 にそろえる（小さい画像は切ったあとに広げる）。`TemporaryImage` は、1辺が 65,535px を超える画像も断り、縮めるのはプロセス全体で1つずつにする（終わるたびに `GC.start`。libvips のスレッドは1つ。版1.37：動画の ffprobe・ffmpeg と同じ鍵 `HeavyMedia::LOCK`。下）。一時置き場のキーの確かめと写しは `TemporaryImage.own_key?`・`copy`（表紙とアイコンで使う）
 - 版1.30：動画の送る URL（`MediaStorage.upload_url`）は、大きさ（`content-length`）・種類・キー・期限を署名に入れる。**`whitelist_headers: [ "content-length" ]` を外さない**（SDK の初めの設定は大きさを署名に入れないので、外すと申告より大きいファイルを送れてしまう）。動画のキーは `tmp/{利用者 ID}/{16進32文字}.mp4` で、`PostVideo.own_key?` が確かめる（`TemporaryImage.own_key?` は広げない。アイコンと表紙に動画が通ってしまうため）。投稿への付け外しは、画像と同じ `PostMediaChange`
 - 版1.36（画面）：送り先の URL は共通の `api`（Cookie・CSRF・`X-User-Id` が付く）でもらう。**S3 へは共通の `api` を使わず**、別の axios インスタンス（`withCredentials: false`・`withXSRFToken: false`）で `PUT` し、付けるヘッダーは `Content-Type: video/mp4` だけにする（Cookie・CSRF のトークン・利用者の ID を、よその場所へ送らない）。`uploadUrl` は、状態・ログ・`localStorage`・エラーの文に残さない。外す・投稿の画面を閉じる・使う人が替わると `AbortController` で中断し、番号で古い返事と進み具合を捨てる。自動では送り直さない（「もう一度送る」は送り先をもらい直す）
+- 版1.37（#136）：メモリーを多く使う処理（画像の縮小・ffprobe・ffmpeg）は、**共通の鍵 `HeavyMedia::LOCK` で、画像と動画を通してプロセス全体で1つずつ**にする（どれも約1GB 使いうるので、重なると本番のコンテナ〈2GB〉が止まる）。S3 とのやりとりは鍵の外で行う。鍵を持ったまま取り直さない（`ThreadError` になる）。画像は、動画の確かめが終わるまで待つことがある
 
 ---
 
@@ -476,7 +477,7 @@ end
 | 通知を読み込む人（版1.27） | 画面は、通知の2つの GET（一覧と未読の数。2.7）にだけは、GET でも `X-User-Id` を付ける（中身がその人だけのもので、60秒ごとに自動で聞くため）。別のタブで別の人に切り替わっていたら `409 USER_CHANGED`。版1.32（#122）：**退会の下見（GET `/api/auth/withdrawal_preview`）は例外で付ける**（別の人の消えるものを見せないため）。版1.34（#126）：**複製の元（GET `/api/posts/{id}/event_copy`）にも付ける**（開催者だけの URL を、替わった人の画面に出さない）。**グループのページの投稿・イベントの一覧（GET `/api/groups/{id}/posts`・`/events`）にも付ける**（メンバーだけが見られる中身）。グループのページで退会の前後にグループを確かめ直す GET `/api/groups/{id}` にも付ける。ここに書いたもの以外の GET には付けない |
 | 返事を受け取る人（版1.19） | 認証 API を除き、送信を始めた人が今の画面の人と違えば、成功・失敗の返事を画面に渡さない。認証の更新を待っている間に人が替わったときも送り直さない。同じ人で入り直していれば、返事は届く。版1.32（#122）：**退会の下見と退会は認証 API だが例外で**、人が替わったら成功・失敗の返事を画面に渡さない。 |
 | 期限切れの文言（版1.5） | 「ログインの有効期限が切れました…」は、**この画面でログイン中だった人にだけ**出す。開いたばかりの人は、だまってログイン画面へ移す。refresh が 401 以外（通信の失敗・500）で失敗したときは、ログアウトの扱いにしない |
-| ログインの失敗の回数（N-23） | `Rails.cache.increment("login_failures:#{接続元の IP}", 1, expires_in: 15.minutes)` で**失敗だけ**を数える。10回を超えたら、正しいパスワードでも 429 `TOO_MANY_LOGIN_ATTEMPTS`（[tech-stack.md](tech-stack.md) 4.3）。接続元の IP は 4.4 の `ClientIp` |
+| ログインの失敗の回数（N-23） | `Rails.cache.increment("login_failures:#{数える単位}", 1, expires_in: 15.minutes)` で**失敗だけ**を数える。10回を超えたら、正しいパスワードでも 429 `TOO_MANY_LOGIN_ATTEMPTS`（[tech-stack.md](tech-stack.md) 4.3）。接続元の IP は 4.4 の `ClientIp`。版1.37：数える単位は `LoginAttemptLimiter.bucket(ip)`。IPv4 は住所ごと、**IPv6 は `/64` ごと**、`::ffff:` の形は IPv4 に戻してから数える。読めない値はそのまま |
 
 ### 4.4 接続元の IP（[infrastructure.md](infrastructure.md) 5章の持ち越し）
 
@@ -485,6 +486,7 @@ end
 - Rails の初期の `request.remote_ip` は、`X-Forwarded-For` を右から見て「信頼する中継でない最初の住所」を使う。CloudFront → ALB を通ると、それは **CloudFront の拠点の住所**になり、全員が同じ IP に見える（9章 #1 で確かめた）。CloudFront の拠点の住所は数が多く、変わるので、信頼する中継の設定に並べるのは向かない
 - `CloudFront-Viewer-Address` は CloudFront が付けるヘッダーで、ALB は自分の CloudFront からしか受けない（秘密のヘッダー `X-Origin-Verify`。[infrastructure.md](infrastructure.md) 6章）ので、利用者は偽れない
 - 読むのは**本番だけ**（環境変数 **`TRUST_CLOUDFRONT=1`**。Fargate のタスクの環境変数に足す）。開発・テストは `request.remote_ip`
+- 版1.37（#136）：本番のログの各行にも、この `ClientIp.from(request)` を付ける（`production.rb` の `config.log_tags`。`/64` にまとめる前の住所）。返事には出さない
 
 ```ruby
 # app/lib/client_ip.rb
@@ -596,12 +598,14 @@ end
 | `PostFileKeys` | `app/queries/` | 投稿と一緒に消える S3 のキー（投稿の画像・動画と記事の画像）を読む（版1.31） | 投稿・グループの削除、退会 | 見出し画像と文中の画像が1回ずつ消す予約に入る・残る記事の画像は入らない |
 | `UserArticles` | `app/services/` | プロフィールの「記事」の一覧（版1.31） | ユーザーの API | 記事だけ・新しい順・20件・承認制の記事はメンバーと本人だけ |
 | `ClientIp` | `app/lib/` | 接続元の IP（4.4） | ログイン | IPv4・IPv6・おかしな値 |
+| `LoginAttemptLimiter` | `app/services/` | ログインの失敗の回数（4.3）。`bucket(ip)` で数える単位にそろえる（IPv6 は `/64`・`::ffff:` は IPv4）（版1.37） | `Login`・`WithdrawalPassword` | 同じ `/64` は合算・隣の `/64` は別・IPv4 の数え方は変わらない・空や読めない値で例外を出さない |
+| `HeavyMedia` | `app/lib/` | 画像の縮小と ffprobe・ffmpeg の共通の鍵 `LOCK`（版1.37。2.8） | `TemporaryImage`・`VideoCommand` | 画像と動画を同時に流しても、処理の中は1つ・例外のあとも鍵が残らない |
 | `NdlSearchClient` | `app/clients/` | NDL サーチを呼ぶ（7.2） | 本の検索の API | WebMock で：ISBN・言葉・続き・遅い・429・壊れた XML |
 | `S3ObjectsDeleteJob` | `app/jobs/` | DB の確定のあとに S3 のファイルを消す（5.5）。版1.22：予約はキーを500個ずつに分ける | 削除のサービス | 失敗したらやり直し、3回だめならログに残す・500個を超えると仕事が分かれる |
 | `PostVideo` | `app/services/` | 動画の決まり（大きさ・種類・長さ・文言）。`start_upload`（送る URL を返す）・`own_key?`・`store`（大きさを見る → 手元へ1回だけ落とす → 確かめる → 付録を消す → 正式な場所へ `put`）（版1.30） | POST `/api/media/videos`・`PostMediaChange` | 大きさと長さの境目・大きすぎれば落とさない・落とすのは1回だけ・`copy_object` を呼ばない・途中で失敗しても一時ファイルが残らない |
 | `VideoInspector` | `app/lib/` | ffprobe で `major_brand`・映像の形式・長さを読む。合否は決めない（版1.30） | `PostVideo` | 本物の ffprobe で見本の値・壊れたファイルで例外を出さない・`-f mov` と `-protocol_whitelist file` |
 | `VideoCleaner` | `app/lib/` | ffmpeg で映像と音を作り直さずに詰め直し、付録を消す（`-c copy -map_metadata -1`）（版1.30） | `PostVideo` | **本物の ffmpeg で、位置情報と題名が消える**（`-map_metadata -1` を外すと赤になる）・映像と音は変わらない |
-| `VideoCommand` | `app/lib/` | ffprobe・ffmpeg を流す共通の所。配列で渡す・`timeout`（ffprobe 10秒・ffmpeg 15秒）・環境変数は `PATH` だけ・メモリーの上限 1GB・同時に1つ・道具がなければ `Unavailable`（500）（版1.30） | `VideoInspector`・`VideoCleaner` | 終了コードの扱い・秘密の環境変数を渡さない |
+| `VideoCommand` | `app/lib/` | ffprobe・ffmpeg を流す共通の所。配列で渡す・`timeout`（ffprobe 10秒・ffmpeg 15秒）・環境変数は `PATH` だけ・メモリーの上限 1GB・同時に1つ（版1.37：画像の縮小と共通の鍵 `HeavyMedia::LOCK`）・道具がなければ `Unavailable`（500）（版1.30） | `VideoInspector`・`VideoCleaner` | 終了コードの扱い・秘密の環境変数を渡さない |
 
 ### 5.2 定員とキャンセル待ち（[database-design.md](database-design.md) 6章の書き方）
 
@@ -1206,3 +1210,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.34 | 2026-12-31 | イベントの複製の画面（#126）の反映：複製の元の GET に `X-User-Id` を付ける。グループのページの一覧などに付けていることを書き足す（4.3） |
 | 1.35 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：画面のセキュリティのヘッダーは `/assets/*` の振り分けにも付ける・CSP に `script-src 'self'` と `form-action 'self'`（4.5） |
 | 1.36 | 2026-12-31 | 投稿の動画の画面（#129）の反映：S3 へ直接送るときは共通の `api` を使わない・付けるヘッダー・中断（2.8） |
+| 1.37 | 2026-12-31 | 本番の公開前の準備（#136）の反映：画像と動画の重い処理を共通の鍵 `HeavyMedia` で1つずつに（2.8・5.1）・ログインの失敗の回数は IPv6 を `/64` ごとに数える（4.3・5.1）・本番のログに接続元の IP（4.4） |

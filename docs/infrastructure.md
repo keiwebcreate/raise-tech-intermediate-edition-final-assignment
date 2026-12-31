@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.7 |
+| 版 | 1.8 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -121,7 +121,7 @@ flowchart LR
 | ネットワーク | `awsvpc`。パブリックサブネットに置き、パブリック IP を付ける。ECR・Parameter Store・CloudWatch・S3・NDL サーチへは、このパブリック IP から出ていく。受け付けるのは ALB からだけ |
 | 設定 | ふつうの値はタスク定義の環境変数：`DB_HOST`（RDS の住所）・画像・動画用の S3 のバケットの名前 `S3_BUCKET`（本番はないと Rails が起動しない）・`AWS_REGION`（`S3_ENDPOINT` と `S3_PUBLIC_ENDPOINT` は開発だけで、本番では設定しない）・`SOLID_QUEUE_IN_PUMA=1`・`TRUST_CLOUDFRONT=1`（`CloudFront-Viewer-Address` を信じる。[detailed-design.md](detailed-design.md) 4.4）・`RAILS_LOG_LEVEL` など。秘密の値は Parameter Store を指す `secrets` で入れる（6.2） |
 | DB の準備 | コンテナの起動時に、Rails の `bin/docker-entrypoint` が `bin/rails db:prepare` を流す（Rails の初期の形）。DB がなければ作り、表を作り、新しい migration があれば当てる（7.1）。SNS アプリの Flyway の役目 |
-| ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID 付き）。`awslogs` で CloudWatch Logs へ送る。パスワード・トークン・メールアドレスは出さない（N-42） |
+| ログ | Rails は本番で標準出力にログを出す（Rails の初期の形。リクエスト ID と**接続元の IP** 付き。版1.8：`ClientIp` が `CloudFront-Viewer-Address` から読んだ、`/64` にまとめる前の住所。「Started … for」の行の IP は CloudFront の住所になるので、これを見る。返事には出さない）。`awslogs` で CloudWatch Logs へ送り、14日で消える。パスワード・トークン・メールアドレスは出さない（N-42） |
 | ヘルスチェック | **Rails の `/up`**（Rails が最初から持つ。アプリが起動していれば 200）を ALB が 3000 番で見る。`/up` のログは Rails が出さない（`silence_healthcheck_path`）。`/api` の外なので、CloudFront からは届かない。DB は見ない（11章 #8）。ALB は15秒おき・時間切れ5秒・正常2回・異常3回。ECS のサービスの起動の猶予は **180秒**（はじめての起動で DB を3つ作るため。長くしても料金は変わらず、起動の途中で止められるのを防ぐ） |
 | 更新 | 新しいイメージのタスク定義を登録し、ECS のサービスを更新する。デプロイサーキットブレーカーと自動のロールバック（新しいタスクが起動しないとき、前の版に戻す）を有効にする。古いタスクは、処理中の通信を60秒まで待ってから止める（ターゲットグループの登録解除の待ち時間と `stopTimeout`。CloudFront が返事を待つ時間に合わせる。5章） |
 
@@ -145,7 +145,7 @@ flowchart LR
 - 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
 - 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
 - セキュリティのヘッダーは、CloudFront のレスポンスヘッダーポリシーと Rails で、重ならないよう分ける。API の HSTS は Rails の `force_ssl` が付ける（4章）。画面（S3 から配るもの）は CloudFront のレスポンスヘッダーポリシー（既定と `/assets/*` の2つのビヘイビア。`nosniff` は JS・CSS にこそ要るため）、API は Rails が付ける（分け方の表と CSP は [detailed-design.md](detailed-design.md) 4.5。CSP の細かい値はデプロイのときに確かめる）
-- **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails では、**自分の小さな部品 `ClientIp` で読む**（信頼する中継の設定は、CloudFront の拠点の住所が多く変わるので使わない）。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする（詳細設計で試して決めた。[detailed-design.md](detailed-design.md) 4.4）
+- **接続元の IP**（ログインの失敗の回数。N-23）：CloudFront → ALB を通ると、Rails の `request.remote_ip` は CloudFront の拠点の住所になる（Rails は `X-Forwarded-For` を右から見て、信頼する中継でない最初の住所を使うため）。そこで、CloudFront が付ける **`CloudFront-Viewer-Address`**（「住所:ポート」）の住所の部分を使う。利用者が付けた `X-Forwarded-For` は信じない。SNS アプリで同じ形を AWS で確かめた（偽のヘッダーは記録されなかった）。Rails では、**自分の小さな部品 `ClientIp` で読む**（信頼する中継の設定は、CloudFront の拠点の住所が多く変わるので使わない）。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする（詳細設計で試して決めた。[detailed-design.md](detailed-design.md) 4.4）。版1.8：ログインの失敗の回数は、**IPv6 の住所を `/64` ごとに数える**（`::ffff:` の形は IPv4 に戻して数える。[detailed-design.md](detailed-design.md) 4.3）。`/64` をいくつも持つ回線は、すり抜けがゼロにはならない
 - 画像は1枚ずつ API に送る（1枚5 MB まで。[post.md](features/post.md)）。大きさの上限は Rails で確かめる。動画（100 MB まで）は期限付きの URL で S3 へ直接送るので、ALB・Rails は通らない
 - **時間切れ**：CloudFront がオリジン（ALB）の返事を待つ時間は **60秒**（初期の30秒から延ばす。ユーザーの決定。2026-12-31）、ALB のアイドルタイムアウトは **60秒**。長くかかる API は2つ
   - **動画の投稿**：サーバーが S3 から落として、ffprobe で調べ（10秒で打ち切り）、ffmpeg で詰め直し（15秒で打ち切り）、S3 へ置く。この2つだけで25秒になりうるうえ、S3 との出し入れと順番待ちが加わるので、30秒では足りないことがある。30秒で打ち切ると、画面には失敗と出たのに投稿はできている、ということが起きうる。**本番の 1 vCPU で60秒に収まるかは未計測**（デプロイのときに測る）
@@ -219,8 +219,12 @@ flowchart LR
   ```
 
   手元の MySQL で確かめたのは、何も書かないと暗号化されない・暗号化を必須にすると TLSv1.3 になる・知らない証明書は断る、の3つ（[tech-stack.md](tech-stack.md) 6章 #82）
-- **この2行は、まだ `database.yml` に入っていない**（別のイシューで入れる）。`require_secure_transport = 1` の RDS は暗号化しない接続を断るので、**入れるまで `terraform apply` しても Rails は起動しない**
-- まだ確かめていないこと：RDS につながること、正しい証明書は通ること、名前が違う相手は断ること
+- 版1.8（#136）：この2行を `database.yml` に入れた。本番のイメージと、TLS 必須の使い捨ての MySQL 8.4.13（自作の CA で署名した証明書）で次を確かめた（[tech-stack.md](tech-stack.md) 6章 #85）
+  - `db:prepare` が通り、DB が3つできる。3つの接続とも TLSv1.3
+  - 知らない CA の証明書（イメージに入っている RDS 用の束のまま）は断る
+  - 名前の違う住所は、CA が正しくても断る
+  - 暗号化しない接続は、MySQL の側が断る
+- まだ確かめていないこと：**本物の RDS につながること**（デプロイのときに確かめる）。起動のときの `db:prepare` が DB につなぐので、TLS の指定に誤りがあればタスクは起動しない。最初に見るログはここ。手元で本番のイメージを動かすときも、これからは TLS の MySQL が要る
 
 ### 7.4 そのほか
 
@@ -277,7 +281,7 @@ flowchart LR
 | ヘルスチェックの数字 | ~~Terraform を書くときに決める~~ → ALB は15秒おき・時間切れ5秒・正常2回・異常3回、ECS の起動の猶予は180秒（4章） |
 | 接続元の IP の Rails での読み方 | ~~詳細設計で試して決める~~ → 自分の部品 `ClientIp`（[detailed-design.md](detailed-design.md) 4.4） |
 | セキュリティのヘッダーの分け方 | ~~詳細設計で決める~~ → 画面は CloudFront、API は Rails（[detailed-design.md](detailed-design.md) 4.5）。CSP の細かい値はデプロイのときに確かめる |
-| Rails → RDS の TLS の書き方 | ~~環境構築・デプロイで確かめる~~ → `ssl_mode: verify_identity` と `ssl_ca`（7.3）。`database.yml` に入れるのは別のイシュー、RDS につながることはデプロイのときに確かめる |
+| Rails → RDS の TLS の書き方 | ~~環境構築・デプロイで確かめる~~ → `ssl_mode: verify_identity` と `ssl_ca`（7.3）。版1.8：`database.yml` に入れた（#136）。RDS につながることはデプロイのときに確かめる |
 | 実際の使われ方 | デプロイのときに Fargate のメモリ・CPU・起動の時間、RDS の接続の数を測り、ここに書く |
 | 可用性・スケール | 初めは常時1タスク・RDS Single-AZ。増やすときの準備は4章 |
 | 動画の配信 | 今は S3 の期限付きの URL から直接。見る人が増えて費用や速さが気になったら、S3 も CloudFront から配る |
@@ -329,7 +333,7 @@ PC には何も入れず、スクラッチパッド（使い捨ての作業場�
 | 10 | #9 で、引数なしの `./bin/rails server`（本番。Dockerfile の最後の行と同じ形） | `Listening on http://0.0.0.0:3000` |
 | 11 | #9 に Cookie を返すだけの小さな動作を足し、HTTP で `curl -i` | `set-cookie: ...; httponly; samesite=lax; secure`（`secure` が自動で付いた）。`strict-transport-security: max-age=63072000; includeSubDomains` も返った |
 
-ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試していない。環境構築・デプロイで確かめる。（版1.7：trilogy の TLS の指定は手元の MySQL で確かめた。RDS への接続は未確認。7.3）
+ffprobe（動画の確認）は、そのあとの動画の実装（#116）で開発の PC で確かめた（[tech-stack.md](tech-stack.md) 6章 #71。本番の構成での時間は未計測）。版1.8：本番のイメージと使い捨ての TLS の MySQL で、正しい証明書は通り、違う証明書・違う名前・暗号化しない接続は断られることを確かめた（7.3）。**本物の RDS につながることは、まだ確かめていない**（デプロイのときに確かめる）。
 
 ---
 
@@ -366,3 +370,4 @@ ffprobe（動画の確認）と、RDS に TLS でつなぐことは、まだ試�
 | 1.5 | 2026-12-27 | 本の表紙の実装（#35）の反映：4章に S3 の環境変数の名前、6.2 のタスクロールに `s3:ListBucket`（本物の S3 ではまだ確かめていない。デプロイのときに確かめる） |
 | 1.6 | 2026-12-30 | 動画のサーバー（#116）の反映：4章の一時的な置き場に、S3 からの読み取り・詰め直しと、開発の PC で測った時間 |
 | 1.7 | 2026-12-31 | AWS の構成の Terraform（#130）の反映：CloudFront が ALB の返事を待つ時間を60秒に（ALB は60秒のまま。5章）・DB は3つとも `db:prepare` が作り、Terraform の `db_name` は書かない（7.1）・起動の猶予180秒とヘルスチェックの数字（4章・10章）・ヘッダーは `/assets/*` にも付ける・`/index.html` 専用のビヘイビアは作らない（5章）・タスクの数は正常なターゲットの数で見る・Fargate のメモリーのアラーム（3章）・予算は初めは作らない（3章・8章）・TLS の書き方（7.3。`database.yml` への反映は別のイシュー）・一時的な置き場は約205 MB（4章） |
+| 1.8 | 2026-12-31 | 本番の公開前の準備（#136）の反映：`database.yml` に TLS と相手の確認を入れ、使い捨ての TLS の MySQL で確かめた（7.3・10章・12章）・本番のログに接続元の IP を付ける（4章）・ログインの失敗の回数は IPv6 を `/64` ごとに数える（5章） |

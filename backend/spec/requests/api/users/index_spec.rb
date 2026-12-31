@@ -25,27 +25,29 @@ RSpec.describe "ユーザーの API：検索", type: :request do
     end
 
     it "UserListItem の形で返す。following・followedBy は見ている自分から見た値で、自分は isMe。メールアドレスは入らない" do
-      followed = create(:user, username: "hon_followed", display_name: "花子", bio: "本が好き")
-      follower = create(:user, username: "hon_follower", display_name: "次郎", icon_image_key: "icons/1/a.webp")
-      create(:follow, follower: user, following: followed)
-      create(:follow, follower: follower, following: user)
+      freeze_time do
+        followed = create(:user, username: "hon_followed", display_name: "花子", bio: "本が好き")
+        follower = create(:user, username: "hon_follower", display_name: "次郎", icon_image_key: "icons/1/a.webp")
+        create(:follow, follower: user, following: followed)
+        create(:follow, follower: follower, following: user)
 
-      search(q: "hon")
+        search(q: "hon")
 
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq(
-        "items" => [
-          { "id" => user.id, "username" => "hon_me", "displayName" => "わたし", "iconUrl" => nil,
-            "isMe" => true, "following" => false, "followedBy" => false, "bio" => nil },
-          { "id" => followed.id, "username" => "hon_followed", "displayName" => "花子", "iconUrl" => nil,
-            "isMe" => false, "following" => true, "followedBy" => false, "bio" => "本が好き" },
-          { "id" => follower.id, "username" => "hon_follower", "displayName" => "次郎",
-            "iconUrl" => MediaStorage.url("icons/1/a.webp"),
-            "isMe" => false, "following" => false, "followedBy" => true, "bio" => nil }
-        ],
-        "nextCursor" => nil
-      )
-      expect(response.body).not_to include(followed.email)
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq(
+          "items" => [
+            { "id" => user.id, "username" => "hon_me", "displayName" => "わたし", "iconUrl" => nil,
+              "isMe" => true, "following" => false, "followedBy" => false, "bio" => nil },
+            { "id" => followed.id, "username" => "hon_followed", "displayName" => "花子", "iconUrl" => nil,
+              "isMe" => false, "following" => true, "followedBy" => false, "bio" => "本が好き" },
+            { "id" => follower.id, "username" => "hon_follower", "displayName" => "次郎",
+              "iconUrl" => MediaStorage.url("icons/1/a.webp"),
+              "isMe" => false, "following" => false, "followedBy" => true, "bio" => nil }
+          ],
+          "nextCursor" => nil
+        )
+        expect(response.body).not_to include(followed.email)
+      end
     end
 
     it "21人なら nextCursor で続きを読める", openapi: false do
