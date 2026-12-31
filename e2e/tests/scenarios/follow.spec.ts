@@ -62,6 +62,8 @@ test('フォローの一覧で解除しても行は残り、「←」1回でプ�
 })
 
 test('「フォロー中」には、自分とフォローした人の投稿だけが出る', async ({ page }) => {
+  // 3人を登録して画面を何度も開くので長い（実測：Chrome 27秒・WebKit 33秒。上限は30秒）
+  test.slow()
   await signUp(page)
   const followed = await signUpAnother(page)
   const stranger = await signUpAnother(page)

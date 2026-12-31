@@ -21,7 +21,8 @@ import { newUser, signUp } from '../../fixtures/user.ts'
 test('グループで定員2のイベントを開き、退会による取り消しで待っている人を繰り上げる', async ({
   page,
 }) => {
-  test.slow()
+  // 4人で進める長い流れ（実測：Chrome 56秒・WebKit 114秒。test.slow() の90秒では足りない）
+  test.setTimeout(180_000)
   await signUp(page)
   const name = `${newWord()}のイベントの会`
   const group = await createGroup(page, { name, policy: 'approval' })
