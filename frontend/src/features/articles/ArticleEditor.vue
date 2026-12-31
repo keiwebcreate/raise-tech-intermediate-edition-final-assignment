@@ -63,13 +63,20 @@ import { useArticleBlocks } from './useArticleBlocks'
 // （別の記事や別の出す場所にするときは、呼ぶ側が :key で作り直す）
 const props = defineProps<{
   target:
-    | { mode: 'create'; place: GroupOption | null; dropped?: DroppedPlace }
+    | {
+        mode: 'create'
+        place: GroupOption | null
+        dropped?: DroppedPlace
+        // あれば、下書きの続き
+        saved?: { id: number; draft: ArticleDraft; book: AttachedBook | null; updatedAt: string }
+      }
     | { mode: 'edit'; post: PostDetail; draft: ArticleDraft }
 }>()
 // 下書きを新しく作った。URL を変える前に知らせる（呼ぶ側が、画面を作り直さないように）
 const emit = defineEmits<{ drafted: [id: number] }>()
 const target = props.target
 const editing = target.mode === 'edit'
+const resumed = target.mode === 'create' ? target.saved : undefined
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -80,13 +87,15 @@ const { errors, message, submitting, submit } = useForm({
   serverErrorMessage: SAVE_FAILED_MESSAGE,
 })
 
-const draft = target.mode === 'edit' ? target.draft : emptyDraft()
+const draft = target.mode === 'edit' ? target.draft : (resumed?.draft ?? emptyDraft())
 const title = ref(draft.title)
 const header = draft.header
 const { blocks, removed, full, imagesFull, add, move, remove, restore } = useArticleBlocks(
   draft.blocks,
 )
-const book = shallowRef<AttachedBook | null>(target.mode === 'edit' ? target.post.book : null)
+const book = shallowRef<AttachedBook | null>(
+  target.mode === 'edit' ? target.post.book : (resumed?.book ?? null),
+)
 const bookId = () => book.value?.id ?? null
 // 新規の出す場所（null は自分のタイムライン）。編集では変えられない
 const place = shallowRef<GroupOption | null>(target.mode === 'create' ? target.place : null)
@@ -99,9 +108,10 @@ const changed = () => snapshot(currentDraft(), bookId()) !== opened
 
 // ---- 下書きとのつながり ----
 
-const draftId = ref<number | null>(null) // null なら、次の保存で新しく作る
-const savedAt = ref<string | null>(null)
-let savedPlaceId: number | null = null // サーバーの下書きに入っている出す場所
+const draftId = ref<number | null>(resumed?.id ?? null) // null なら、次の保存で新しく作る
+const savedAt = ref<string | null>(resumed?.updatedAt ?? null)
+// サーバーの下書きに入っている出す場所
+let savedPlaceId = target.mode === 'create' && resumed ? (target.place?.id ?? null) : null
 let lost = false // 下書きが消えていて、今の文がどこにも保存されていない
 
 // 出す場所が、使えなくなって自分のタイムラインに戻っている
