@@ -9,7 +9,9 @@ import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import type { CursorPage } from '@/shared/useCursorList'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
 import { click, mountScreen } from '../../../shared/__tests__/mountScreen'
-import { post } from '../../posts/__tests__/fixtures'
+import { post, type PostValues } from '../../posts/__tests__/fixtures'
+import { articlePost } from '../../articles/__tests__/fixtures'
+import { checkArticleRenderErrors } from '../../articles/__tests__/renderErrors'
 import { mockRepostRequests, expectReposts } from '../../posts/__tests__/repostHelpers'
 
 vi.mock('@/features/posts/postsApi')
@@ -22,8 +24,7 @@ const found = (items: postsApi.Post[], nextCursor: string | null = null): Page =
   nextCursor,
 })
 
-const tagged = (values: Partial<postsApi.Post> = {}) =>
-  post({ content: '今日の一冊 #読書会', ...values })
+const tagged = (values: PostValues = {}) => post({ content: '今日の一冊 #読書会', ...values })
 
 const URL_PATH = '/hashtags/%E8%AA%AD%E6%9B%B8%E4%BC%9A' // /hashtags/読書会
 
@@ -180,6 +181,35 @@ describe('ハッシュタグの投稿一覧（S-10）', () => {
     expect(fetchHashtagPosts).toHaveBeenCalledTimes(1)
     const { usePageTitleStore } = await import('@/shared/layout/pageTitleStore')
     expect(usePageTitleStore(pinia).current).toEqual({ path: '/hashtags/SF', title: '#sf' })
+  })
+
+  describe('記事の知らせ', () => {
+    checkArticleRenderErrors()
+    it.each(['created', 'updated'] as const)(
+      '%s は本文がnullでも例外を出さず一覧を読み直す',
+      async (type) => {
+        const { wrapper } = await mountScreen(URL_PATH)
+        fetchHashtagPosts.mockResolvedValueOnce(
+          found([tagged({ content: 'APIで読み直した #読書会' })]),
+        )
+        expect(() => emitPostEvent({ type, post: articlePost() })).not.toThrow()
+        await flushPromises()
+        expect(fetchHashtagPosts).toHaveBeenCalledTimes(2)
+        expect(fetchHashtagPosts).toHaveBeenLastCalledWith('読書会', null)
+        expect(contents(wrapper)).toEqual(['APIで読み直した #読書会'])
+      },
+    )
+
+    it('deleted は読み直さず記事を外す', async () => {
+      fetchHashtagPosts.mockResolvedValueOnce(found([articlePost()]))
+      const { wrapper } = await mountScreen(URL_PATH)
+      expect(wrapper.findAll('article')).toHaveLength(1)
+      emitPostEvent({ type: 'deleted', id: 1 })
+      await flushPromises()
+      expect(wrapper.findAll('article')).toHaveLength(0)
+      expect(wrapper.text()).toContain('#読書会 の投稿はまだありません')
+      expect(fetchHashtagPosts).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('投稿の知らせ', () => {

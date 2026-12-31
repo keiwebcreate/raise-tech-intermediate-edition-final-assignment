@@ -16,6 +16,18 @@ import { post } from '../../posts/__tests__/fixtures'
 import { expectReposts, mockRepostRequests } from '../../posts/__tests__/repostHelpers'
 import { repostRowCases } from '../../posts/__tests__/repostRowCases'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
+import type { Post } from '@/features/posts/postsApi'
+import type { CursorPage } from '@/shared/useCursorList'
+import { articleCard, articlePost } from '../../articles/__tests__/fixtures'
+import { deferred } from '../../events/__tests__/myEventsFixtures'
+import * as likeApi from '@/features/likes/likeApi'
+import { checkArticleRenderErrors } from '../../articles/__tests__/renderErrors'
+
+const { fetchUserArticles } = vi.hoisted(() => ({
+  fetchUserArticles:
+    vi.fn<(username: string, cursor: string | null) => Promise<CursorPage<Post>>>(),
+}))
+vi.mock('@/features/articles/articlesApi', () => ({ fetchUserArticles }))
 
 vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
@@ -42,7 +54,7 @@ const shelf = (items: bookshelfApi.BookshelfEntry[], nextCursor: string | null =
   items,
   nextCursor,
 })
-const posts = (items: ReturnType<typeof post>[], nextCursor: string | null = null) => ({
+const posts = (items: Post[], nextCursor: string | null = null) => ({
   items: items.map((item) => ({ kind: 'post' as const, post: item })),
   nextCursor,
 })
@@ -70,6 +82,202 @@ describe('プロフィール（S-05）', () => {
     document.body.innerHTML = ''
   })
   enableAutoUnmount(afterEach)
+
+  describe('記事タブ', () => {
+    checkArticleRenderErrors()
+    const page = (
+      items: Post[] = [articlePost()],
+      nextCursor: string | null = null,
+    ): CursorPage<Post> => ({ items, nextCursor })
+    beforeEach(() => fetchUserArticles.mockResolvedValue(page()))
+    afterEach(() => vi.restoreAllMocks())
+
+    it('タブの順は投稿・記事・本棚で、記事の URL を直接開くと記事だけを読む', async () => {
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+        '投稿',
+        '記事',
+        '本棚',
+      ])
+      expect(wrapper.get('#profile-tab-articles').attributes('aria-selected')).toBe('true')
+      expect(wrapper.get('[role="tabpanel"]').attributes('aria-labelledby')).toBe(
+        'profile-tab-articles',
+      )
+      expect(fetchUserArticles).toHaveBeenCalledExactlyOnceWith('taro', null)
+      expect(timelineApi.fetchUserPosts).not.toHaveBeenCalled()
+      expect(bookshelfApi.fetchShelf).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-test="article-title"]').text()).toBe(articleCard().title)
+    })
+
+    it('押すと replace で URL を替え、行き来しても一覧を読み直さない', async () => {
+      const { router } = await mountScreen('/users/taro')
+      const replace = vi.spyOn(router, 'replace')
+      const push = vi.spyOn(router, 'push')
+      await click('#profile-tab-articles')
+      expect(router.currentRoute.value.query).toEqual({ tab: 'articles' })
+      expect(replace).toHaveBeenCalledTimes(1)
+      expect(push).not.toHaveBeenCalled()
+      await click('#profile-tab-posts')
+      await click('#profile-tab-articles')
+      expect(fetchUserArticles).toHaveBeenCalledTimes(1)
+      expect(timelineApi.fetchUserPosts).toHaveBeenCalledTimes(1)
+    })
+
+    it('本棚の絞り込みは記事へ行って戻っても残る', async () => {
+      const { wrapper, router } = await mountScreen('/users/taro?tab=bookshelf&status=reading')
+      await click('#profile-tab-articles')
+      await click('#profile-tab-bookshelf')
+      expect(router.currentRoute.value.query).toEqual({ tab: 'bookshelf', status: 'reading' })
+      expect(wrapper.get('[data-test="filter-reading"]').attributes('aria-pressed')).toBe('true')
+      expect(bookshelfApi.fetchShelf).toHaveBeenCalledTimes(1)
+    })
+
+    it('記事0件なら専用の文言', async () => {
+      fetchUserArticles.mockResolvedValue(page([]))
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      expect(wrapper.text()).toContain('まだ記事がありません')
+      expect(wrapper.find('article').exists()).toBe(false)
+    })
+
+    it('失敗したらもう一度読み込むで記事だけを再取得する', async () => {
+      fetchUserArticles.mockRejectedValueOnce(
+        new ApiError(500, 'INTERNAL_ERROR', NETWORK_ERROR_MESSAGE),
+      )
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      expect(wrapper.get('[role="alert"]').text()).toBe('読み込みに失敗しました')
+      expect(wrapper.get('[data-test="reload-articles"]').text()).toBe('もう一度読み込む')
+      await click('[data-test="reload-articles"]')
+      expect(fetchUserArticles).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('[data-test="article-title"]').text()).toBe(articleCard().title)
+    })
+
+    it('下まで行くと cursor の続きの記事を足す', async () => {
+      fetchUserArticles
+        .mockResolvedValueOnce(page([articlePost()], 'next'))
+        .mockResolvedValueOnce(
+          page([articlePost({ id: 2, article: articleCard({ title: '2つ目の記事' }) })]),
+        )
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      wrapper.getComponent(InfiniteScroll).vm.$emit('load')
+      await flushPromises()
+      expect(fetchUserArticles).toHaveBeenLastCalledWith('taro', 'next')
+      expect(wrapper.findAll('[data-test="article-title"]').map((title) => title.text())).toEqual([
+        articleCard().title,
+        '2つ目の記事',
+      ])
+    })
+
+    it('続きを読むは記事の詳細へ進む', async () => {
+      const { router } = await mountScreen('/users/taro?tab=articles')
+      // このテストはリンクの遷移だけを見る。移動先の API は呼ばせない。
+      router.beforeEach((to) => (to.path === '/posts/1' ? false : undefined))
+      const push = vi.spyOn(router, 'push')
+      await click('[data-test="read-more"]')
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(push.mock.calls[0]?.[0]).toBe('/posts/1')
+    })
+
+    it('人が変わったら記事を忘れて読み直す', async () => {
+      const { wrapper, router } = await mountScreen('/users/taro?tab=articles')
+      fetchUserArticles.mockResolvedValueOnce(
+        page([articlePost({ id: 2, article: articleCard({ title: '花子の記事' }) })]),
+      )
+      vi.mocked(usersApi.fetchProfile).mockResolvedValueOnce(profile({ ...hanako, isMe: false }))
+      await router.push('/users/hanako?tab=articles')
+      await flushPromises()
+      expect(fetchUserArticles).toHaveBeenLastCalledWith('hanako', null)
+      expect(wrapper.findAll('[data-test="article-title"]').map((title) => title.text())).toEqual([
+        '花子の記事',
+      ])
+    })
+
+    it('前の人の遅い記事の返事は、次の人の画面に出さない', async () => {
+      const old = deferred<CursorPage<Post>>()
+      fetchUserArticles.mockReturnValueOnce(old.promise)
+      const { wrapper, router } = await mountScreen('/users/taro?tab=articles')
+      vi.mocked(usersApi.fetchProfile).mockResolvedValueOnce(profile({ ...hanako, isMe: false }))
+      fetchUserArticles.mockResolvedValueOnce(
+        page([articlePost({ id: 2, article: articleCard({ title: '次の人の公開記事' }) })]),
+      )
+      await router.push('/users/hanako?tab=articles')
+      await flushPromises()
+      old.resolve(page([articlePost({ article: articleCard({ title: '前の人の限定記事' }) })]))
+      await flushPromises()
+      expect(fetchUserArticles).toHaveBeenLastCalledWith('hanako', null)
+      expect(wrapper.findAll('[data-test="article-title"]').map((title) => title.text())).toEqual([
+        '次の人の公開記事',
+      ])
+      expect(wrapper.text()).not.toContain('前の人の限定記事')
+    })
+
+    it('削除の知らせで投稿・記事の両方から消す', async () => {
+      vi.mocked(timelineApi.fetchUserPosts).mockResolvedValueOnce(posts([articlePost()]))
+      const { wrapper } = await mountScreen('/users/taro')
+      await click('#profile-tab-articles')
+      expect(wrapper.findAll('article')).toHaveLength(1)
+      emitPostEvent({ type: 'deleted', id: 1 })
+      await flushPromises()
+      expect(wrapper.text()).toContain('まだ記事がありません')
+      await click('#profile-tab-posts')
+      expect(wrapper.findAll('article')).toHaveLength(0)
+      expect(wrapper.text()).toContain('まだ投稿がありません')
+    })
+
+    it('更新の知らせは記事タブのカードにも反映する', async () => {
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      emitPostEvent({
+        type: 'updated',
+        post: articlePost({ article: articleCard({ title: '直した記事' }) }),
+      })
+      await flushPromises()
+      expect(wrapper.get('[data-test="article-title"]').text()).toBe('直した記事')
+      expect(fetchUserArticles).toHaveBeenCalledTimes(1)
+    })
+
+    it('別の人を読み直した値でいいね・リポストの色と数を覚え直す', async () => {
+      mockRepostRequests()
+      vi.spyOn(likeApi, 'likePost').mockResolvedValue({ liked: true, likeCount: 3 })
+      fetchUserArticles.mockResolvedValueOnce(page([articlePost({ likeCount: 2, repostCount: 2 })]))
+      const { wrapper, router } = await mountScreen('/users/taro?tab=articles')
+      await click('[data-test="like"]')
+      await click('[data-test="repost"]')
+      expect(wrapper.get('[data-test="like"]').attributes('aria-pressed')).toBe('true')
+      expectReposts(wrapper, 3, true)
+      fetchUserArticles.mockResolvedValueOnce(
+        page([articlePost({ liked: false, likeCount: 8, reposted: false, repostCount: 9 })]),
+      )
+      await router.push('/users/hanako?tab=articles')
+      await flushPromises()
+      expect(wrapper.get('[data-test="like"]').attributes('aria-pressed')).toBe('false')
+      expect(wrapper.get('[data-test="like-count"]').text()).toBe('8')
+      expectReposts(wrapper, 9, false)
+    })
+
+    it('続きを待つ間に押したいいね・リポストを古い返事で戻さない', async () => {
+      mockRepostRequests()
+      vi.spyOn(likeApi, 'likePost').mockResolvedValue({ liked: true, likeCount: 3 })
+      fetchUserArticles.mockResolvedValueOnce(
+        page([articlePost({ likeCount: 2, repostCount: 2 })], 'next'),
+      )
+      const { wrapper } = await mountScreen('/users/taro?tab=articles')
+      const pending = deferred<CursorPage<Post>>()
+      fetchUserArticles.mockReturnValueOnce(pending.promise)
+      wrapper.getComponent(InfiniteScroll).vm.$emit('load')
+      await flushPromises()
+      await click('[data-test="like"]')
+      await click('[data-test="repost"]')
+      pending.resolve(page([articlePost({ likeCount: 2, repostCount: 2 })]))
+      await flushPromises()
+      expect(
+        wrapper.findAll('[data-test="like"]').map((button) => button.attributes('aria-pressed')),
+      ).toEqual(['true', 'true'])
+      expect(wrapper.findAll('[data-test="like-count"]').map((button) => button.text())).toEqual([
+        '3',
+        '3',
+      ])
+      expectReposts(wrapper, 3, true, 2)
+    })
+  })
 
   describe('リポストのボタン', () => {
     beforeEach(() => mockRepostRequests())

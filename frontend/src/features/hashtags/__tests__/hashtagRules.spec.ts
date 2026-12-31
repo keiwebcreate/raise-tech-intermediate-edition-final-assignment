@@ -15,6 +15,23 @@ const joined = (text: string) =>
     .join('')
 
 describe('hashtagText（ハッシュタグの決まり。サーバーと同じ）', () => {
+  describe('そろえる前の280コードポイントの上限', () => {
+    it.each(['a', '𠮷'].flatMap((letter) => [280, 281].map((count) => ({ letter, count }))))(
+      '$letter と見えない文字を足した $count 文字の言葉',
+      ({ letter, count }) => {
+        const text = `#${letter}${'\u034F'.repeat(count - 1)}`
+        expect(hashtagNames(text)).toEqual(count === 280 ? [letter] : [])
+        expect(splitHashtags(text)).toEqual([{ text, hashtag: count === 280 ? letter : null }])
+      },
+    )
+
+    it.each([280, 281])('%i文字の言葉を飛ばしても、前後をつなげると元に戻る', (count) => {
+      const text = `前 #a${'\u034F'.repeat(count - 1)} 後 #SF`
+      expect(joined(text)).toBe(text)
+      expect(hashtagNames(text)).toEqual(count === 280 ? ['a', 'sf'] : ['sf'])
+    })
+  })
+
   it.each(cases.names)('%j の名前', (text, names) => {
     expect(hashtagNames(text)).toEqual(names)
   })
