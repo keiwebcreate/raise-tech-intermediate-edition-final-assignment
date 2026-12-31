@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { mdiArrowLeft, mdiLogout, mdiPencilPlusOutline, mdiPlus } from '@mdi/js'
+import {
+  mdiArrowLeft,
+  mdiFileDocumentEditOutline,
+  mdiLogout,
+  mdiPencilPlusOutline,
+  mdiPlus,
+} from '@mdi/js'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -28,6 +34,7 @@ const composer = useComposerStore()
 const pageTitle = usePageTitleStore()
 
 const items = computed(() => menuItems(auth.user?.username ?? ''))
+const sideItems = computed(() => items.value.filter((item) => !item.drawerOnly))
 const bottomItems = computed(() => items.value.filter((item) => item.mobile === 'bottom'))
 const drawerItems = computed(() => items.value.filter((item) => item.mobile === 'drawer'))
 
@@ -141,7 +148,7 @@ async function logout() {
       <p v-if="isDesktop" class="brand">ほんとも</p>
       <nav aria-label="メニュー">
         <RouterLink
-          v-for="item in items"
+          v-for="item in sideItems"
           :key="item.path"
           :to="item.to"
           class="item"
@@ -176,6 +183,28 @@ async function logout() {
         aria-label="投稿する"
         data-test="compose"
         @click="composer.openNew()"
+      />
+      <!-- メニューの並び（nav）ではなく、「投稿する」と同じ「作る」ボタンとして下に置く -->
+      <v-btn
+        v-if="isDesktop"
+        to="/articles/new"
+        color="primary"
+        variant="outlined"
+        rounded="pill"
+        :prepend-icon="mdiFileDocumentEditOutline"
+        data-test="write-article"
+      >
+        記事を書く
+      </v-btn>
+      <v-btn
+        v-else
+        to="/articles/new"
+        class="compose-icon"
+        color="primary"
+        variant="outlined"
+        :icon="mdiFileDocumentEditOutline"
+        aria-label="記事を書く"
+        data-test="write-article"
       />
       <v-menu location="top">
         <template #activator="{ props }">

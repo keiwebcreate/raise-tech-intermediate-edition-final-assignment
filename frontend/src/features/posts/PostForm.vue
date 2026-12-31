@@ -340,6 +340,7 @@ defineExpose({
       JSON.stringify(eventFields.value) !== JSON.stringify(initialEventFields),
   ),
   submitting,
+  place, // 記事へ移るときに引き継ぐ出す場所（M-01）
 })
 </script>
 

@@ -17,6 +17,7 @@ import ArticleBody from '@/features/articles/ArticleBody.vue'
 import ArticleCard from '@/features/articles/ArticleCard.vue'
 import ArticleHeading from '@/features/articles/ArticleHeading.vue'
 import { articleImages } from '@/features/articles/articleImages'
+import { editArticlePath } from '@/features/articles/articleLinks'
 import { useAuthStore } from '@/features/auth/authStore'
 import BookLink from '@/features/books/BookLink.vue'
 import EventCard from '@/features/events/EventCard.vue'
@@ -89,13 +90,12 @@ const repostedLabel = computed(() => {
 const confirming = ref(false)
 const removing = ref(false)
 
-// 「…」の中身（event.md 4.6・4.7・4.11）。ふつうの投稿は、本人ならいつでも直せる。
-// 記事の「編集」は、書く画面ができるまで出さない（今の M-01 で開くと、本文が空になる）。
+// 「…」の中身（event.md 4.6・4.7・4.11）。ふつうの投稿と記事は、本人ならいつでも直せる。
 // 複製は、自分が開いたイベントなら、どの状態でも出す
 const copyable = computed(() => props.post.mine && !!props.post.event)
 const editable = computed(() => {
   const { mine, event } = props.post
-  return mine && !isArticle.value && (!event || canEdit(event))
+  return mine && (!event || canEdit(event))
 })
 const callable = computed(() => {
   const { mine, event } = props.post
@@ -125,6 +125,8 @@ onBeforeUnmount(() => {
 
 // 「編集」。一覧のイベントには URL がないので、詳細を読み直してから開く
 async function edit() {
+  // 記事は M-01 で開くと本文が空になるので、必ず専用の画面へ移る
+  if (isArticle.value) return router.push(editArticlePath(props.post.id))
   const { id, event } = props.post
   if (!event) return composer.openEdit(props.post)
   if (opening || copyingId.value !== null) return

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { mdiClose } from '@mdi/js'
+import { mdiArrowRight, mdiClose } from '@mdi/js'
 import { computed, ref, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 
+import { newArticleLink } from '@/features/articles/articleLinks'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { useScreenWidth } from '@/shared/layout/useScreenWidth'
 import { useComposerStore } from './composerStore'
@@ -9,9 +11,11 @@ import PostForm from './PostForm.vue'
 
 // 投稿・編集のモーダル（M-01）。composerStore の target があるあいだ開く。スマホは全画面
 const composer = useComposerStore()
+const router = useRouter()
 const { isMobile } = useScreenWidth()
 const form = useTemplateRef<InstanceType<typeof PostForm>>('postForm')
 const confirming = ref(false)
+const toArticle = ref(false) // 確認で「破棄する」を押したあと、記事を書く画面へ移る
 
 // 投稿の種類。新しい投稿だけで選べて、開くたびに下書きの kind（なければ「ふつう」）から
 const KINDS = [
@@ -33,6 +37,7 @@ watch(
   () => {
     opened.value += 1
     confirming.value = false
+    toArticle.value = false
     kind.value = draft.value?.kind ?? 'normal'
   },
 )
@@ -40,13 +45,30 @@ watch(
 // 送っているあいだは閉じない。書きかけがあれば確かめる
 function requestClose() {
   if (form.value?.submitting) return
+  toArticle.value = false // 記事へ移るのをやめたあとの「×」で、記事へ移らない
   if (form.value?.dirty) confirming.value = true
   else composer.close()
 }
 
+// 「記事」は種類の切り替えではなく、専用の画面への移動。引き継ぐのは出す場所だけ
+function requestArticle() {
+  if (form.value?.submitting) return
+  if (form.value?.dirty) {
+    toArticle.value = true
+    confirming.value = true
+  } else openArticle()
+}
+
+function openArticle() {
+  const groupId = form.value?.place?.id // 閉じると入力欄がなくなるので、先に読む
+  composer.close()
+  void router.push(newArticleLink(groupId))
+}
+
 function discard() {
   confirming.value = false
-  composer.close()
+  if (toArticle.value) openArticle()
+  else composer.close()
 }
 </script>
 
@@ -82,6 +104,18 @@ function discard() {
             @click="kind = item.value"
           >
             {{ item.label }}
+          </v-btn>
+          <v-btn
+            rounded="pill"
+            size="small"
+            color="primary"
+            variant="outlined"
+            :append-icon="mdiArrowRight"
+            data-test="kind-article"
+            :disabled="form?.submitting"
+            @click="requestArticle"
+          >
+            記事
           </v-btn>
         </div>
       </div>
