@@ -4,12 +4,20 @@ import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch } from 'vue
 
 import type { Media } from './postsApi'
 
-// 画像の大きな表示（post.md 4.2、screen-design T-30）。index が null でなければ開く。
+// 画像の大きな表示（post.md 4.2、screen-design T-30）。index の画像があれば開く。
 // ← → で移り、× と Esc で閉じる
 const props = defineProps<{ media: Media[]; index: number | null }>()
 const emit = defineEmits<{ move: [index: number]; close: [] }>()
 
 const current = computed(() => (props.index === null ? undefined : props.media[props.index]))
+// 開いている間に画像が減って、番号が並びの外になったら閉じる（中身のない全画面を出さない）
+watch(
+  () => props.index !== null && current.value === undefined,
+  (lost) => {
+    if (lost) emit('close')
+  },
+  { immediate: true },
+)
 const hasPrevious = computed(() => (props.index ?? 0) > 0)
 const hasNext = computed(() => props.index !== null && props.index < props.media.length - 1)
 
@@ -56,7 +64,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <v-dialog
-    :model-value="index !== null"
+    :model-value="current !== undefined"
     fullscreen
     aria-label="画像の大きな表示"
     @update:model-value="(value) => !value && emit('close')"
