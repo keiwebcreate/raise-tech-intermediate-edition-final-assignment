@@ -195,6 +195,8 @@ const eventBefore = editingEvent ? initialEventFields : undefined
 // （グループの人だけに見せるつもりの文を、気づかずに全員へ出さない）
 const confirming = ref(false)
 const confirmFrom = ref('') // 外れたグループの名前
+// 確認の「投稿する」は M-01 の「投稿する」と重なることがあるので、開いてすぐは押せなくする
+const CONFIRM_DELAY_MS = 400
 const sendButton = useTemplateRef<{ $el: HTMLElement }>('sendButton')
 
 function onSubmit() {
@@ -510,6 +512,7 @@ defineExpose({
       :message="`「${confirmFrom}」のメンバーではなくなったため、グループには投稿できません。自分のタイムラインに投稿すると、ログインしている人全員に公開されます。投稿しますか？`"
       confirm-label="投稿する"
       cancel-label="戻る"
+      :confirm-delay-ms="CONFIRM_DELAY_MS"
       @update:model-value="cancelConfirm"
       @confirm="confirmOutside"
     />

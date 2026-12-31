@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { expect } from 'vitest'
+import { expect, vi } from 'vitest'
 
 import type { GroupOption } from '@/features/groups/groupsApi'
 
@@ -51,6 +51,13 @@ export function theConfirm() {
   const dialogs = openConfirms()
   expect(dialogs, '確認が1つだけ出ていること').toHaveLength(1)
   return dialogs[0]!
+}
+
+// 確認の「投稿する」は開いてすぐは押せない（400ms）。押せるようになってから返す
+export async function enabledConfirmButton() {
+  const button = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+  await vi.waitFor(() => expect(button.element.disabled).toBe(false), { timeout: 5000 })
+  return button
 }
 
 // Vuetify は、Esc を受ける順番と、外を押したあとの閉じる処理を setTimeout で後に回す

@@ -39,6 +39,7 @@ import {
   choosePlace,
   deferred,
   dismiss,
+  enabledConfirmButton,
   openConfirms,
   openGroup,
   placeCombobox,
@@ -214,7 +215,7 @@ describe('PostForm（投稿の入力欄）', () => {
         vi.mocked(postsApi.createPost).mockResolvedValue(post())
         await wrapper.get('form').trigger('submit')
         await flushPromises()
-        const confirm = theConfirm().get('[data-test="confirm"]')
+        const confirm = await enabledConfirmButton()
         await confirm.trigger('click')
         await confirm.trigger('click')
         await flushPromises()
@@ -706,9 +707,9 @@ describe('PostForm（投稿の入力欄）', () => {
         // 本人が押し直し、確認で「投稿する」を選んで初めて外へ送る。入力と番号も確認する。
         vi.mocked(postsApi.createPost).mockResolvedValueOnce(post())
         await submit()
-        const confirm = theConfirm()
+        theConfirm()
         expect(postsApi.createPost).toHaveBeenCalledTimes(1)
-        await confirm.get('[data-test="confirm"]').trigger('click')
+        await (await enabledConfirmButton()).trigger('click')
         await flushPromises()
         expect(postsApi.createPost).toHaveBeenCalledTimes(2)
         const [first, second] = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
@@ -841,7 +842,7 @@ describe('PostForm（投稿の入力欄）', () => {
       }
 
       async function answerYes() {
-        await theConfirm().get('[data-test="confirm"]').trigger('click')
+        await (await enabledConfirmButton()).trigger('click')
         await flushPromises()
       }
 
@@ -941,7 +942,7 @@ describe('PostForm（投稿の入力欄）', () => {
         const pending = deferred<postsApi.Post>()
         vi.mocked(postsApi.createPost).mockReturnValue(pending.promise)
         await submit()
-        const yes = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]').element
+        const yes = (await enabledConfirmButton()).element
         // 画面が描き直される前の2回目
         yes.click()
         yes.click()
@@ -2724,7 +2725,7 @@ describe('PostForm（投稿の入力欄）', () => {
 
         await submit()
         expect(postsApi.createPost).not.toHaveBeenCalled()
-        const confirm = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+        const confirm = await enabledConfirmButton()
         expect(confirm.text()).toBe('投稿する')
         confirm.element.focus()
         await confirm.trigger('click')
