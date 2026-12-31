@@ -871,6 +871,33 @@ describe('PostForm（投稿の入力欄）', () => {
         },
       )
 
+      it.each(KINDS)(
+        '%s：確認の「投稿する」は、開いてから400msまで押せず、続けて押しても送らない',
+        async (kind) => {
+          const { submit, sends } = await drop('first', { kind })
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          onTestFinished(() => void vi.useRealTimers())
+          await submit()
+          const yes = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+
+          for (const wait of [0, 399]) {
+            vi.advanceTimersByTime(wait)
+            await flushPromises()
+            expect(yes.element.disabled).toBe(true)
+            yes.element.click()
+            await flushPromises()
+            expect(openConfirms()).toHaveLength(1)
+            expect(sends()).toEqual([])
+          }
+
+          vi.advanceTimersByTime(1)
+          await flushPromises()
+          expect(yes.element.disabled).toBe(false)
+          await answerYes()
+          expect(sends()).toEqual([outside(kind)])
+        },
+      )
+
       it('戻るたびに、そのとき外れたグループの名前で確かめる', async () => {
         const { wrapper, submit, line, sends } = await drop('409')
         vi.mocked(fetchPostableGroups).mockResolvedValue([])
