@@ -130,10 +130,25 @@ describe('PostCard（投稿1件）', () => {
       expect(router.currentRoute.value.path).toBe('/search')
     })
 
-    it('自分の記事には削除だけを出して編集を出さない', async () => {
+    it('自分の記事には編集と削除を出す', async () => {
       await mountPart(PostCard, { post: articlePost() })
       await click('[data-test="menu"]')
       expect(body().find('[data-test="delete"]').exists()).toBe(true)
+      expect(body().find('[data-test="edit"]').exists()).toBe(true)
+    })
+
+    it('記事の編集は専用ページへ移り、M-01 と fetchPost を使わない', async () => {
+      const { router, pinia } = await mountPart(PostCard, { post: articlePost() })
+      await click('[data-test="menu"]')
+      await click('[data-test="edit"]')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/1/edit'))
+      expect(useComposerStore(pinia).target).toBeNull()
+      expect(postsApi.fetchPost).not.toHaveBeenCalled()
+    })
+
+    it('ほかの人の記事には編集を出さない', async () => {
+      await mountPart(PostCard, { post: articlePost({ mine: false, canDelete: true }) })
+      await click('[data-test="menu"]')
       expect(body().find('[data-test="edit"]').exists()).toBe(false)
     })
 

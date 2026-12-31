@@ -44,6 +44,22 @@ async function read(id: number) {
   }
 }
 
+// もうない・見てはいけない投稿は、出していた中身を消す
+function showMissing() {
+  generation += 1 // この前に始めた読み直しの返事は使わない
+  post.value = null
+  state.value = 'notFound'
+}
+
+// 画面を消さずに読み直す。もうないなら「見つかりません」。ほかの失敗は、何も出さず今の表示のまま
+async function reread(id: number) {
+  try {
+    await read(id)
+  } catch (failure) {
+    if (toApiError(failure).code === 'POST_NOT_FOUND') showMissing()
+  }
+}
+
 async function load() {
   state.value = 'loading'
   post.value = null
@@ -63,9 +79,17 @@ function eventListeners(id: number) {
       generation += 1 // この前に始めた読み直しの返事は、もう古い
       post.value = { ...post.value, event }
     },
-    // 画面を消さずに読み直す。失敗したら、何も出さず今の表示のまま
     'event-stale': () => {
-      if (post.value?.id === id) void read(id).catch(() => {})
+      if (post.value?.id === id) void reread(id)
+    },
+  }
+}
+
+// コメント欄の知らせを受ける関数。上と同じく、描いたときの投稿の番号を覚えておく
+function commentListeners(id: number) {
+  return {
+    missing: () => {
+      if (post.value?.id === id) showMissing()
     },
   }
 }
@@ -90,7 +114,7 @@ function addComments(delta: number) {
 
 // 直した・中止した知らせ。author のフォローの項目・event の参加者・記事の全文は知らせにないので、
 // 今のを残す。URL は古くなっているかもしれないので残さない。
-// イベントと記事はすぐ読み直す（失敗したら今の表示のまま）
+// イベントと記事はすぐ読み直す（もうないなら「見つかりません」、ほかの失敗は今の表示のまま）
 function showUpdated(updated: Post, current: PostDetail) {
   const participantsPreview = current.event?.participantsPreview ?? []
   post.value = {
@@ -99,7 +123,7 @@ function showUpdated(updated: Post, current: PostDetail) {
     event: updated.event && { ...updated.event, participantsPreview },
     article: updated.article && current.article && { ...current.article, ...updated.article },
   }
-  if (updated.event || updated.article) void read(updated.id).catch(() => {})
+  if (updated.event || updated.article) void reread(updated.id)
 }
 
 onPostEvent((event) => {
@@ -125,7 +149,13 @@ onPostEvent((event) => {
         v-on="eventListeners(post.id)"
         @comment="comments?.focusInput()"
       />
-      <CommentSection ref="comments" :key="post.id" :post-id="post.id" @count="addComments" />
+      <CommentSection
+        ref="comments"
+        :key="post.id"
+        :post-id="post.id"
+        v-on="commentListeners(post.id)"
+        @count="addComments"
+      />
     </template>
   </div>
 </template>

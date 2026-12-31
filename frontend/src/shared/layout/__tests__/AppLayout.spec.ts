@@ -69,6 +69,41 @@ async function click(selector: string) {
 }
 
 describe('AppLayout', () => {
+  describe('記事を書く', () => {
+    it.each([1280, 800])('幅 %i：投稿するの直後、nav の外に専用ボタンを出す', async (width) => {
+      const { wrapper, router } = await mountAt(width)
+      const link = wrapper.get('[data-test="write-article"]')
+      expect(link.attributes('href')).toBe('/articles/new')
+      expect(link.element.closest('nav')).toBeNull()
+      expect(link.text()).toBe(width === 1280 ? '記事を書く' : '')
+      expect(width !== 800 || link.attributes('aria-label') === '記事を書く').toBe(true)
+      const compose = wrapper.get('[data-test="side-menu"] [data-test="compose"]').element
+      expect(
+        compose.compareDocumentPosition(link.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      await link.trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/new'))
+    })
+    it('375：引き出しのプロフィールの次、設定の前に出す', async () => {
+      const { router } = await mountAt(375)
+      await click('button[aria-label="メニューを開く"]')
+      const links = body().get('.v-navigation-drawer').findAll('a')
+      const profileIndex = links.findIndex((l) => l.attributes('href') === '/users/taro')
+      expect(links[profileIndex + 1]!.text()).toBe('記事を書く')
+      expect(links[profileIndex + 2]!.text()).toBe('設定')
+      await links[profileIndex + 1]!.trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/articles/new'))
+    })
+    it.each([375, 1280])('/articles/new の幅 %i：帯とスマホのメニュー・＋を消す', async (width) => {
+      const { wrapper, router } = await mountAt(width, '/articles/new')
+      expect(router.currentRoute.value.name).toBe('article-new')
+      expect(router.currentRoute.value.meta).toEqual({ ownBar: true, hideFab: true })
+      expect(wrapper.find('header.top').exists()).toBe(false)
+      expect(wrapper.find('[data-test="bottom-menu"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="compose-fab"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="side-menu"]').exists()).toBe(width === 1280)
+    })
+  })
   describe('グループのスマホの＋（#111）', () => {
     async function setupGroup(path = '/groups/5', width = 375) {
       const mounted = await mountAt(width, path)

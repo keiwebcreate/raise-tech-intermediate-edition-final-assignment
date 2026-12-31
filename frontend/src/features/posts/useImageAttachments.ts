@@ -1,24 +1,10 @@
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 
-import { toApiError } from '@/shared/api/errors'
-import { IMAGE_MAX_BYTES, IMAGE_MAX_COUNT, IMAGE_TYPES } from './postLimits'
+import { invalidImageReason, uploadFailureMessage } from './imageFile'
+import { IMAGE_MAX_COUNT } from './postLimits'
 import { uploadImage, type Media } from './postsApi'
 
 export type AttachedImage = { key: string; url: string }
-
-// 送る前に画面で分かる誤り。サーバーでも確かめる（post.md 3章・5章）
-function invalidReason(file: File): string | null {
-  if (!IMAGE_TYPES.includes(file.type)) return 'JPEG・PNG・WebP・GIF の画像を選んでください'
-  if (file.size > IMAGE_MAX_BYTES) return '画像は1枚5MBまでです'
-  return null
-}
-
-function uploadFailure(error: unknown): string {
-  const failure = toApiError(error)
-  // 返事がない（通信が切れた）・サーバーの失敗は、送る途中の失敗として出す（post.md 5章）
-  const sendFailed = failure.status === null || failure.status >= 500
-  return failure.fieldErrors.file ?? (sendFailed ? '画像の送信に失敗しました' : failure.message)
-}
 
 // 投稿の入力欄の画像。選んだときに1枚ずつ順に送る（サーバーの受け口をふさがないように）。
 // initial は編集する投稿に付いている画像
@@ -43,7 +29,7 @@ export function useImageAttachments(initial: Media[] = []) {
 
     uploading.value = true
     for (const file of files) {
-      const invalid = invalidReason(file)
+      const invalid = invalidImageReason(file)
       if (invalid) {
         error.value ||= invalid
         continue
@@ -54,7 +40,7 @@ export function useImageAttachments(initial: Media[] = []) {
         images.value = [...images.value, uploaded]
       } catch (failure) {
         if (closed) return
-        error.value ||= uploadFailure(failure) // その画像は付けずに、次を送る
+        error.value ||= uploadFailureMessage(failure) // その画像は付けずに、次を送る
       }
     }
     uploading.value = false
