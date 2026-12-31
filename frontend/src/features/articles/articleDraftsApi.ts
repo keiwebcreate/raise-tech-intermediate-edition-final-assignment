@@ -3,7 +3,7 @@ import type { GroupOption } from '@/features/groups/groupsApi'
 import { api } from '@/shared/api/client'
 import type { ArticleBlock, ArticleInput } from './articlesApi'
 
-// 記事の下書きの API と形（docs/features/article.md 4.5）。テストで丸ごと差し替えるので、計算だけの関数は置かない
+// 記事の下書きの API と形（docs/features/article.md 7.1）。テストで丸ごと差し替えるので、計算だけの関数は置かない
 
 // 詳細・作る・保存の返事は同じ形
 export type SavedArticleDraft = {
