@@ -24,6 +24,9 @@
 /tmp/pids/*
 !/tmp/pids/.keep
 
+# テストのカバレッジの結果（Git の対象外。手元で作るイメージに入れない）
+/coverage/
+
 # Ignore CI service files.
 /.github
 

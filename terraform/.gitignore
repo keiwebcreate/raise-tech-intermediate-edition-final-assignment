@@ -5,22 +5,23 @@
 *.tfstate
 *.tfstate.*
 
-# 変数の値（メールアドレスなど）。見本の terraform.tfvars.example は Git に入れる
+# 変数の値（メールアドレスなど）と、その控え。見本の terraform.tfvars.example は Git に入れる
 *.tfvars
+*.tfvars.*
 !*.tfvars.example
 
 # plan の保存ファイルと、それを読める形にしたもの（アカウント ID や合言葉が入る）。
 # このフォルダに Git に入れる JSON はないので、JSON は全部入れない（terraform.tfvars.json もここで拾う）。
 # この .gitignore は terraform/ の中にしか効かない。読める形にしたものを保存するときは、必ず terraform/ の中に置く
 # （例：terraform -chdir=terraform show -json … > plan.json は、リポジトリのいちばん上に書き出されるので対象外）
-*.tfplan
-tfplan*
+*tfplan*
+*plan
 *.out
 *.json
 *plan*.txt
 
-# 異常終了のログ
-crash*.log
+# ログ（異常終了の crash.log や、apply の記録）
+*.log
 
 # 鍵を間違えて置いたときのため
 *.pem
