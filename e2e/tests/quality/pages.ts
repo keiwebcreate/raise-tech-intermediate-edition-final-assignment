@@ -90,7 +90,8 @@ import {
 
 // アクセシビリティ・横幅のテストで見る画面。画面を作るたびに、ここに足す
 // open：画面を開き、中身が出るまで待つ
-export type TargetPage = { name: string; open: (page: Page) => Promise<void> }
+// video：手元の動画を読めないブラウザでは飛ばす
+export type TargetPage = { name: string; open: (page: Page) => Promise<void>; video?: boolean }
 
 export async function openVideoComposer(page: Page, failed = false) {
   await signUp(page)
@@ -825,6 +826,7 @@ export const TARGET_PAGES: TargetPage[] = [
   },
   {
     name: 'タイムライン（動画の投稿）',
+    video: true,
     open: async (page) => {
       await openVideoComposer(page)
       const dialog = composeDialog(page)
@@ -835,12 +837,14 @@ export const TARGET_PAGES: TargetPage[] = [
   },
   {
     name: '投稿のモーダル（動画を付けた形）',
+    video: true,
     open: async (page) => {
       await openVideoComposer(page)
     },
   },
   {
     name: '投稿のモーダル（動画の送信に失敗した形）',
+    video: true,
     open: async (page) => {
       await openVideoComposer(page, true)
     },

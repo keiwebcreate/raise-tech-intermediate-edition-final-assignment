@@ -112,7 +112,11 @@ test('題名と会場が空なら欄の下に誤りを出し、順にフォー�
   expect(requests).toHaveLength(1)
 })
 
-test('題名の日本語変換を確定する Enter では投稿しない', async ({ page }) => {
+test('題名の日本語変換を確定する Enter では投稿しない', async ({ page, browserName }) => {
+  test.skip(
+    browserName !== 'chromium',
+    '日本語の変換中を作る仕組み（CDP）が Chromium だけ。Safari は実機で確かめる',
+  )
   await signUp(page)
   await openEvent(page)
   await fillEvent(page, eventValues())

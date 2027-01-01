@@ -10,8 +10,20 @@ import {
   openPost,
   postCard,
 } from '../../fixtures/posts.ts'
+import { startHeldUpload } from '../../fixtures/heldUpload.ts'
 import { signUp } from '../../fixtures/user.ts'
-import { attachVideo, postVideo, videoFixture } from '../../fixtures/videos.ts'
+import {
+  attachVideo,
+  canPlayVideo,
+  postVideo,
+  VIDEO_SKIP_REASON,
+  videoFixture,
+} from '../../fixtures/videos.ts'
+
+// どれも画面から動画を付けるので、手元の動画を読めないブラウザでは飛ばす
+test.beforeEach(async ({ page }) => {
+  test.skip(!(await canPlayVideo(page)), VIDEO_SKIP_REASON)
+})
 
 const isVideoPut = (request: Request) =>
   request.method() === 'PUT' && new URL(request.url()).port === '9091'
@@ -149,31 +161,28 @@ test('最初の PUT が失敗したら投稿せず、新しいキーで送り直
 
 test('送信中に閉じて破棄すると実際の PUT が中断され、開き直すと見本がない', async ({ page }) => {
   await prepare(page)
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Network.enable')
-  // route で保留するとブラウザの中断を観測しにくいため、実通信の速度を絞る。
-  await cdp.send('Network.emulateNetworkConditions', {
-    offline: false,
-    latency: 0,
-    downloadThroughput: -1,
-    uploadThroughput: 128,
-  })
+  const held = await startHeldUpload()
   try {
+    // 送り先だけを、返事をしない受け口に替える（ほかの返事は本物のまま）
+    await page.route('**/api/media/videos', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.json()) as object
+      await route.fulfill({ response, json: { ...body, uploadUrl: held.url } })
+    })
     const dialog = composeDialog(page)
-    const started = page.waitForRequest(isVideoPut)
     await dialog.getByLabel('動画を選ぶ', { exact: true }).setInputFiles(videoFixture())
-    const request = await started
+    await held.received
     await expect(dialog.locator('[data-test="video-status"]')).toHaveText('動画を送信しています')
     await expect(dialog.getByRole('button', { name: '投稿する', exact: true })).toBeDisabled()
     await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
     const confirmation = page.getByRole('dialog', { name: '確認', exact: true })
     await expect(confirmation).toContainText('編集内容を破棄しますか？')
-    const aborted = page.waitForEvent('requestfailed', (failed) => failed === request)
+    expect(held.isAborted()).toBe(false)
     await confirmation.getByRole('button', { name: '破棄する', exact: true }).click()
-    expect((await aborted).failure()?.errorText).toBe('net::ERR_ABORTED')
+    await held.aborted
     await expect(dialog).toBeHidden()
   } finally {
-    await cdp.detach()
+    await held.close()
   }
   await openCompose(page)
   await expect(composeDialog(page).getByLabel('選んだ動画')).toHaveCount(0)
@@ -212,6 +221,7 @@ test('長すぎる動画と文字ファイルは送り先を求めず、動画�
 test('VP9 の MP4 は本物の 422 で断られ、見本を残し、正しい動画へ替えると投稿できる', async ({
   page,
 }) => {
+  test.skip(!(await canPlayVideo(page, 'vp9.mp4')), VIDEO_SKIP_REASON)
   const text = await prepare(page)
   const dialog = composeDialog(page)
   await attachVideo(page, 'vp9.mp4')

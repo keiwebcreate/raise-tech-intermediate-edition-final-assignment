@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext } from '@playwright/test'
 
 import { createGroup, groupCard, newWord } from '../../fixtures/groups.ts'
 import { openFromMenu, saveButton } from '../../fixtures/profile.ts'
+import { isMobileWidth } from '../../fixtures/screen.ts'
 import { expectHome, fillLogin, fillSignup, logout, newUser, signUp } from '../../fixtures/user.ts'
 
 // 認証（A-01〜A-04。docs/features/authentication.md）
@@ -55,13 +56,20 @@ test('ログアウトを押してからログイン画面が出るまで、認�
   await page.goto('/', { waitUntil: 'networkidle' })
   await expectHome(page)
 
+  // 先にメニューを開く。スマホの引き出しは、開くとフォロー数を読むので、読み終わってから数え始める
+  await page.getByRole('button', { name: /メニューを開く|アカウントのメニュー/ }).click()
+  const logoutButton = page.getByRole('button', { name: 'ログアウト' })
+  await expect(logoutButton).toBeVisible()
+  if (isMobileWidth(page)) await expect(page.locator('.v-navigation-drawer .counts')).toBeVisible()
+
   const requested: string[] = []
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
     if (pathname.startsWith('/api/')) requested.push(`${request.method()} ${pathname}`)
   })
 
-  await logout(page)
+  await logoutButton.click()
+  await expect(page.getByRole('heading', loginHeading)).toBeVisible()
 
   // 数えられていること（ログアウトの要求が見えている）
   expect(requested).toContain('POST /api/auth/logout')

@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { canPlayVideo, VIDEO_SKIP_REASON } from '../../fixtures/videos.ts'
 import { TARGET_PAGES } from './pages.ts'
 
 // アクセシビリティ（講義と同じ。@axe-core/playwright で WCAG 2.1 AA を確かめる）。
@@ -23,6 +24,7 @@ async function waitForMotion(page: Page) {
 test.describe('アクセシビリティ（WCAG 2.1 AA）', () => {
   for (const target of TARGET_PAGES) {
     test(`${target.name}の画面に違反がない`, async ({ page }) => {
+      test.skip(target.video === true && !(await canPlayVideo(page)), VIDEO_SKIP_REASON)
       await target.open(page)
       await waitForMotion(page)
 

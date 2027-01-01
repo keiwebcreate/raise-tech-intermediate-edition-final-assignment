@@ -6,6 +6,8 @@ import {
   createGroup,
   leave,
   newWord,
+  openGroupEvent,
+  postInGroupPage,
   pressGroupAction,
   requestRows,
   writeGroupPost,
@@ -13,12 +15,14 @@ import {
 import { composeDialog, newText, openCompose, postCard, writePost } from '../../fixtures/posts.ts'
 import { apply, eventDialog, eventValues, fillEvent } from '../../fixtures/events.ts'
 import { groupAction, memberRows } from '../../fixtures/groups.ts'
+import { isMobileWidth } from '../../fixtures/screen.ts'
 import { newUser, signUp } from '../../fixtures/user.ts'
 
 test('グループで定員2のイベントを開き、退会による取り消しで待っている人を繰り上げる', async ({
   page,
 }) => {
-  test.slow()
+  // 4人で進める長い流れ（実測：Chrome 56秒・WebKit 114秒。test.slow() の90秒では足りない）
+  test.setTimeout(180_000)
   await signUp(page)
   const name = `${newWord()}のイベントの会`
   const group = await createGroup(page, { name, policy: 'approval' })
@@ -35,19 +39,21 @@ test('グループで定員2のイベントを開き、退会による取り消�
     }
     await page.goto(`${group.path}/settings`)
     await expect(requestRows(page)).toHaveCount(3)
-    for (const other of [b, d, c]) {
+    for (const [index, other] of [b, d, c].entries()) {
       await page
         .getByRole('button', { name: `承認する（@${other.user.username}）`, exact: true })
         .click()
       await expect(
         page.getByText(`${other.user.displayName}さんの参加を承認しました`, { exact: true }),
       ).toBeVisible()
+      // b と d は同じ表示名で、前のお知らせに当たる。行が消えるのを待たないと、次のボタンが押す前に動く
+      await expect(requestRows(page)).toHaveCount(2 - index)
     }
     await expect(requestRows(page)).toHaveCount(0)
     await page.goto(group.path)
     const privateText = newText('退会すると見えない投稿')
     await writeGroupPost(page, name, privateText)
-    await page.locator('[data-test="open-group-event"]').click()
+    await openGroupEvent(page)
     const values = eventValues({ capacity: '2' })
     await expect(page.locator('[data-test="kind-event"]')).toHaveAttribute('aria-pressed', 'true')
     await expect(
@@ -129,19 +135,10 @@ test('グループの固定欄の投稿は先頭に出て全体には出ず、�
   const group = await createGroup(page, { name: `${newWord()}の固定欄`, policy: 'approval' })
   const texts = [newText('最初の投稿'), newText('次の投稿')]
   for (const text of texts) {
-    const form = page.locator('[data-test="group-composer"] form')
-    await form.getByRole('textbox', { name: '本文', exact: true }).fill(text)
-    const created = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/posts',
-    )
-    await form.getByRole('button', { name: '投稿する', exact: true }).click()
-    const response = await created
-    expect(response.status()).toBe(201)
+    const response = await postInGroupPage(page, text)
     expect(response.request().postDataJSON()).toMatchObject({ content: text, groupId: group.id })
     await expect(postCard(page, text)).toBeVisible()
     await expect(page.locator('#group-tabpanel article').first()).toContainText(text)
-    await expect(form.getByRole('textbox', { name: '本文', exact: true })).toHaveValue('')
   }
   await page.locator('#group-tab-events').click()
   await expect(page).toHaveURL(`${group.path}?tab=events`)
@@ -215,10 +212,12 @@ test('承認制への投稿はメンバーだけが読め、退会後の書き�
     await expect(page.locator('#timeline-tab-all')).toHaveAttribute('aria-selected', 'true')
     await expect(postCard(page, publicText)).toBeVisible()
     await expect(postCard(page, privateText)).toHaveCount(0)
-    // M-01 の選択が、もう1つの入力欄に混ざらない。
-    await expect(
-      page.locator('.composer form').getByRole('combobox', { name: '出す場所', exact: true }),
-    ).toHaveValue('自分のタイムライン')
+    // M-01 の選択が、もう1つの入力欄に混ざらない（上の欄は、スマホには出ない）。
+    if (!isMobileWidth(page)) {
+      await expect(
+        page.locator('.composer form').getByRole('combobox', { name: '出す場所', exact: true }),
+      ).toHaveValue('自分のタイムライン')
+    }
     await page.locator('#timeline-tab-groups').click()
     await expect(postCard(page, privateText)).toBeVisible()
     await expect(postCard(page, privateText).locator('[data-test="post-group"]')).toHaveAttribute(

@@ -8,6 +8,7 @@ import { createDialog } from '../../fixtures/groups.ts'
 import { eventDialog } from '../../fixtures/events.ts'
 import { composeDialog, newText, writePost } from '../../fixtures/posts.ts'
 import { signUp } from '../../fixtures/user.ts'
+import { canPlayVideo, VIDEO_SKIP_REASON } from '../../fixtures/videos.ts'
 import {
   openCreateGroup,
   openDroppedEventCopy,
@@ -23,6 +24,7 @@ test.describe('横幅 320px（N-01）', () => {
 
   for (const target of TARGET_PAGES) {
     test(`${target.name}の画面が横にはみ出さない`, async ({ page }) => {
+      test.skip(target.video === true && !(await canPlayVideo(page)), VIDEO_SKIP_REASON)
       await target.open(page)
 
       // ページ全体の幅（scrollWidth）が、見えている幅（clientWidth）より広ければ、横にスクロールできてしまう
@@ -38,6 +40,7 @@ test.describe('横幅 320px（N-01）', () => {
 
   // モーダルの中のはみ出しも、ページの幅には表れない
   test('動画の送信に失敗した投稿モーダルの中が横にはみ出さない', async ({ page }) => {
+    test.skip(!(await canPlayVideo(page)), VIDEO_SKIP_REASON)
     await openVideoComposer(page, true)
     const widths = await composeDialog(page)
       .locator('.v-card-text')
@@ -119,6 +122,7 @@ test.describe('横幅 320px（N-01）', () => {
 for (const width of [320, 360, 390]) {
   test(`幅 ${width}px で画像・動画・本のボタンが同じ高さの1段に並ぶ`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
+    test.skip(!(await canPlayVideo(page)), VIDEO_SKIP_REASON)
     await openVideoComposer(page, true)
     const dialog = composeDialog(page)
     const buttons = []

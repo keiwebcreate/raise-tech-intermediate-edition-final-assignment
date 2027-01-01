@@ -39,6 +39,7 @@ import {
   choosePlace,
   deferred,
   dismiss,
+  enabledConfirmButton,
   openConfirms,
   openGroup,
   placeCombobox,
@@ -214,7 +215,7 @@ describe('PostForm（投稿の入力欄）', () => {
         vi.mocked(postsApi.createPost).mockResolvedValue(post())
         await wrapper.get('form').trigger('submit')
         await flushPromises()
-        const confirm = theConfirm().get('[data-test="confirm"]')
+        const confirm = await enabledConfirmButton()
         await confirm.trigger('click')
         await confirm.trigger('click')
         await flushPromises()
@@ -706,9 +707,9 @@ describe('PostForm（投稿の入力欄）', () => {
         // 本人が押し直し、確認で「投稿する」を選んで初めて外へ送る。入力と番号も確認する。
         vi.mocked(postsApi.createPost).mockResolvedValueOnce(post())
         await submit()
-        const confirm = theConfirm()
+        theConfirm()
         expect(postsApi.createPost).toHaveBeenCalledTimes(1)
-        await confirm.get('[data-test="confirm"]').trigger('click')
+        await (await enabledConfirmButton()).trigger('click')
         await flushPromises()
         expect(postsApi.createPost).toHaveBeenCalledTimes(2)
         const [first, second] = vi.mocked(postsApi.createPost).mock.calls.map(([input]) => input)
@@ -841,7 +842,7 @@ describe('PostForm（投稿の入力欄）', () => {
       }
 
       async function answerYes() {
-        await theConfirm().get('[data-test="confirm"]').trigger('click')
+        await (await enabledConfirmButton()).trigger('click')
         await flushPromises()
       }
 
@@ -868,6 +869,33 @@ describe('PostForm（投稿の入力欄）', () => {
           expect(confirm.get('[data-test="cancel"]').text()).toBe('戻る')
           expect(sends()).toEqual([])
           expect(line().text()).toBe(shown)
+        },
+      )
+
+      it.each(KINDS)(
+        '%s：確認の「投稿する」は、開いてから400msまで押せず、続けて押しても送らない',
+        async (kind) => {
+          const { submit, sends } = await drop('first', { kind })
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          onTestFinished(() => void vi.useRealTimers())
+          await submit()
+          const yes = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+
+          for (const wait of [0, 399]) {
+            vi.advanceTimersByTime(wait)
+            await flushPromises()
+            expect(yes.element.disabled).toBe(true)
+            yes.element.click()
+            await flushPromises()
+            expect(openConfirms()).toHaveLength(1)
+            expect(sends()).toEqual([])
+          }
+
+          vi.advanceTimersByTime(1)
+          await flushPromises()
+          expect(yes.element.disabled).toBe(false)
+          await answerYes()
+          expect(sends()).toEqual([outside(kind)])
         },
       )
 
@@ -914,7 +942,7 @@ describe('PostForm（投稿の入力欄）', () => {
         const pending = deferred<postsApi.Post>()
         vi.mocked(postsApi.createPost).mockReturnValue(pending.promise)
         await submit()
-        const yes = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]').element
+        const yes = (await enabledConfirmButton()).element
         // 画面が描き直される前の2回目
         yes.click()
         yes.click()
@@ -2697,7 +2725,7 @@ describe('PostForm（投稿の入力欄）', () => {
 
         await submit()
         expect(postsApi.createPost).not.toHaveBeenCalled()
-        const confirm = theConfirm().get<HTMLButtonElement>('[data-test="confirm"]')
+        const confirm = await enabledConfirmButton()
         expect(confirm.text()).toBe('投稿する')
         confirm.element.focus()
         await confirm.trigger('click')

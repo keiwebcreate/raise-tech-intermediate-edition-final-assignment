@@ -6,12 +6,15 @@ import {
   articleImageFile,
   openArticleEditor,
   publishArticle,
+  selectBlock,
+  togglePreview,
 } from '../../fixtures/articles.ts'
 import { addManualBook } from '../../fixtures/books.ts'
 import { mockSearch, candidate, saveRecord } from '../../fixtures/books.ts'
 import { signUpAnother } from '../../fixtures/follows.ts'
 import { createGroup, newWord } from '../../fixtures/groups.ts'
 import { bookPicker, composeDialog, newText, openCompose, openMenu } from '../../fixtures/posts.ts'
+import { isMobileWidth } from '../../fixtures/screen.ts'
 import { signUp } from '../../fixtures/user.ts'
 
 const confirmation = (page: Page) => page.getByRole('dialog', { name: '確認', exact: true })
@@ -59,12 +62,14 @@ test('5種類・見出し画像・本を書き、入れ替え・削除・復元�
   await addBlock(page, 'quote', '引用した言葉')
   await addBlock(page, 'list', '最初の項目\n次の項目')
   await addImageBlock(page, '本文画像の説明')
+  await selectBlock(blocks(page).nth(1))
   await blocks(page).nth(1).locator('[data-test="move-up"]').click()
+  await selectBlock(blocks(page).nth(2))
   await blocks(page).nth(2).locator('[data-test="remove-block"]').click()
   await expect(page.locator('[data-test="removed-block"]')).toContainText('引用を消しました')
   await page.locator('[data-test="restore-block"]').click()
   await expect(blocks(page)).toHaveCount(5)
-  await page.locator('[data-test="toggle-preview"]:visible').click()
+  await togglePreview(page)
   const body = page.locator('[data-test="article-body"]')
   await expect(body.locator('[data-test^="block-"]')).toHaveText([
     '先頭へ動かす見出し',
@@ -113,6 +118,7 @@ test('公開した記事の題名と画像を直し、触らない画像と更�
   await expect(page.getByRole('heading', { name: '記事の編集', exact: true })).toBeVisible()
   const changed = newText('直した記事')
   await page.getByRole('textbox', { name: '題名', exact: true }).fill(changed)
+  await selectBlock(blocks(page).last())
   await blocks(page).last().locator('[data-test="remove-block"]').click()
   await addImageBlock(page, '足した画像')
   await page.locator('[data-test="submit-article"]').click()
@@ -137,7 +143,11 @@ test('承認制グループから公開し、非メンバーへ漏らさずス�
   const owner = await signUp(page)
   const groupName = `${newWord()}承認制`
   const group = await createGroup(page, { name: groupName, policy: 'approval' })
-  await page.locator('[data-test="write-group-article"]').click()
+  // 「記事を書く」は上の固定の欄にあり、スマホには出ない。スマホは「＋」→「記事」
+  if (isMobileWidth(page)) {
+    await openCompose(page)
+    await composeDialog(page).locator('[data-test="kind-article"]').click()
+  } else await page.locator('[data-test="write-group-article"]').click()
   const title = newText('限定記事')
   const secret = newText('限定本文')
   await page.getByRole('textbox', { name: '題名', exact: true }).fill(title)
@@ -202,12 +212,16 @@ test('離れる確認のキャンセルで本文を保ち、破棄でホーム�
   test.slow()
   await signUp(page)
   const title = await start(page)
-  await page.getByRole('link', { name: 'ホーム', exact: true }).click()
+  // スマホの書く画面には下のメニューがないので、「×」で離れる
+  const leave = isMobileWidth(page)
+    ? page.locator('[data-test="close-editor"]')
+    : page.getByRole('link', { name: 'ホーム', exact: true })
+  await leave.click()
   await expect(confirmation(page)).toContainText('保存していない変更があります。破棄しますか？')
   await confirmation(page).getByRole('button', { name: 'キャンセル', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '題名', exact: true })).toHaveValue(title)
   await expect(page.getByRole('textbox', { name: '段落', exact: true })).toHaveValue('最初の段落')
-  await page.getByRole('link', { name: 'ホーム', exact: true }).click()
+  await leave.click()
   await confirmation(page).getByRole('button', { name: '破棄する', exact: true }).click()
   await expect(page).toHaveURL('/')
   await openCompose(page)

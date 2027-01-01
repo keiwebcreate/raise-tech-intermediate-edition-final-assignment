@@ -215,6 +215,7 @@ test('元の投稿を消すと、フォロー中のリポストも読み直し�
 
 test('公開グループのリポストは承認制で消え、薄いボタンは送らず、公開に戻しても復活しない', async ({
   page,
+  browserName,
 }) => {
   test.slow()
   await signUp(page)
@@ -262,6 +263,12 @@ test('公開グループのリポストは承認制で消え、薄いボタン�
     await expect(reason).toBeVisible()
     // 実際のキー操作でも click が作られ、カードの詳細へ抜けない。
     await button.focus()
+    // Firefox は、マウスで押してフォーカスがある所には、キーを押しても枠を出さない。キーボードで入り直す
+    // （WebKit は Tab でボタンに移らないので、この2回は Firefox だけ）
+    if (browserName === 'firefox') {
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+    }
     await button.press('Enter')
     await expect(button).toBeFocused()
     await expect(button).toHaveCSS('opacity', '1')

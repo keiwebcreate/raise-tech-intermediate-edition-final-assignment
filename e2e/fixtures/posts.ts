@@ -34,7 +34,8 @@ export async function attachImages(page: Page, count: number) {
     files.push({
       name: `image${index + 1}.png`,
       mimeType: 'image/png',
-      buffer: await page.screenshot({ clip }),
+      // 画面の倍率が高いスマホの形でも、切り取った幅のままの画像にする
+      buffer: await page.screenshot({ clip, scale: 'css' }),
     })
   }
   const dialog = composeDialog(page)

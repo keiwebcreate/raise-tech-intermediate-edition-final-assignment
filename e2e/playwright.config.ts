@@ -35,7 +35,20 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'msedge', use: { ...devices['Desktop Edge'], channel: 'msedge' } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        // Firefox の Playwright は、キャッシュの再確認を 304 のまま返す（Chrome と WebKit は 200 に見せる）。
+        // 返事の状態と本文を確かめられるように、試験用ブラウザの HTTP キャッシュを切る
+        launchOptions: {
+          firefoxUserPrefs: {
+            'browser.cache.disk.enable': false,
+            'browser.cache.memory.enable': false,
+          },
+        },
+      },
+    },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
     { name: 'mobile-safari', use: { ...devices['iPhone 15'] } },
     { name: 'mobile-chrome', use: { ...devices['Pixel 7'] } },
