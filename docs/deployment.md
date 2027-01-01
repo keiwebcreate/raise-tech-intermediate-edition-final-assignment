@@ -71,9 +71,9 @@ aws freetier get-account-plan-state
 
 AWS の請求の画面で確かめるのが確実です（`aws ce get-cost-and-usage` でも見られますが、1回ごとに少額かかります）。**使った額＋今回の見込み（時間 × 0.136 USD）が 15 USD を超えるなら、始めません**。
 
-### 5. 変数のファイルを作る
+### 5. アラームのメールを受け取りたいときだけ（ふだんは飛ばす）
 
-`terraform\terraform.tfvars.example` を `terraform\terraform.tfvars` に写して、`alert_email` に自分のメールアドレスを書きます。このファイルは Git に入りません。
+`terraform\terraform.tfvars` は作らなくてもデプロイできます。作らないと、アラームが鳴ってもメールは来ません（状態は 4章の16で見ます）。受け取りたいときだけ、見本を写して `alert_email` に自分のメールアドレスを書きます。このファイルは Git に入りません。
 
 ```powershell
 Copy-Item terraform\terraform.tfvars.example terraform\terraform.tfvars
@@ -125,8 +125,8 @@ terraform -chdir=terraform plan -input=false "-out=stage1.tfplan"
 ```
 
 - 何をしているか：部品の道具を用意して、何が作られるかの予告を保存する
-- こうなれば成功：`Plan: 62 to add, 0 to change, 0 to destroy.`
-- 違ったら：**`apply` しない**。件数が 66 なら `image.auto.tfvars` が残っている（7章）
+- こうなれば成功：`Plan: 61 to add, 0 to change, 0 to destroy.`（メールを書いたときは 62）
+- 違ったら：**`apply` しない**。件数が 65（メールを書いたときは 66）なら `image.auto.tfvars` が残っている（7章）
 - `-out=…` は**必ず引用符**で囲む（PowerShell が2つに分けてしまうため）
 
 ```powershell
@@ -134,10 +134,10 @@ terraform -chdir=terraform apply stage1.tfplan
 ```
 
 - 何をしているか：予告のとおりに作る。前のアプリでは約10分
-- こうなれば成功：`Apply complete! Resources: 62 added`
+- こうなれば成功：`Apply complete! Resources: 61 added`（メールを書いたときは 62）
 - 違ったら：8章
-- **始めた時刻を書く**。メール「AWS Notifications」のリンクを押す（押さないとアラームが届かない）
-- **`terraform.tfstate` と `terraform.tfvars` は、消し終わるまで絶対に消さない・動かさない**。`git clean -fdx` も打たない。なくすと、まとめて消せなくなる
+- **始めた時刻を書く**。`alert_email` を書いたときだけ、メール「AWS Notifications」のリンクを押す（押さないとアラームが届かない）
+- **`terraform.tfstate` は、消し終わるまで絶対に消さない・動かさない**（`terraform.tfvars` を作ったときは、それも）。`git clean -fdx` も打たない。`terraform.tfstate` をなくすと、まとめて消せなくなる
 
 ## 3. 段階2（サーバー）と画面
 
@@ -147,7 +147,7 @@ terraform -chdir=terraform plan -input=false "-out=stage2.tfplan"
 ```
 
 - 何をしているか：イメージを ECR に置いて digest を書き、サーバーの部品の予告を出す
-- こうなれば成功：`Plan: 4 to add, 0 to change, 0 to destroy.`（タスク定義・サービス・アラーム A2・A5）
+- こうなれば成功：`Plan: 4 to add, 0 to change, 0 to destroy.`（タスク定義・サービス・アラーム A2・A5）。段階1のあとで `terraform.tfvars` を足すと、メールの登録の分で 5 になる
 - `terraform\image.auto.tfvars` の digest を控えておく（戻すときに使う）
 - 違ったら：`apply` しない。プログラムが止まったら、出ている文を読む
 
@@ -245,7 +245,7 @@ aws ecs list-tasks --cluster hontomo-cluster --query "length(taskArns)"
 terraform -chdir=terraform plan -destroy -input=false "-out=destroy.tfplan"
 ```
 
-- こうなれば成功：`Plan: 0 to add, 0 to change, 66 to destroy.`。違ったら、何が残るのかを読んでから進む
+- こうなれば成功：`Plan: 0 to add, 0 to change, 65 to destroy.`（メールを書いたときは 66）。違ったら、何が残るのかを読んでから進む
 
 ```powershell
 terraform -chdir=terraform apply destroy.tfplan
@@ -276,7 +276,7 @@ Remove-Item (Join-Path $env:TEMP 'hontomo-check') -Recurse -Force -ErrorAction S
 - 途中で出かける・眠る・分からなくなったら、**直そうとせず、まず消す**。何度でも作り直せる
 - 予算のメールは作らない決まりなので、20 USD に近づいても知らせは来ない。頼れるのは、決めた時刻と見回りだけ
 - 段階1 だけでも1時間に約 0.07 USD かかる。「サーバーを載せていないから無料」ではない
-- **段階1 の前に `image.auto.tfvars` が残っていたら消す**。残っていると、まだないイメージでサーバーを作ろうとして失敗する（`plan` が 66 になるので気づける）
+- **段階1 の前に `image.auto.tfvars` が残っていたら消す**。残っていると、まだないイメージでサーバーを作ろうとして失敗する（`plan` が 65（メールを書いたときは 66）になるので気づける）
 
 ## 8. 困ったとき・戻し方
 

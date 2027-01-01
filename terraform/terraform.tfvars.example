@@ -1,7 +1,8 @@
+# このファイルはなくてもデプロイできる。アラームのメールを受け取りたいときだけ、
 # terraform.tfvars にコピーして、自分の値に直す（terraform.tfvars は Git に入れない）
 
 # アラームの知らせが届くメールアドレス（apply のあとに確認のメールが届く。リンクを押す）
 alert_email = "you@example.com"
 
-# 月の予算のメールを Terraform で作るときだけ true（ふだんは false のまま。variables.tf を参照）
+# 月の予算のメールを Terraform で作るときだけ true（alert_email も要る。ふだんは false のまま。variables.tf を参照）
 # create_budget = true
