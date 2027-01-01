@@ -99,4 +99,5 @@ else {
 Write-Host ''
 Write-Host "できました。タグ $tag を terraform/image.auto.tfvars に書きました。"
 Write-Host 'サーバーの部品はまだ作っていません。plan の件数を確かめてから次へ進みます（docs/deployment.md の段階2）：'
-Write-Host '  terraform -chdir=terraform plan -input=false -out=stage2.tfplan'
+# PowerShell は、引用符がないと -out=stage2.tfplan を2つに分けてしまう
+Write-Host '  terraform -chdir=terraform plan -input=false "-out=stage2.tfplan"'
