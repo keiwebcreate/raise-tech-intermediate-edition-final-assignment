@@ -69,6 +69,9 @@ AWS には 2027-01-01 に公開して動きを確かめ、そのあと費用を�
 
 全19画面（29枚）と、主なモーダル8枚です。PC の幅（1280×800）で撮りました。画像を押すと大きく表示します。
 
+<details>
+<summary><b>画面の写真37枚を見る（押すと開きます）</b></summary>
+
 ### ログイン
 
 | 画面 | 画像 |
@@ -143,29 +146,43 @@ AWS には 2027-01-01 に公開して動きを確かめ、そのあと費用を�
 
 M-08（メニューの引き出し）はスマホの幅だけの部品で、PC の幅では出ないため、載せていません。
 
+</details>
+
 ## 技術スタックと選んだ理由
 
 課題の条件で、前のアプリ（React＋Spring Boot＋PostgreSQL など）と違う技術を選んでいます。
 
 | 分類 | 技術 |
 |---|---|
-| 画面 | Vue 3.5・TypeScript 6・Vite 8・Vuetify 4・Pinia・Vue Router・axios |
+| 画面 | Vue 3.5・TypeScript 6.0・Vite 8.4・Vuetify 4.4・Pinia 4.1・Vue Router 5.7・axios 1.23 |
 | サーバー | Ruby 4.0・Ruby on Rails 8.1（API だけ） |
 | DB | MySQL 8.4 |
-| テスト | RSpec・Vitest・Vue Test Utils・Playwright・axe（アクセシビリティ） |
-| 開発環境 | Docker（MySQL・Rails・S3 の代わりの S3Mock・Swagger UI）・Node.js 26 |
+| 開発環境 | Docker（MySQL・Rails・S3 の代わりの S3Mock 5.2・Swagger UI 5.36）・Node.js 26.15 |
 | CI | GitHub Actions |
-| 本番 | AWS シドニー：CloudFront・S3・ALB・ECS Fargate・RDS（Terraform で作る） |
+| 本番 | AWS シドニー：CloudFront・S3・ALB・ECS Fargate・RDS（Terraform 1.17・AWS プロバイダー 6.75 で作る） |
+
+テストと品質チェックの道具：
+
+| 対象 | テスト | 書き方・型・安全の検査 |
+|---|---|---|
+| サーバー | RSpec 3.13（rspec-rails 8.1）・factory_bot_rails 6.5（テストのデータ）・WebMock 5.1（外部の API の代わり）・Prosopite 2.6（N+1 問題）・SimpleCov 1.4（カバレッジ）・rspec-openapi 0.37（API の仕様書） | RuboCop 1.93（rubocop-rails-omakase 1.1）・Brakeman 8.1・bundler-audit 0.9 |
+| 画面 | Vitest 5.1・Vue Test Utils 2.6・jsdom 31.3（ブラウザの代わり） | oxlint 1.97・ESLint 10.17・Prettier 3.10・vue-tsc 3.4（型） |
+| E2E | Playwright 1.66・`@axe-core/playwright` 4.14（アクセシビリティ） | Prettier 3.10・TypeScript 6.0（型） |
+| AWS の構成（手元で流す） | `terraform test`（Terraform 1.17） | Trivy 0.76（設定の弱い所） |
+
+版は 2027-01-01 時点のもので、マイナーバージョン（2つ目の数字）まで書いています。Docker・GitHub Actions・AWS のサービスは、番号を書いていません。
+
+前のアプリとの比較：
 
 | 分類 | 前のアプリ | 今回 | 選んだ理由 |
 |---|---|---|---|
-| 画面 | React | Vue 3＋TypeScript | 課題の条件（前と違う技術）。同じ SPA なので、違いを比べて学べる |
-| 部品集 | Material UI | Vuetify 4 | Material Design で、前のアプリの Material UI に近い |
-| サーバー | Spring Boot | Ruby on Rails（API だけ） | 課題の条件。画面は Vue が受け持つ |
+| 画面 | React | Vue 3.5＋TypeScript 6.0 | 課題の条件（前と違う技術）。同じ SPA なので、違いを比べて学べる |
+| 部品集 | Material UI | Vuetify 4.4 | Material Design で、前のアプリの Material UI に近い |
+| サーバー | Spring Boot | Ruby on Rails 8.1（API だけ） | 課題の条件。画面は Vue が受け持つ |
 | DB | PostgreSQL | MySQL 8.4 | 課題の条件。8.4 は長期サポート版で、AWS の RDS で使える |
-| サーバーのテスト | JUnit・Mockito | RSpec | 日本の Rails の会社でいちばん使われている |
+| サーバーのテスト | JUnit・Mockito | RSpec 3.13 | 日本の Rails の会社でいちばん使われている |
 
-版の細かい番号と選んだ理由は [技術スタック](docs/tech-stack.md) にあります。
+3つ目の数字までの細かい版と選んだ理由は [技術スタック](docs/tech-stack.md) にあります。
 
 ## 設計とセキュリティの工夫
 
@@ -236,7 +253,7 @@ flowchart LR
 | 消す | 5分33秒。消し忘れの見回りは24項目すべて「なし」 |
 | 動いていた時間と費用 | 40分20秒。計算で約 0.09 USD（税別。請求額ではない） |
 
-**本番ではまだ確かめていないこと**：画像・記事・下書き・本棚の表紙・アイコン・イベント・グループの書き込み、動画の処理中にほかの人が画像を送ること、約60分の画像の URL の期限、iPhone での動き。これらは開発環境のテストでは確かめていますが、iPhone の実機と、本物の S3 での約60分の期限は、開発環境でも確かめていません。
+**本番ではまだ確かめていないこと**（主なもの。全部は [インフラ構成 12.1](docs/infrastructure.md#121-本番デプロイの結果)）：画像・記事・下書き・本棚の表紙・アイコン・イベント・グループの書き込み、動画の処理中にほかの人が画像を送ること、約60分の画像の URL の期限、iPhone での動き。これらは開発環境のテストでは確かめていますが、iPhone の実機と、本物の S3 での約60分の期限は、開発環境でも確かめていません。
 
 詳しい結果は [インフラ構成 12.1](docs/infrastructure.md#121-本番デプロイの結果)、図と費用は [インフラ構成の図](docs/infrastructure.md#2-アーキテクチャ図) と [費用](docs/infrastructure.md#8-費用) を見てください。AWS に作る → 確かめる → 消す手順は [デプロイの手順](docs/deployment.md) にあります。
 
