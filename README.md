@@ -4,63 +4,144 @@
 
 RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを作り続ける）として開発しています。講義の候補の **BookLog（読書記録）** と **MeetHub（勉強会・イベント掲示板）** を組み合わせました。
 
-## 現在の状況（2026-12-31 時点）
+**目次**
 
-**画面から使えるもの**
+- [アプリの狙い](#アプリの狙い)
+- [操作のようす](#操作のようす)
+- [画面の一覧](#画面の一覧)
+- [できること](#できること)
+- [技術スタックと選んだ理由](#技術スタックと選んだ理由)
+- [設計とセキュリティの工夫](#設計とセキュリティの工夫)
+- [テストと CI の結果](#テストと-ci-の結果)
+- [AWS の構成と費用](#aws-の構成と費用)
+- [設計書](#設計書)
+- [開発の進め方](#開発の進め方)
+- [手元で動かす](#手元で動かす)
+- [AWS の構成（Terraform）を確かめる](#aws-の構成terraformを確かめる)
+- [フォルダ構成](#フォルダ構成)
 
-- 新規登録・ログイン・ログアウト
-- 本を題名か ISBN で探し（なければ手で入れて）、本棚に状態・星・感想・表紙の画像を記録する。「自分だけ」の記録は、ほかの人に出ない
-- 投稿を書く・読む・直す・消す。本と、画像4枚までか動画1本（MP4・100MB・2分20秒まで）を付けられる
-- タイムラインの「すべて」「フォロー中」「グループ」タブ
-- フォロー、投稿とコメントへのいいね、コメントと返信
-- リポスト（投稿を自分のフォロワーに広める・取り消す）。一覧の「〇〇さんがリポスト」と、リポストした人の一覧
-- 記事：見出し・段落・引用・箇条書き・画像を積み上げて書き、プレビューで確かめて公開する（自分のタイムラインかグループ）。書きかけは下書きに保存して（1人20件まで）、一覧から続きを書く・公開する・消す。公開した自分の記事を直す・消す。読む（一覧のカードと全文・画像の大きな表示）
-- プロフィール（「投稿」「記事」「本棚」タブ、名前・自己紹介・アイコンの編集）
-- ユーザー検索・ハッシュタグ
-- イベント：開く・申し込む・取り消す・キャンセル待ちの自動の繰り上げ・変更・中止・参加者の一覧・複製（前に開いたイベントを写して、次の回を作る）。自分のイベントの画面と、本のページの「イベント」タブ
-- グループ：作る・探す・参加する・参加の申請を承認する・グループをやめる（取り消しになる申し込みの数を先に確かめる）。グループのページの「投稿」「イベント」「メンバー」のタブ。ページの入力欄か「出す場所」を選んで、グループの中に投稿する・イベントを開く。管理者がほかの人の投稿を消す
-- グループの管理：管理者が、名前・説明・参加方法を変える・メンバーを外す・グループを削除する
-- 通知：ベルのマークの未読の数と、お知らせの一覧（いいね・コメント・フォロー・イベント・グループ）
-- アカウントの退会：消えるグループ・中止になるイベント・取り消しになる申し込みを先に確かめてから、パスワードを入れて退会する
+## アプリの狙い
 
-**これから作るもの**
+本を読む人が、読んだ記録を残し、感想を読書仲間と話し、読書会で会うまでを、1つの場所でできるようにするアプリです。
 
-- AWS へのデプロイ（AWS の構成は [`terraform/`](terraform/) にコードで書きました。`terraform plan`〔何が作られるかの予告〕まで確かめていて、AWS にはまだ何も作っていません）
+**読む → 記録する → 話す → 会う**
 
-| 工程 | 状況 | 成果物 |
+- BookLog（読書記録）に投稿・フォロー・グループを加えて、記録した本の話を人とできるようにしました
+- MeetHub（勉強会・イベント掲示板）を組み合わせて、本の話から読書会の募集と参加までを続けられるようにしました。参加の申し込み・定員・キャンセル待ちは、システムが管理します
+
+## 操作のようす
+
+画面に出てくる人物と投稿は、すべて架空の見本です。本の検索結果は、撮影用に差し替えた見本のデータです。
+
+**本を記録して感想を投稿する**（約20秒）：タイムライン → 本のページ → 「読了」・星5・感想を保存 → 感想を投稿 → ホーム
+
+<a href="docs/screenshots/demo-1-bookshelf.gif"><img src="docs/screenshots/demo-1-bookshelf.gif" width="800" alt="本のページで読了と星5と感想を保存し、感想を投稿するまでの操作"></a>
+
+**読書会に参加する**（約13秒）：タイムライン → 『羅生門』の会 → 「参加する」 → 参加者の一覧
+
+<a href="docs/screenshots/demo-2-event.gif"><img src="docs/screenshots/demo-2-event.gif" width="800" alt="読書会のイベントに参加して、参加者の一覧を開くまでの操作"></a>
+
+**記事を読んで、グループのイベントを見る**（約17秒）：記事を読む → いいね → グループ → 「週末よみよみ会」の「イベント」タブ
+
+<a href="docs/screenshots/demo-3-article-group.gif"><img src="docs/screenshots/demo-3-article-group.gif" width="800" alt="記事を読んでいいねを押し、グループのイベントのタブを開くまでの操作"></a>
+
+## 画面の一覧
+
+全19画面（29枚）と、主なモーダル8枚です。PC の幅（1280×800）で撮りました。画像を押すと大きく表示します。
+
+### ログイン
+
+| 画面 | 画像 |
+|---|---|
+| **S-01 ログイン** | <a href="docs/screenshots/s01-login.png"><img src="docs/screenshots/s01-login.png" width="640" alt="ログイン画面。メールアドレスとパスワードの欄がある"></a> |
+| **S-02 新規登録** | <a href="docs/screenshots/s02-signup.png"><img src="docs/screenshots/s02-signup.png" width="640" alt="新規登録の画面"></a> |
+
+### 読む・書く
+
+| 画面 | 画像 |
+|---|---|
+| **S-03 タイムライン（すべて）** | <a href="docs/screenshots/s03-timeline-all.png"><img src="docs/screenshots/s03-timeline-all.png" width="640" alt="すべてのタブ。リポスト、本の付いた投稿、画像の付いた投稿が並ぶ"></a> |
+| **S-03 タイムライン（フォロー中）** | <a href="docs/screenshots/s03-timeline-following.png"><img src="docs/screenshots/s03-timeline-following.png" width="640" alt="フォロー中のタブ。記事のカードとイベントのカードが並ぶ"></a> |
+| **S-03 タイムライン（グループ）** | <a href="docs/screenshots/s03-timeline-groups.png"><img src="docs/screenshots/s03-timeline-groups.png" width="640" alt="グループのタブ。2つのグループの投稿が並ぶ"></a> |
+| **S-04 投稿の詳細** | <a href="docs/screenshots/s04-post.png"><img src="docs/screenshots/s04-post.png" width="640" alt="本の付いた投稿と、コメントと返信"></a> |
+| **S-10 ハッシュタグの投稿一覧** | <a href="docs/screenshots/s10-hashtag.png"><img src="docs/screenshots/s10-hashtag.png" width="640" alt="ハッシュタグ「よみよみ日記」の投稿一覧"></a> |
+| **M-01 投稿** | <a href="docs/screenshots/m01-compose.png"><img src="docs/screenshots/m01-compose.png" width="640" alt="投稿のモーダル。本文と画像2枚と本を付けた状態"></a> |
+| **M-07 本を選ぶ** | <a href="docs/screenshots/m07-book-picker.png"><img src="docs/screenshots/m07-book-picker.png" width="640" alt="本を選ぶモーダル。検索結果が1件出ている"></a> |
+
+### 本
+
+| 画面 | 画像 |
+|---|---|
+| **S-08 検索（本）** | <a href="docs/screenshots/s08-search-books.png"><img src="docs/screenshots/s08-search-books.png" width="640" alt="本の検索。「銀河」の結果に銀河鉄道の夜が出ている"></a> |
+| **S-09 本のページ** | <a href="docs/screenshots/s09-book.png"><img src="docs/screenshots/s09-book.png" width="640" alt="本のページ。星の平均と感想3件"></a> |
+| **S-05 プロフィール（本棚）** | <a href="docs/screenshots/s05-profile-bookshelf.png"><img src="docs/screenshots/s05-profile-bookshelf.png" width="640" alt="本棚のタブ。本ごとに表紙、状態、星、感想が並ぶ"></a> |
+| **M-03 確認** | <a href="docs/screenshots/m03-read-suggestion.png"><img src="docs/screenshots/m03-read-suggestion.png" width="640" alt="読み終えた感想を投稿しますか、という確認"></a> |
+| **M-04 本棚の記録** | <a href="docs/screenshots/m04-bookshelf-entry.png"><img src="docs/screenshots/m04-bookshelf-entry.png" width="640" alt="本棚の記録のモーダル。表紙、状態、星、感想、公開の設定"></a> |
+
+### つながり
+
+| 画面 | 画像 |
+|---|---|
+| **S-05 プロフィール（投稿）** | <a href="docs/screenshots/s05-profile-posts.png"><img src="docs/screenshots/s05-profile-posts.png" width="640" alt="プロフィール。自己紹介、フォロー数、読了の数、投稿"></a> |
+| **S-07 フォロー・フォロワーの一覧** | <a href="docs/screenshots/s07-follow-list.png"><img src="docs/screenshots/s07-follow-list.png" width="640" alt="フォロワー4人の一覧"></a> |
+| **S-08 検索（ユーザー）** | <a href="docs/screenshots/s08-search-users.png"><img src="docs/screenshots/s08-search-users.png" width="640" alt="ユーザーの検索結果"></a> |
+| **S-08 検索（ハッシュタグ）** | <a href="docs/screenshots/s08-search-hashtags.png"><img src="docs/screenshots/s08-search-hashtags.png" width="640" alt="ハッシュタグの検索結果2件"></a> |
+| **S-14 通知** | <a href="docs/screenshots/s14-notifications.png"><img src="docs/screenshots/s14-notifications.png" width="640" alt="通知の一覧。未読のお知らせに色が付いている"></a> |
+| **M-02 いいねしたユーザー** | <a href="docs/screenshots/m02-liked-users.png"><img src="docs/screenshots/m02-liked-users.png" width="640" alt="いいねしたユーザー3人の一覧"></a> |
+
+### グループ・イベント
+
+| 画面 | 画像 |
+|---|---|
+| **S-11 グループの一覧（参加中）** | <a href="docs/screenshots/s11-groups-joined.png"><img src="docs/screenshots/s11-groups-joined.png" width="640" alt="参加中のグループ2つ"></a> |
+| **S-11 グループの一覧（探す）** | <a href="docs/screenshots/s11-groups-explore.png"><img src="docs/screenshots/s11-groups-explore.png" width="640" alt="グループを探すタブ。青空文学カフェが出ている"></a> |
+| **S-12 グループのページ** | <a href="docs/screenshots/s12-group.png"><img src="docs/screenshots/s12-group.png" width="640" alt="週末よみよみ会のグループのページ"></a> |
+| **S-13 グループの設定** | <a href="docs/screenshots/s13-group-settings.png"><img src="docs/screenshots/s13-group-settings.png" width="640" alt="グループの設定。承認待ちが1人いる"></a> |
+| **S-04 投稿の詳細（イベント）** | <a href="docs/screenshots/s04-event.png"><img src="docs/screenshots/s04-event.png" width="640" alt="満席のイベントに参加中の詳細。課題本、参加者、架空のオンラインの URL"></a> |
+| **S-15 自分のイベント** | <a href="docs/screenshots/s15-events.png"><img src="docs/screenshots/s15-events.png" width="640" alt="開いたイベント2件と複製のボタン"></a> |
+| **M-01 投稿（イベント）** | <a href="docs/screenshots/m01-event.png"><img src="docs/screenshots/m01-event.png" width="640" alt="イベントを開くモーダル。題名、日時、会場、定員、締め切り"></a> |
+| **M-05 イベントの参加者** | <a href="docs/screenshots/m05-participants.png"><img src="docs/screenshots/m05-participants.png" width="640" alt="開催者、参加者3人、キャンセル待ち1人の一覧"></a> |
+| **M-06 グループを作る** | <a href="docs/screenshots/m06-create-group.png"><img src="docs/screenshots/m06-create-group.png" width="640" alt="グループを作るモーダル。名前、説明、参加方法"></a> |
+
+### 記事
+
+| 画面 | 画像 |
+|---|---|
+| **S-05 プロフィール（記事）** | <a href="docs/screenshots/s05-profile-articles.png"><img src="docs/screenshots/s05-profile-articles.png" width="640" alt="記事のタブ。下書き2件へのリンクと記事のカード"></a> |
+| **S-04 投稿の詳細（記事）** | <a href="docs/screenshots/s04-article.png"><img src="docs/screenshots/s04-article.png" width="640" alt="記事の全文。見出しの画像、題名、見出し、引用"></a> |
+| **S-17 記事を書く** | <a href="docs/screenshots/s17-article-editor.png"><img src="docs/screenshots/s17-article-editor.png" width="640" alt="記事を書く画面。見出し、段落、引用のブロック"></a> |
+| **S-17 記事を書く（プレビュー）** | <a href="docs/screenshots/s17-article-preview.png"><img src="docs/screenshots/s17-article-preview.png" width="640" alt="記事のプレビュー"></a> |
+| **S-18 記事の下書き一覧** | <a href="docs/screenshots/s18-article-drafts.png"><img src="docs/screenshots/s18-article-drafts.png" width="640" alt="記事の下書き2件の一覧"></a> |
+
+### 設定・そのほか
+
+| 画面 | 画像 |
+|---|---|
+| **S-06 プロフィールの編集** | <a href="docs/screenshots/s06-profile-edit.png"><img src="docs/screenshots/s06-profile-edit.png" width="640" alt="プロフィールの編集画面"></a> |
+| **S-16 退会** | <a href="docs/screenshots/s16-account-deletion.png"><img src="docs/screenshots/s16-account-deletion.png" width="640" alt="退会の確認。消えるグループと中止になるイベント"></a> |
+| **S-19 見つからない** | <a href="docs/screenshots/s19-not-found.png"><img src="docs/screenshots/s19-not-found.png" width="640" alt="ページが見つからないときの画面"></a> |
+
+M-08（メニューの引き出し）はスマホの幅だけの部品で、PC の幅では出ないため、載せていません。
+
+## できること
+
+2027-01-01 時点で、次の機能を画面から使えます。だいたい上から順に作りました（順番が前後したものもあります）。
+
+| 順 | 機能 | 画面からできること |
 |---|---|---|
-| 要件定義 | 完了 | [要件定義書](docs/requirements.md) |
-| 基本設計 | 完了 | [機能一覧・機能定義書](docs/features.md)・[画面設計書](docs/screen-design.md)・[DB 設計書](docs/database-design.md)・[技術スタック](docs/tech-stack.md)・[インフラ構成](docs/infrastructure.md) |
-| 詳細設計 | 完了 | [詳細設計書](docs/detailed-design.md)（API の共通の決まりと一覧） |
-| 環境構築 | 完了 | Docker の開発環境・CI・E2E テストの土台・API の仕様書を作るしくみ |
-| 実装・テスト | 完了（下の「作る機能」の 1〜9 を、画面まで） | [API の仕様書](backend/doc/openapi.yaml) |
-| AWS へのデプロイ | これから（構成のコードは書いた） | [Terraform のコード](terraform/) |
+| 1 | 認証・退会 | 新規登録・ログイン・ログアウト。退会は、消えるグループ・中止になるイベント・取り消しになる申し込みを先に確かめてから、パスワードを入れて行う |
+| 2 | 本・本棚 | 本を題名か ISBN で国立国会図書館サーチから探し（なければ手で入れて）、状態（読みたい・読書中・読了）・星・感想・表紙の画像を記録する。公開か自分だけかを選ぶ（「自分だけ」の記録は、ほかの人に出ない） |
+| 3 | 投稿・タイムライン | 280文字までの投稿を書く・読む・直す・消す。本と、画像4枚までか動画1本（MP4・100MB・2分20秒まで）を付けられる。タイムラインの「すべて」タブ |
+| 4 | つながり | コメントと返信、投稿とコメントへのいいね、プロフィール（「投稿」「記事」「本棚」タブ、名前・自己紹介・アイコンの編集）、フォロー、「フォロー中」タブ |
+| 5 | イベント | 開く・申し込む・取り消す・キャンセル待ちの自動の繰り上げ・変更・中止・参加者の一覧。定員と締め切りがある。自分のイベントの画面と、本のページの「イベント」タブ |
+| 6 | グループ | 作る・探す・参加する（誰でも入れる／承認制）・申請の承認・やめる（取り消しになる申し込みの数を先に確かめる）。「投稿」「イベント」「メンバー」のタブ、グループの中への投稿とイベント。管理者は、名前・説明・参加方法の変更、メンバーを外す、ほかの人の投稿を消す、グループの削除ができる。タイムラインの「グループ」タブ。前に開いたイベントの複製 |
+| 7 | 通知・探す | ベルのマークの未読の数と、お知らせの一覧（いいね・コメント・フォロー・イベント・グループ）。ユーザー検索・ハッシュタグ |
+| 8 | 広める・見せる | 動画の投稿。リポスト（投稿を自分のフォロワーに広める・取り消す）と、「〇〇さんがリポスト」の表示、リポストした人の一覧 |
+| 9 | 記事 | 見出し・段落・引用・箇条書き・画像を積み上げて書き、プレビューで確かめて公開する（自分のタイムラインかグループ）。下書きの保存（1人20件まで）と一覧。公開した自分の記事を直す・消す。一覧のカードと全文で読む（画像は大きく表示できる） |
 
-## 作る機能
+まだ残っているのは **AWS へのデプロイ** です（[AWS の構成と費用](#aws-の構成と費用)）。
 
-だいたい上から順に作っています（順番が前後したものもあります）。
-
-| 順 | 機能 | 主な内容 | 状況 |
-|---|---|---|---|
-| 1 | 認証 | 新規登録・ログイン・ログアウト | できた |
-| 2 | 本・本棚 | 国立国会図書館サーチで本を探す／手で入れる。状態（読みたい・読書中・読了）・星・感想・表紙の画像。公開か自分だけかを選ぶ | できた |
-| 3 | 投稿・タイムライン | 280文字＋画像4枚まで。本を付けられる。「すべて」のタブ | できた |
-| 4 | つながり | コメントと返信・いいね・プロフィール・フォロー。「フォロー中」のタブ | できた |
-| 5 | イベント | 定員・締め切り・キャンセル待ち・**自動の繰り上げ**・変更と中止 | できた |
-| 6 | グループ | 誰でも入れる／承認制。「グループ」のタブ。イベントの複製 | できた |
-| 7 | そのほか | 通知・ユーザー検索・ハッシュタグ・アカウントの退会 | できた |
-| 8 | 広める・見せる | 動画の投稿・リポスト | できた |
-| 9 | 記事 | 見出しや画像の入った長い文章・下書き | できた |
-
-画面のイメージは [`docs/mockups/`](docs/mockups/) の HTML の見本で見られます（手元に取得して `index.html` を開きます。色は仮です）。
-
-### 設計で特に気をつけたところ
-
-- **定員を超えない**：同時に申し込みがあっても超えないように、DB の行をロックします。ロックの前に普通の読み取りをすると超えることを、実際に MySQL で試して確かめました
-- **見せてはいけないものはサーバーで守る**：承認制グループの投稿・オンラインの URL・「自分だけ」の本棚・下書きは、一覧・検索・通知のどこからも出しません。他人のものは「ない（404）」と同じ扱いにします
-- **ログインの安全**：JWT を HttpOnly の Cookie に入れ、CSRF の対策をします。API だけの Rails では標準の CSRF 対策がそのままでは効かないことを、試して確かめてから設計しました
-
-## 技術スタック
+## 技術スタックと選んだ理由
 
 課題の条件で、前のアプリ（React＋Spring Boot＋PostgreSQL など）と違う技術を選んでいます。
 
@@ -74,9 +155,55 @@ RaiseTech の中級編と上級編の最終課題（2つで1つのアプリを�
 | CI | GitHub Actions |
 | 本番（予定） | AWS シドニー：CloudFront・S3・ALB・ECS Fargate・RDS（Terraform で作る） |
 
+| 分類 | 前のアプリ | 今回 | 選んだ理由 |
+|---|---|---|---|
+| 画面 | React | Vue 3＋TypeScript | 課題の条件（前と違う技術）。同じ SPA なので、違いを比べて学べる |
+| 部品集 | Material UI | Vuetify 4 | Material Design で、前のアプリの Material UI に近い |
+| サーバー | Spring Boot | Ruby on Rails（API だけ） | 課題の条件。画面は Vue が受け持つ |
+| DB | PostgreSQL | MySQL 8.4 | 課題の条件。8.4 は長期サポート版で、AWS の RDS で使える |
+| サーバーのテスト | JUnit・Mockito | RSpec | 日本の Rails の会社でいちばん使われている |
+
 版の細かい番号と選んだ理由は [技術スタック](docs/tech-stack.md) にあります。
 
-## 本番の構成（予定）
+## 設計とセキュリティの工夫
+
+1. **定員を超えない・繰り上げがもれなく1回**：同時に申し込みがあっても超えないように、DB の行をロックしてから数えます。10人が同時に申し込む試験で、ロックなしや、ロックの前に普通の読み取りをする形では、全員が参加できてしまうことも確かめました（[DB 設計書 6章](docs/database-design.md#6-定員とキャンセル待ちを守る要件-n-15n-16)）
+2. **見せてはいけないものはサーバーで守る**：承認制グループの投稿・オンラインの URL・「自分だけ」の本棚・下書きは、一覧・検索・通知・リポストのどこからも出しません。他人のものは「ない（404）」と同じ扱いにします（[機能一覧 2.1](docs/features.md#21-見せる相手要件-n-25)）
+3. **ログインの安全**：JWT を HttpOnly の Cookie に入れ、CSRF の対策をします。API だけの Rails では標準の CSRF 対策が素通りすることを試して見つけ、直しました（[詳細設計書 4章](docs/detailed-design.md#4-ログインと安全のしくみ)）
+4. **送られたファイルを信じない**：ファイルの中身で種類を確かめ（画像は Marcel、動画は ffprobe）、撮影場所などの情報を消してから保存します（[詳細設計書 2.8](docs/detailed-design.md#28-画像動画を送る)）
+5. **日本語を正しく扱う**：MySQL の初期の設定だと「は」と「ば」が同じ文字とみなされるので、照合順序（文字の比べ方の決まり）を変えました（[DB 設計書 1.1](docs/database-design.md#11-mysql-で気をつけることpostgresql-の-sns-アプリとの違い)）
+6. **N+1 問題を見張る**：一覧で1件ずつ SQL が走ったら、Prosopite でテストを失敗にします（[詳細設計書 8.1](docs/detailed-design.md#81-サーバーのテストrspec)）
+
+## テストと CI の結果
+
+2027-01-01 時点の値です。
+
+| 種類 | 件数と結果 | どこで流したか |
+|---|---|---|
+| サーバー（RSpec） | 3,250件・失敗0（229ファイル） | `main` の CI（PR #144 のマージ後。そのあと `backend/` は変わっていない） |
+| 画面（Vitest） | 3,529件・失敗0（129ファイル） | `main` の CI（PR #146 のマージ後） |
+| E2E（Chrome） | 272件（26ファイル） | PR #146 の CI では272件が成功。マージ後の `main` の CI では271件が成功し、残る1件（アクセシビリティ）は1回目に失敗して、自動の再実行で成功 |
+
+公開の前の確認として、6つのブラウザでも E2E（各272件）を手元で流しました。
+
+| ブラウザ | 成功 | 飛ばした | 全件を流したときの失敗 |
+|---|---|---|---|
+| Chrome | 272 | 0 | 0 |
+| Edge | 270 | 2 | 0 |
+| スマホの Chrome（試験用） | 270 | 2 | 0 |
+| Firefox | 269 | 3 | 0（テストを直したあとの全件。1回目は4件失敗） |
+| Safari 系（WebKit） | 249 | 21 | 2（直して、その2件だけ流し直して成功） |
+| スマホの Safari 系（試験用） | 249 | 21 | 2（同上） |
+
+- 飛ばしたのは、動画を再生できない試験用ブラウザでの動画のテスト、日本語の変換のテスト、パスワード違いのテストです
+- Firefox と Safari 系の全件の結果は、確認ボタンの誤タップ防止を入れる前のものです。入れたあとは、この3つのブラウザでは関係する7件だけを流しました（WebKit は1回目にブラウザが落ちて2件失敗し、流し直して7件とも成功）
+- 本物の iPhone では、まだ確かめていません
+
+ほかに、機能は82個（機能 ID）・機能定義書は14本・DB のテーブルは20個・画面は19個です。
+
+## AWS の構成と費用
+
+**AWS にはまだ何も作っていません。** 構成は [`terraform/`](terraform/) にコードで書き、`terraform plan`（何が作られるかの予告）まで確かめました。
 
 ```mermaid
 flowchart LR
@@ -89,7 +216,25 @@ flowchart LR
   RAILS --> NDL[国立国会図書館サーチ]
 ```
 
-詳しくは [インフラ構成](docs/infrastructure.md) を見てください。
+- 費用の見積もり：約 0.136 USD／時・約 3.3 USD／日（2026-12-20 の料金。税別）
+- 使うときだけ作り、終わったら `terraform destroy` で消します。NAT Gateway は使いません
+- 料金を知らせる予算（AWS Budgets）は、初めは作らない設定にしています
+
+詳しくは [インフラ構成の図](docs/infrastructure.md#2-アーキテクチャ図) と [費用](docs/infrastructure.md#8-費用) を見てください。
+
+## 設計書
+
+| 見たいもの | 文書 |
+|---|---|
+| 何を作るか・非機能の要件 | [要件定義書](docs/requirements.md) |
+| 機能ごとの決まりと API | [機能一覧](docs/features.md)・[機能定義書](docs/features/) |
+| 画面と画面遷移 | [画面設計書](docs/screen-design.md#2-画面の移り変わり画面遷移)・[HTML の見本](docs/mockups/)（手元に取得して `index.html` を開きます。色は仮です） |
+| テーブルと ER 図 | [DB 設計書の ER 図](docs/database-design.md#2-er-図) |
+| API の共通の決まりと一覧 | [詳細設計書](docs/detailed-design.md)・[API の仕様書（OpenAPI）](backend/doc/openapi.yaml) |
+| 使う技術と版 | [技術スタック](docs/tech-stack.md) |
+| AWS の構成 | [インフラ構成](docs/infrastructure.md)・[Terraform のコード](terraform/) |
+
+要件定義・基本設計・詳細設計・環境構築・実装とテストは完了しています。AWS へのデプロイはこれからです。
 
 ## 開発の進め方
 
@@ -104,20 +249,8 @@ flowchart LR
 | `e2e` | 本物のブラウザ（Chrome）で、登録・ログイン、本棚、投稿と画像、本を付けた投稿、フォロー、いいね、コメント、プロフィール、ユーザー検索、ハッシュタグ、イベント、グループなどの操作と、アクセシビリティ・320px の横幅を確かめる（Playwright） |
 
 - **API の仕様書**：テストから自動で作り（rspec-openapi）、[`backend/doc/openapi.yaml`](backend/doc/openapi.yaml) に入れています。開発中は Swagger UI で見ます
-- **E2E テスト**：ふだんは、手元でも CI でも Chrome で流します。6種類のブラウザは、公開（デプロイ）の前に流します
+- **E2E テスト**：ふだんは、手元でも CI でも Chrome で流します。公開の前の確認として、6つのブラウザでも 2027-01-01 までに流しました（結果は [テストと CI の結果](#テストと-ci-の結果)）
 - 開発には AI（Claude Code と Codex）を使っています
-
-## フォルダ構成
-
-| 場所 | 中身 |
-|---|---|
-| `backend/` | Rails（API） |
-| `frontend/` | Vue（画面） |
-| `e2e/` | E2E テスト（Playwright） |
-| `terraform/` | AWS の構成（Terraform） |
-| `docs/` | 設計書と画面の見本 |
-| `compose.yaml` | 開発用のコンテナ |
-| `.github/workflows/` | CI |
 
 ## 手元で動かす
 
@@ -201,3 +334,15 @@ terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alert
 ```
 
 `plan` の表示には AWS のアカウント ID が出るので、そのまま人に見せたり貼ったりしないでください。`*.tfplan` は Git に入りません。
+
+## フォルダ構成
+
+| 場所 | 中身 |
+|---|---|
+| `backend/` | Rails（API） |
+| `frontend/` | Vue（画面） |
+| `e2e/` | E2E テスト（Playwright） |
+| `terraform/` | AWS の構成（Terraform） |
+| `docs/` | 設計書・画面の見本・画面の画像 |
+| `compose.yaml` | 開発用のコンテナ |
+| `.github/workflows/` | CI |
