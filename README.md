@@ -322,16 +322,17 @@ npm run dev
 terraform -chdir=terraform init -input=false
 terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform validate
+terraform -chdir=terraform test
 trivy config --exit-code 1 --skip-files "**/*.tfplan" --ignorefile terraform/.trivyignore terraform
 node --test terraform/functions/spa-rewrite.test.mjs
 ```
 
-`plan`（何が作られるかの予告）は AWS の設定を読むので、`aws configure` で AWS の鍵（リージョンはシドニー）を入れておく必要があります。サーバーのイメージを指定しない場合と指定する場合で、作るものが変わるため、2回流します（メールアドレスと digest は、確かめるための仮の値です）。
+`plan`（何が作られるかの予告）は AWS の設定を読むので、`aws configure` で AWS の鍵（リージョンはシドニー）を入れておく必要があります。サーバーのイメージを指定しない場合と指定する場合で、作るものが変わるため、2回流します（digest は、確かめるための仮の値です）。
 
 ```powershell
-terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" "-out=stage1.tfplan"
+terraform -chdir=terraform plan -input=false -lock=false "-out=stage1.tfplan"
 $dummy = 'sha256:' + ('0' * 64)
-terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alerts@example.com" -var "image_digest=$dummy" "-out=stage2.tfplan"
+terraform -chdir=terraform plan -input=false -lock=false -var "image_digest=$dummy" "-out=stage2.tfplan"
 ```
 
 `plan` の表示には AWS のアカウント ID が出るので、そのまま人に見せたり貼ったりしないでください。`*.tfplan` は Git に入りません。

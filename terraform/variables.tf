@@ -18,20 +18,27 @@ variable "region" {
 }
 
 variable "alert_email" {
-  description = "アラームの知らせを送るメールアドレス（terraform.tfvars に書く。Git には入れない）"
+  description = "アラームの知らせを送るメールアドレス。空ならメールを送らない（使うときだけ terraform.tfvars に書く。Git には入れない）"
   type        = string
+  default     = ""
   sensitive   = true # plan の表示やログに出さない
 
   validation {
-    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
-    error_message = "alert_email はメールアドレスの形にしてください。"
+    condition     = var.alert_email == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "alert_email は空か、メールアドレスの形にしてください。"
   }
 }
 
 variable "create_budget" {
-  description = "月の予算（AWS Budgets）のメールを作るか。アカウントに 0.01 USD の知らせがすでにあるので、既定では作らない"
+  description = "月の予算（AWS Budgets）のメールを作るか。アカウントに 0.01 USD の知らせがすでにあるので、既定では作らない。true にするときは alert_email も要る"
   type        = bool
   default     = false
+
+  # 送り先がないまま予算を作ろうとすると、apply の途中で AWS に断られかねないので、先に止める
+  validation {
+    condition     = !var.create_budget || var.alert_email != ""
+    error_message = "create_budget を true にするときは、alert_email も書いてください。"
+  }
 }
 
 variable "image_digest" {
