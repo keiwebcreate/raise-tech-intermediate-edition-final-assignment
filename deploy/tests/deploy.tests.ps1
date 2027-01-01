@@ -106,6 +106,7 @@ $SandboxCode = {
                     $key = ($a | Select-Object -First 2) -join ' '
                     if ($state.LeftoverCommands -contains $key) {
                         $state.ReadChecks.Add($key)
+                        if ($state.LeftoverResponses.ContainsKey($key)) { return $state.LeftoverResponses[$key] }
                         $queryIndex=[Array]::IndexOf($a, '--query')
                         if ($queryIndex -ge 0 -and $a[$queryIndex+1] -match '^length\(') {
                             if ($key -eq 'ecs list-clusters' -and $state.Remaining) { return '1' }
@@ -259,7 +260,8 @@ function New-Fixture([string]$Mode = '') {
         ReadChecks=[Collections.Generic.List[string]]::new()
         Outputs=@{ecr_repository_url='000000000000.dkr.ecr.ap-southeast-2.amazonaws.com/hontomo-api';ecr_repository_name='hontomo-api';web_bucket='hontomo-web-test';media_bucket='hontomo-media-test';cloudfront_distribution_id='D_TEST';cloudfront_url='https://fixture.invalid';ecs_cluster_name='hontomo';ecs_service_name='hontomo-api';log_group_name='/ecs/hontomo-api'}
         LeftoverCommands=@('ecs list-clusters','elbv2 describe-load-balancers','elbv2 describe-target-groups','rds describe-db-instances','rds describe-db-snapshots','rds describe-db-instance-automated-backups','rds describe-db-parameter-groups','rds describe-db-subnet-groups','ecr describe-repositories','s3api list-buckets','cloudfront list-distributions','cloudfront list-functions','cloudfront list-origin-access-controls','cloudfront list-response-headers-policies','ssm describe-parameters','logs describe-log-groups','sns list-topics','cloudwatch describe-alarms','ec2 describe-vpcs','ec2 describe-network-interfaces','ec2 describe-security-groups','ec2 describe-nat-gateways','ec2 describe-addresses','iam list-roles')
-        EmptyLists='{"clusterArns":[],"LoadBalancers":[],"TargetGroups":[],"DBInstances":[],"DBSnapshots":[],"DBInstanceAutomatedBackups":[],"DBParameterGroups":[],"DBSubnetGroups":[],"repositories":[],"Buckets":[],"DistributionList":{"Items":[],"Quantity":0},"FunctionList":{"Items":[],"Quantity":0},"OriginAccessControlList":{"Items":[],"Quantity":0},"ResponseHeadersPoliciesList":{"Items":[],"Quantity":0},"Parameters":[],"logGroups":[],"Topics":[],"MetricAlarms":[],"CompositeAlarms":[],"Vpcs":[],"NetworkInterfaces":[],"SecurityGroups":[],"NatGateways":[],"Addresses":[],"Roles":[]}'
+        LeftoverResponses=@{}
+        EmptyLists='{"clusterArns":[],"LoadBalancers":[],"TargetGroups":[],"DBInstances":[],"DBSnapshots":[],"DBInstanceAutomatedBackups":[],"DBParameterGroups":[],"DBSubnetGroups":[],"repositories":[],"Buckets":[],"DistributionList":{"Items":[],"Quantity":0},"FunctionList":{"Items":[],"Quantity":0},"OriginAccessControlList":{"Items":[],"Quantity":0},"ResponseHeadersPolicyList":{"Items":[],"Quantity":0},"Parameters":[],"logGroups":[],"Topics":[],"MetricAlarms":[],"CompositeAlarms":[],"Vpcs":[],"NetworkInterfaces":[],"SecurityGroups":[],"NatGateways":[],"Addresses":[],"Roles":[]}'
     }
 }
 function Invoke-Subject($State, [string]$File, [string]$Operation = 'script', [hashtable]$Parameters = @{}) {
@@ -521,6 +523,64 @@ foreach ($scenario in @('empty','remaining','failed','remaining-and-failed')) {
         foreach ($key in $s.LeftoverCommands) {
             Assert-True (@($s.Calls | Where-Object { ($_.Args[0..1] -join ' ') -eq $key }).Count -gt 0) "見回り対象 $key"
         }
+    }.GetNewClosure())
+}
+
+# AWS CLI 2.39.3 output skeletons and bundled botocore service-2.json shapes.
+# Nonempty responses ensure a misspelled key cannot silently pass as an empty list.
+# CloudFront distributions use the projection in the script's --query.
+$remainingResponses = [ordered]@{
+    'ecs list-clusters' = '{"clusterArns":["arn:aws:ecs:ap-southeast-2:000000000000:cluster/hontomo-fixture"]}'
+    'elbv2 describe-load-balancers' = '{"LoadBalancers":[{"LoadBalancerName":"hontomo-fixture"}]}'
+    'elbv2 describe-target-groups' = '{"TargetGroups":[{"TargetGroupName":"hontomo-fixture"}]}'
+    'rds describe-db-instances' = '{"DBInstances":[{"DBInstanceIdentifier":"hontomo-fixture"}]}'
+    'rds describe-db-snapshots' = '{"DBSnapshots":[{"DBSnapshotIdentifier":"hontomo-fixture","DBInstanceIdentifier":"hontomo-fixture"}]}'
+    'rds describe-db-instance-automated-backups' = '{"DBInstanceAutomatedBackups":[{"DBInstanceIdentifier":"hontomo-fixture"}]}'
+    'rds describe-db-parameter-groups' = '{"DBParameterGroups":[{"DBParameterGroupName":"hontomo-fixture"}]}'
+    'rds describe-db-subnet-groups' = '{"DBSubnetGroups":[{"DBSubnetGroupName":"hontomo-fixture"}]}'
+    'ecr describe-repositories' = '{"repositories":[{"repositoryName":"hontomo-fixture"}]}'
+    's3api list-buckets' = '{"Buckets":[{"Name":"hontomo-fixture"}]}'
+    'cloudfront list-distributions' = '[{"Id":"D_FIXTURE","Comment":"hontomo-fixture"}]'
+    'cloudfront list-functions' = '{"FunctionList":{"Quantity":1,"Items":[{"Name":"hontomo-fixture"}]}}'
+    'cloudfront list-origin-access-controls' = '{"OriginAccessControlList":{"Quantity":1,"Items":[{"Name":"hontomo-fixture"}]}}'
+    'cloudfront list-response-headers-policies' = '{"ResponseHeadersPolicyList":{"Quantity":1,"Items":[{"ResponseHeadersPolicy":{"ResponseHeadersPolicyConfig":{"Name":"hontomo-fixture"}}}]}}'
+    'ssm describe-parameters' = '{"Parameters":[{"Name":"/hontomo/fixture"}]}'
+    'logs describe-log-groups' = '{"logGroups":[{"logGroupName":"/hontomo/fixture"}]}'
+    'sns list-topics' = '{"Topics":[{"TopicArn":"arn:aws:sns:ap-southeast-2:000000000000:hontomo-fixture"}]}'
+    'cloudwatch describe-alarms' = '{"MetricAlarms":[{"AlarmName":"hontomo-fixture"}],"CompositeAlarms":[]}'
+    'ec2 describe-vpcs' = '{"Vpcs":[{"VpcId":"vpc-fixture","Tags":[{"Key":"Project","Value":"hontomo"}]}]}'
+    'ec2 describe-network-interfaces' = '{"NetworkInterfaces":[{"NetworkInterfaceId":"eni-fixture","Description":"hontomo-fixture","Groups":[],"TagSet":[]}]}'
+    'ec2 describe-security-groups' = '{"SecurityGroups":[{"GroupName":"hontomo-fixture","Tags":[]}]}'
+    'ec2 describe-nat-gateways' = '{"NatGateways":[{"NatGatewayId":"nat-fixture","State":"available"}]}'
+    'ec2 describe-addresses' = '{"Addresses":[{"AllocationId":"eipalloc-fixture"}]}'
+    'iam list-roles' = '{"Roles":[{"RoleName":"hontomo-fixture"}]}'
+}
+foreach ($entry in $remainingResponses.GetEnumerator()) {
+    $key=$entry.Key; $response=$entry.Value
+    Add-Case 'leftovers' "AWS 出力の形で1種類だけ残存: $key" $leftovers ({
+        $s.Mode='leftovers'; $s.LeftoverResponses[$key]=$response
+        $null=Invoke-Subject $s 'check-aws-leftovers.ps1'
+        Assert-Equal $s.Error '' '例外なし'
+        Assert-Equal $s.Exit 1 '残存を終了コード1で検出'
+        Assert-Equal ([regex]::Matches($s.Display, '残っている：').Count) 1 '対象の1種類を検出'
+        Assert-Equal ([regex]::Matches($s.Display, '(?m)^なし：').Count) 23 'ほかの23種類は空'
+        Assert-True ($s.Display -notmatch '調べられなかった|arn:|000000000000') '失敗や識別情報の表示なし'
+        Assert-Equal $s.ReadChecks.Count 24 '24種類すべて確認'
+    }.GetNewClosure())
+}
+foreach ($pair in @(
+    @('cloudfront list-functions','FunctionList'),
+    @('cloudfront list-origin-access-controls','OriginAccessControlList'),
+    @('cloudfront list-response-headers-policies','ResponseHeadersPolicyList')
+)) {
+    $key=$pair[0]; $listKey=$pair[1]
+    Add-Case 'leftovers' "一覧の続きは確認不能: $key" $leftovers ({
+        $s.Mode='leftovers'
+        $s.LeftoverResponses[$key]=(@{ $listKey=@{Quantity=0;Items=@();NextMarker='fixture-next'} } | ConvertTo-Json -Depth 5 -Compress)
+        $null=Invoke-Subject $s 'check-aws-leftovers.ps1'
+        Assert-Equal $s.Error '' '集計して終了'
+        Assert-Equal $s.Exit 2 '続きがあれば終了コード2'
+        Assert-True ($s.Display -match '調べられなかった' -and $s.Display -notmatch '全部ありません') '未確認を空としない'
     }.GetNewClosure())
 }
 
