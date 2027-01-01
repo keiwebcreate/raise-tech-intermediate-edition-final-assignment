@@ -35,7 +35,9 @@ function Invoke-Tool {
     else { & $Name @Arguments 2>&1 | ForEach-Object $receive }
 
     if ($LASTEXITCODE -ne 0) {
-        # 引数や出力は、文に入れない（秘密の値やアカウント ID が入りうる）
+        # ビルドの原因は標準出力に出ることが多いので、失敗したときは表示する。秘密を渡したとき（InputText）は出さない
+        if (-not $InputText) { foreach ($line in $lines) { Write-Host (Hide-SensitiveText $line) } }
+        # 引数や出力は、例外の文に入れない（秘密の値やアカウント ID が入りうる）
         throw "$Name が終了コード $LASTEXITCODE で失敗しました。上に出ている文を確かめてください。"
     }
     return ($lines -join "`n").Trim()
