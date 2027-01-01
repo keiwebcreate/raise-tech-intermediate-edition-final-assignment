@@ -220,7 +220,7 @@ flowchart LR
 - 使うときだけ作り、終わったら `terraform destroy` で消します。NAT Gateway は使いません
 - 料金を知らせる予算（AWS Budgets）は、初めは作らない設定にしています
 
-詳しくは [インフラ構成の図](docs/infrastructure.md#2-アーキテクチャ図) と [費用](docs/infrastructure.md#8-費用) を見てください。
+詳しくは [インフラ構成の図](docs/infrastructure.md#2-アーキテクチャ図) と [費用](docs/infrastructure.md#8-費用) を見てください。AWS に作る → 確かめる → 消す手順は [デプロイの手順](docs/deployment.md) にあります。
 
 ## 設計書
 
@@ -233,6 +233,7 @@ flowchart LR
 | API の共通の決まりと一覧 | [詳細設計書](docs/detailed-design.md)・[API の仕様書（OpenAPI）](backend/doc/openapi.yaml) |
 | 使う技術と版 | [技術スタック](docs/tech-stack.md) |
 | AWS の構成 | [インフラ構成](docs/infrastructure.md)・[Terraform のコード](terraform/) |
+| デプロイの手順 | [デプロイの手順](docs/deployment.md)・[デプロイ用のスクリプト](deploy/) |
 
 要件定義・基本設計・詳細設計・環境構築・実装とテストは完了しています。AWS へのデプロイはこれからです。
 
@@ -343,6 +344,7 @@ terraform -chdir=terraform plan -input=false -lock=false -var "alert_email=alert
 | `frontend/` | Vue（画面） |
 | `e2e/` | E2E テスト（Playwright） |
 | `terraform/` | AWS の構成（Terraform） |
+| `deploy/` | デプロイ用の PowerShell スクリプトと、そのテスト |
 | `docs/` | 設計書・画面の見本・画面の画像 |
 | `compose.yaml` | 開発用のコンテナ |
 | `.github/workflows/` | CI |
