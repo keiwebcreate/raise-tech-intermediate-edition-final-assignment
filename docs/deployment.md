@@ -1,6 +1,6 @@
 # デプロイの手順：ほんとも（Hontomo）
 
-AWS に **作る → 載せる → 確かめる → 消す** を、上から順に進める手順書です。構成は [インフラ構成](infrastructure.md)、費用は [8章](infrastructure.md#8-費用)。
+AWS に **作る → 載せる → 確かめる → 消す** を、上から順に進める手順書です。構成は [インフラ構成](infrastructure.md)、費用は [8章](infrastructure.md#8-費用)、前に流したときの結果（2027-01-01）は [12.1](infrastructure.md#121-本番デプロイの結果)。
 
 ## 0. この手順書の読み方
 
@@ -112,7 +112,7 @@ foreach ($s in $sets) {
 }
 ```
 
-- こうなれば成功：4本できる。`check-100mb.mp4` は約 101MB、`check-too-big.mp4` は 100MB を超える
+- こうなれば成功：4本できる。`check-100mb.mp4` は約 100MB（2027-01-01 は 100.4MB）、`check-too-big.mp4` は 100MB を超える
 - 違ったら：Docker がフォルダを共有できるかを確かめる
 
 ## 2. 段階1（ここから、お金がかかる）
@@ -133,7 +133,7 @@ terraform -chdir=terraform plan -input=false "-out=stage1.tfplan"
 terraform -chdir=terraform apply stage1.tfplan
 ```
 
-- 何をしているか：予告のとおりに作る。前のアプリでは約10分
+- 何をしているか：予告のとおりに作る。2027-01-01 は約9分
 - こうなれば成功：`Apply complete! Resources: 61 added`（メールを書いたときは 62）
 - 違ったら：8章
 - **始めた時刻を書く**。`alert_email` を書いたときだけ、メール「AWS Notifications」のリンクを押す（押さないとアラームが届かない）
@@ -158,7 +158,7 @@ terraform -chdir=terraform output -raw cloudfront_url
 ```
 
 - 何をしているか：サーバーを動かす → 画面を置く → アプリの住所を出す
-- こうなれば成功：`apply` は、サーバーが落ち着くまで待ってから終わる。画面のプログラムは `できました。…`
+- こうなれば成功：`apply` は、サーバーが落ち着くまで待ってから終わる（2027-01-01 は約1分半。画面の配置も約1分半）。画面のプログラムは `できました。…`
 - 違ったら：`apply` が終わらないときは、別の画面でログを見る（8章）
 
 ## 4. 本番の確認（PC）
@@ -178,20 +178,20 @@ $alb = terraform -chdir=terraform output -raw alb_dns_name
 | 1 | 正常なタスクの数：`aws elbv2 describe-target-health --target-group-arn (terraform -chdir=terraform output -raw target_group_arn) --query "TargetHealthDescriptions[].TargetHealth.State" --output text` | `healthy`（ALB が `/up` を見ている） |
 | 2 | `pwsh -File deploy\check-production.ps1` | `CHECK` の行が全部 `OK`（TLS・照合順序・接続の数・S3 の大きさ違い・種類違い・期限切れ・ないファイル・5つの置き場） |
 | 3 | `curl.exe -sI "http://$domain/api/auth/csrf"` | 301 で `https://` へ |
-| 4 | `curl.exe -s -o NUL -D - "$url/api/auth/csrf"` を2回 | どちらも `x-cache: Miss from cloudfront`。`age` がない |
+| 4 | API をキャッシュしない（下の「API のキャッシュ」） | どちらも `x-cache: Miss from cloudfront`。`age` がない |
 | 5 | `"$url/up"` を開く | 画面の HTML が出る（ALB の `/up` には届かない） |
-| 6 | `curl.exe -m 15 -sI "http://$alb/api/auth/csrf"`（ALB を直接開く） | **時間切れ**（セキュリティグループが先に断るので、403 までも届かない） |
+| 6 | `curl.exe -m 15 -sI "http://$alb/api/auth/csrf"`（ALB を直接開く） | **時間切れ**（セキュリティグループが先に断るので、403 までも届かない）。すぐあとの `$LASTEXITCODE` が **28**。ほかの数字（6 は名前が引けない）は、何も出なくても合格にしない |
 | 7 | 新規登録・ログイン・更新・ログアウト | できる。Cookie に `Secure`（＝送り元の確かめも通っている） |
 | 8 | `/users/（名前）` を直接開く・再読み込み、`/assets/nope.js` | 前の2つは画面が出る。最後は 403 |
 | 9 | 投稿・画像・記事・下書き・本棚の表紙・アイコン・イベント・グループ | できる。F12 のコンソールに CSP の違反がない |
-| 10 | `check-100mb.mp4`（約 101MB）を投稿 | 60秒以内に終わる。時間を書く |
+| 10 | `check-100mb.mp4`（約 100MB）を投稿 | 60秒以内に終わる。時間を書く（2027-01-01 は、ブラウザ全体で10秒ちょっと、ログの `POST /api/posts` は約3.1秒） |
 | 11 | 10 の最中に、別のアカウントで画像を選ぶ | 止まらない。待ちすぎなら「混み合っています」の案内になる |
 | 12 | ログの接続元（8章 のコマンド） | `[自分の公開 IP]` が付く。IPv6 のことがある。CloudFront の住所ではない。**IP は報告に書かず「同じだった」とだけ書く** |
-| 13 | `aws logs tail /hontomo/app --since 2h \| Select-String 'Error\|FATAL'` | 何も出ない |
+| 13 | ログのエラー（下の「ログのエラー」） | 終了コードが 0、行数が 0 でない、最後の行で何も出ない |
 | 14 | メモリーの**最大**（下） | 85% 未満 |
 | 15 | 控えた画像の URL を、**約55分後**と**65分後**の2回、新しいシークレットウィンドウで開く | 55分後は**まだ開ける**、65分後は断られる（403 か 400。画面に出る `Code` も書く）。55分後にもう断られたら、タスクの鍵の期限で早く切れている（画像が出ないだけで、再読み込みで直る。記録する） |
-| 16 | `aws cloudwatch describe-alarms --alarm-name-prefix hontomo- --query "MetricAlarms[].[AlarmName,StateValue]" --output table` | A1〜A5 が `OK`（A2 は作った直後に一度鳴ることがある） |
-| 17 | `pwsh -File deploy\check-aws-leftovers.ps1` | 今は「残っている」がたくさん出る（**見回り係が本当に見つけられることの証明**） |
+| 16 | `aws cloudwatch describe-alarms --alarm-name-prefix hontomo- --query "MetricAlarms[].[AlarmName,StateValue]" --output table` | A1〜A5 が `OK`（A2 は作った直後に一度鳴ることがある。2027-01-01 は約2分で戻った） |
+| 17 | `pwsh -File deploy\check-aws-leftovers.ps1` | 今は「残っている」がたくさん出る（**見回り係が本当に見つけられることの証明**）。Elastic IP の2件は ALB が使っているもので、`destroy` で一緒に消える |
 
 メモリー（CPU は `MemoryUtilization` を `CPUUtilization` に変える）：
 
@@ -203,7 +203,24 @@ aws cloudwatch get-metric-statistics --namespace AWS/ECS --metric-name MemoryUti
   --query "max_by(Datapoints,&Maximum).[Timestamp,Maximum]" --output text
 ```
 
-**`WAIT_SECONDS`（5秒）の見直し**：動画1本の処理の時間を書き残します。10 が60秒に近い、11 で何度も断られる、のどちらかなら、その場で直さず別のイシューにします。
+API のキャッシュ（2回流す。要る行だけを出すのは、`Set-Cookie` の中身を画面に出さないため）：
+
+```powershell
+curl.exe -s -o NUL -D - "$url/api/auth/csrf" | Select-String '^HTTP/|^x-cache:|^age:'
+```
+
+ログのエラー：
+
+```powershell
+$log = aws logs tail /hontomo/app --since 2h
+$LASTEXITCODE; $log.Count
+$log | Select-String 'Error|FATAL' | Where-Object Line -notmatch 'rescue_from handled (ApiError|ActiveRecord::RecordInvalid) '
+```
+
+- 除いているのは、ログインの失敗や入力の誤りなど、想定どおりに断ったときの行だけ。**`rescue_from handled` を全部除いてはいけない**（本物の不具合〈500〉も、この形で出る）
+- 出た行があれば、クラスの名前を読む。`ActiveRecord::RecordNotFound`（404）のように、断るのが正しいものもある
+
+**`WAIT_SECONDS`（5秒）の見直し**（2027-01-01 は 11 を試していないので、5秒のまま）：動画1本の処理の時間を書き残します。10 が60秒に近い、11 で何度も断られる、のどちらかなら、その場で直さず別のイシューにします。
 
 見られないもの：`tmp/` が1日で消えるところと、午前3時の片付けの仕事（当日中に消すため）。仕組みが動いていることは、2 の `solid-queue` で見ます。
 
@@ -253,13 +270,13 @@ terraform -chdir=terraform state list
 pwsh -File deploy\check-aws-leftovers.ps1
 ```
 
-- こうなれば成功：`state list` に何も出ず、見回りが全部「なし」。前のアプリでは約5分。S3 と ECR は中身ごと消える設定なので、先に空にしなくてよい
+- こうなれば成功：`state list` に何も出ず、見回りが全部「なし」。2027-01-01 は5分33秒。S3 と ECR は中身ごと消える設定なので、先に空にしなくてよい
 - 違ったら：8章
 
 ### 消し忘れゼロの確認
 
 - [ ] `state list` が空
-- [ ] `check-aws-leftovers.ps1` が全部「なし」で、「調べられなかった」もない（RDS の自動の写しは、直後だけ見えることがある。数分後にもう一度）
+- [ ] `check-aws-leftovers.ps1` が全部「なし」で、「調べられなかった」もない（RDS の自動の写しは、直後だけ見えることがある。2027-01-01 は約2分で消えた。数分後にもう一度）
 - [ ] AWS の画面でも、シドニーの ECS・RDS・ロードバランサー・S3 と、CloudFront を目で見る
 - [ ] 消し終わった時刻を書き、動いていた時間 × 0.136 USD を計算する
 - [ ] **翌日と3日後**に請求の画面を見て、増え続けていない（反映は遅れる）

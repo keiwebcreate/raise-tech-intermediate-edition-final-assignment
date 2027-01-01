@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.40 |
+| 版 | 1.41 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -461,7 +461,7 @@ end
 | 渡す時期 | すべての返事の `after_action` で新しい値にする。ただし **401 で止まった返事には付かない**（`before_action` で止まると `after_action` が動かない。9章 #2）。そこで、**ログインの要らない GET `/api/auth/csrf`（204）**を作り、画面は**起動したとき**に1回呼ぶ（新規登録・ログインの最初の POST のため） |
 | 断られたとき | 403 `CSRF_TOKEN_INVALID` の返事にも新しい `XSRF-TOKEN` が付く。axios は**1回だけ**そのまま送り直す。2回目も 403 なら、画面に `message` を出す |
 | 取り替える時期 | **ログイン・新規登録・ログアウト**のときに `reset_csrf_token(request)` で取り替える（ログインの前に盗まれたトークンを使えなくする）。前のトークンは 403 になる |
-| 送り元の確かめ | `Origin` ヘッダーがあれば、`https://{Host}` と同じでなければ 403。**本番は `assume_ssl` が要る**（HTTP として扱うと `http://` と比べて 403 になる。9章 #2）。**開発の Vite の proxy は `changeOrigin: false`** にする（`true` だと Host が Rails の住所に変わり、`http://localhost:5175` の Origin と合わずに 403。9章 #2）。本番は CloudFront が利用者の Host を ALB へ渡すこと（オリジンリクエストポリシー `Managed-AllViewerAndCloudFrontHeaders-2022-06`）が前提で、**デプロイのときに実際の POST で確かめる** |
+| 送り元の確かめ | `Origin` ヘッダーがあれば、`https://{Host}` と同じでなければ 403。**本番は `assume_ssl` が要る**（HTTP として扱うと `http://` と比べて 403 になる。9章 #2）。**開発の Vite の proxy は `changeOrigin: false`** にする（`true` だと Host が Rails の住所に変わり、`http://localhost:5175` の Origin と合わずに 403。9章 #2）。本番は CloudFront が利用者の Host を ALB へ渡すこと（オリジンリクエストポリシー `Managed-AllViewerAndCloudFrontHeaders-2022-06`）が前提。版1.41：本番で、ブラウザからの投稿の POST が 201 で通った（[infrastructure.md](infrastructure.md) 12.1） |
 | GET・HEAD | 確かめない（GET でものを変える API を作らない） |
 | テスト | `config/environments/test.rb` は初期のまま `allow_forgery_protection = false`（ふつうの request spec ではトークンを付けない）。CSRF の spec だけ `ApplicationController.allow_forgery_protection = true` にして確かめる（9章 #2 の16の例） |
 
@@ -536,7 +536,7 @@ end
 | `Permissions-Policy` | CloudFront：`camera=(), microphone=(), geolocation=()` | 付けない |
 
 - CloudFront のレスポンスヘッダーポリシーは、**S3 への2つの振り分け（既定と `/assets/*`）**に付け、`/api`・`/api/*` の振り分けには付けない（`nosniff` は JS・CSS にこそ要るため）
-- CSP（`terraform/cloudfront.tf`）：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://{画像用バケット}.s3.ap-southeast-2.amazonaws.com; media-src 'self' blob: https://{同じ}; connect-src 'self' https://{同じ}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。画像・動画は署名付き URL で S3 から直接読み、動画は直接送るので、そのバケットを許す。`'unsafe-inline'` はスタイルだけ（Vuetify のため）で、JavaScript には付けない。**Vuetify が `<style>` を足すかなど、細かい値はデプロイのときにブラウザのエラーを見て確かめて決める**（ここでは確かめていない）
+- CSP（`terraform/cloudfront.tf`）：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://{画像用バケット}.s3.ap-southeast-2.amazonaws.com; media-src 'self' blob: https://{同じ}; connect-src 'self' https://{同じ}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`。画像・動画は署名付き URL で S3 から直接読み、動画は直接送るので、そのバケットを許す。`'unsafe-inline'` はスタイルだけ（Vuetify のため）で、JavaScript には付けない。**Vuetify が `<style>` を足すかなど、細かい値はデプロイのときにブラウザのエラーを見て確かめて決める** → 版1.41：今の値のまま、本番で動画の投稿までの操作をして、違反は0件だった。画像の投稿（`img-src` の S3）は本番で試していない（[infrastructure.md](infrastructure.md) 12.1）
 
 ---
 
@@ -986,10 +986,10 @@ production:
 **ログインと安全（4章）**
 12. CSRF は Rails の仕組みを使い、足りない2か所（`protect_against_forgery?` の上書き・`commit_csrf_token`）を `ApplicationController` で補う。セッションは入れない
 13. 画面が読む Cookie は `XSRF-TOKEN`、ヘッダーは `X-CSRF-Token`（axios の `xsrfHeaderName` を変える）。起動時に GET `/api/auth/csrf` を1回呼ぶ。403 のときも新しいトークンを渡し、画面は1回だけやり直す。ログイン・新規登録・ログアウトで取り替える
-14. 送り元（Origin）の確かめを有効にする。開発の Vite の proxy は `changeOrigin: false`。本番で Host が渡ることはデプロイのときに確かめる
+14. 送り元（Origin）の確かめを有効にする。開発の Vite の proxy は `changeOrigin: false`。本番で Host が渡ることはデプロイのときに確かめる → 版1.41：確かめた（4.1）
 15. JWT の Cookie の名前は `access_token`（Path `/api`）・`refresh_token`（Path `/api/auth`）。401 のときの refresh は1本にまとめる
 16. 接続元の IP は自分の部品 `ClientIp` で `CloudFront-Viewer-Address` を読む。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする
-17. セキュリティのヘッダーは、画面は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails。CSP の細かい値はデプロイのときに確かめる → 版1.35：`/assets/*` の振り分けにも付ける（4.5）
+17. セキュリティのヘッダーは、画面は CloudFront のレスポンスヘッダーポリシー（既定の振り分けだけ）、API は Rails。CSP の細かい値はデプロイのときに確かめる → 版1.35：`/assets/*` の振り分けにも付ける（4.5）→ 版1.41：CSP は今の値のままにする（4.5）
 
 **サーバーのクラス（5章）**
 18. 5.1 の13のクラスの名前・置き場所・役目・必ず書くテスト
@@ -1229,3 +1229,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.38 | 2026-12-31 | 公開前のサーバー安全仕上げ（#138）：429 `MEDIA_BUSY`（2.5・11.4）・重い処理の順番待ちは5秒まで・動画は1本ずつ・使った一時動画の削除（2.8）・記事のハッシュタグの上限とクラスの役目（5.1） |
 | 1.39 | 2026-12-31 | 公開前の細かい修正（#143）の反映：ログイン中の GET 全部に `X-User-Id` を付け、断られたら画面の上で知らせる（4.3） |
 | 1.40 | 2027-01-01 | 6つのブラウザの E2E（#145）：公開の前の流し方・飛ばす決まり・実機で確かめること（8.3） |
+| 1.41 | 2027-01-01 | 本番デプロイの結果（#155）：送り元の確かめと CSP の「デプロイのときに確かめる」を結果に直した（4.1・4.5・決めたことの 14・17） |
