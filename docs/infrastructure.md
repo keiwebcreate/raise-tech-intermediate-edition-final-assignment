@@ -141,7 +141,7 @@ flowchart LR
 | そのほか（`/`・Vue Router の画面の URL・`/index.html`） | 画面用の S3 | 既定のビヘイビア。セキュリティのヘッダーを付ける。S3 向けの CloudFront Functions で、画面の URL を `/index.html` に書き換える。静的ファイルのパス（最後の部分に `.` があるもの）は書き換えない |
 
 - どのビヘイビアも、HTTP は HTTPS へ移す。料金の区分は `PriceClass_200`（日本とオーストラリアを含む）、IPv6 は有効
-- **`/index.html` 専用のビヘイビアは作らない**。ビヘイビアは書き換える前の URL で選ばれるので、専用のものを作っても `/` や `/users/…` には効かない。更新したときに古い HTML が残らないようにすること（短いキャッシュ）は、S3 に置くときに `index.html` に `Cache-Control: no-cache` を付けて行う（9章。デプロイのスクリプトで行う。まだ作っていない）
+- **`/index.html` 専用のビヘイビアは作らない**。ビヘイビアは書き換える前の URL で選ばれるので、専用のものを作っても `/` や `/users/…` には効かない。更新したときに古い HTML が残らないようにすること（短いキャッシュ）は、S3 に置くときに `index.html` に `Cache-Control: no-cache` を付けて行う（9章。`deploy/deploy-frontend.ps1` で行う）
 - API へのリクエストには、AWS の管理ポリシー **`Managed-AllViewerAndCloudFrontHeaders-2022-06`** を使い、Cookie・ヘッダー（CSRF の `X-CSRF-Token` を含む）・クエリ文字列と、CloudFront が付ける `CloudFront-Viewer-Address` を ALB へ渡す。Rails が返す `Set-Cookie` もブラウザへ届く。API の返事は共有のキャッシュに入れない
 - 画面のために、配信全体の 403・404 を一律に `index.html`／200 に置き換えることはしない。API の 401・403・404 と JSON のエラーをそのまま返すため
 - 画面用の S3 は OAC を使い、この配信の ARN を条件に読み取りを許す。API の Cookie は S3 へ渡さない
