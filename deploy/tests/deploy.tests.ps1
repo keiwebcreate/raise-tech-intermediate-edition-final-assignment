@@ -107,6 +107,11 @@ $SandboxCode = {
                     if ($state.LeftoverCommands -contains $key) {
                         $state.ReadChecks.Add($key)
                         if ($state.LeftoverResponses.ContainsKey($key)) { return $state.LeftoverResponses[$key] }
+                        # AWS CLI 2.39.3 の実物：OAC が0件だと、自動のページ送りでは何も出力しない（終了コードは 0）
+                        if ($key -eq 'cloudfront list-origin-access-controls') {
+                            if ($a -notcontains '--no-paginate') { return }
+                            return '{"OriginAccessControlList":{"Marker":"","MaxItems":100,"IsTruncated":false,"Quantity":0}}'
+                        }
                         $queryIndex=[Array]::IndexOf($a, '--query')
                         if ($queryIndex -ge 0 -and $a[$queryIndex+1] -match '^length\(') {
                             if ($key -eq 'ecs list-clusters' -and $state.Remaining) { return '1' }
@@ -584,6 +589,25 @@ foreach ($pair in @(
     }.GetNewClosure())
 }
 
+Add-Case 'leftovers' 'OAC が0件なら「なし」と数える' $leftovers {
+    $s.Mode='leftovers'
+    $null=Invoke-Subject $s 'check-aws-leftovers.ps1'
+    Assert-Equal $s.Error '' '例外なし'
+    Assert-True ($s.Display -match '(?m)^なし：CloudFront の OAC$') 'OAC を「なし」と表示'
+    Assert-True ($s.Display -notmatch '調べられなかった') '調べられなかったものはない'
+    Assert-True ($s.Display -match '全部ありません') '全部なしと表示'
+    Assert-Equal $s.Exit 0 '終了コード'
+    $oac=@(Calls $s aws '^cloudfront list-origin-access-controls ')
+    Assert-Equal $oac.Count 1 'OAC の確認は1回'
+    Assert-True ($oac[0].Args -contains '--no-paginate') '自動のページ送りを止める'
+}
+Add-Case 'leftovers' '返事が空なら「なし」とせず確認不能' $leftovers {
+    $s.Mode='leftovers'; $s.LeftoverResponses['ecs list-clusters']=''
+    $null=Invoke-Subject $s 'check-aws-leftovers.ps1'
+    Assert-Equal $s.Error '' '集計して終了'
+    Assert-Equal $s.Exit 2 '空の返事は終了コード2'
+    Assert-True ($s.Display -match '(?m)^調べられなかった：ECS クラスター$' -and $s.Display -notmatch '全部ありません') '空の返事を0件としない'
+}
 foreach ($file in @('common.ps1','deploy-backend.ps1','deploy-frontend.ps1','check-production.ps1','check-aws-leftovers.ps1')) {
     $value=$file
     Add-Case 'static' "構文: $value" @($value) ({ $null=Read-Ast (Join-Path $Repo "deploy/$value") }.GetNewClosure())

@@ -59,7 +59,7 @@ $checks = @(
             param($r) Select-Items $r | Where-Object { Test-HontomoName $_.Comment } | ForEach-Object { "$($_.Id)（$($_.Comment)）" } } }
     @{ Label = 'CloudFront の関数'; Command = @('cloudfront', 'list-functions'); Paged = 'FunctionList'; Find = {
             param($r) Select-Items $r.FunctionList.Items | ForEach-Object Name | Where-Object { Test-HontomoName $_ } } }
-    @{ Label = 'CloudFront の OAC'; Command = @('cloudfront', 'list-origin-access-controls'); Paged = 'OriginAccessControlList'; Find = {
+    @{ Label = 'CloudFront の OAC'; Command = @('cloudfront', 'list-origin-access-controls', '--no-paginate'); Paged = 'OriginAccessControlList'; Find = {
             param($r) Select-Items $r.OriginAccessControlList.Items | ForEach-Object Name | Where-Object { Test-HontomoName $_ } } }
     @{ Label = 'CloudFront のヘッダーの決まり'; Command = @('cloudfront', 'list-response-headers-policies', '--type', 'custom'); Paged = 'ResponseHeadersPolicyList'; Find = {
             param($r) Select-Items $r.ResponseHeadersPolicyList.Items |
