@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 対象の機能 | P-01〜P-07（[機能一覧](../features.md) 1.3）。イベント投稿は [event.md](event.md)、記事は [article.md](article.md) |
-| 版 | 1.29（2027-01-01） |
+| 版 | 1.30（2027-01-02） |
 
 ## 1. 概要
 
@@ -115,7 +115,7 @@ SNS アプリと同じ流れ。
 - 画像が読めないとき（期限付きの URL は1時間で切れる）は「画像を表示できません」と出す
 - 動画は再生ボタン付きで表示する。自動では再生しない
   - 版1.23（画面）：ブラウザの再生の部品（再生・音量・全画面）を使う。大きさは画像1枚と同じ（横いっぱい・高さ 510px まで。縦長の動画は左右が黒くなる）。動画を押しても、投稿の詳細には移らない。読めないときは「動画を表示できません」
-- 付けた本は、表紙・題名・著者の小さなカードで出し、押すと本のページへ
+- 付けた本は、色カード（表紙の画像は出さない。N-25）・題名・著者の小さなカードで出し、押すと本のページへ
 
 ### 4.3 詳細を見る（P-02）
 
@@ -177,7 +177,7 @@ SNS アプリと同じ流れ。
 ## 6. 関係する画面・テーブル
 
 - 画面：S-03 タイムライン、S-04 投稿の詳細、S-12 グループのページ、M-01 投稿・編集、M-03 確認ダイアログ、M-07 本を選ぶ（[機能一覧](../features.md) 2.5）
-- テーブル（案）：`posts`（本・出す場所〈グループ〉を持つ）・`post_media`。画像・動画は S3
+- テーブル：`posts`（本・出す場所〈グループ〉を持つ）・`post_media`。画像・動画は S3
 
 ## 7. API
 
@@ -240,7 +240,7 @@ SNS アプリと同じ流れ。
 - **まだ作っていない項目は、黙って捨てずに断る**（それぞれの機能を作るときに外す）：
   - 作るときの `type` が `normal`・`event` でなければ（ないときも）422（`type`）「投稿の種類を選び直してください」。`type: normal` に `event`（`null` 以外）が付いていても同じ。編集の `type` は無視する
   - 版1.10：編集の `event` で、イベントの投稿の項目を直す（[event.md](event.md) の API の章）。ふつうの投稿に `event`（`null` 以外）が付いていれば 422（`event`）「イベントの内容が正しくありません」。イベントの投稿は、開始のあと・中止なら、本文・本・画像だけの編集も 409
-- **返事の項目は、機能ができた分だけ**：今の Post は `id`・`type`・`content`・`author`・`book`・`media`（`{ type, key, url }` の並び。なければ `[]`）・`createdAt`・`editedAt`・`mine`・`canDelete`・`event`（EventSummary。イベントでなければ `null`。GET `/api/posts/{id}` では EventDetail）・`group`（`{ id, name, joinPolicy }`。グループの外は `null`。版1.13）。GET `/api/posts/{id}` もほかは同じ形（PostDetail の項目は、フォロー・イベント・記事を作るときに足す）。版1.21：記事は `type: "article"`・`content: null`・`media: []`・`event: null` で、`article` が ArticleCard（GET `/api/posts/{id}` では ArticleDetail）。記事でない投稿の `article` は `null`。一覧は、記事の本文（`blocks`）を読まない
+- **返事の項目（完成形）**：Post は `id`・`type`・`content`・`author`（UserSummary）・`book`・`media`（`{ type, key, url }` の並び。なければ `[]`）・`event`（EventSummary。イベントでなければ `null`）・`article`（ArticleCard。記事でなければ `null`。一覧は本文 `blocks` を読まない）・`group`（`{ id, name, joinPolicy }`。グループの外は `null`）・`createdAt`・`editedAt`・`mine`・`canDelete`・`likeCount`・`liked`・`commentCount`・`repostCount`・`reposted`・`canRepost`。記事は `type: "article"`・`content: null`・`media: []`・`event: null`。詳細（GET `/api/posts/{id}`）の PostDetail は、`author` が UserListItem、`event` が EventDetail、`article` が ArticleDetail になり、ほかの項目は Post と同じ
 - **送り直し（`requestKey`。版1.11）**：返事が途切れて送り直しても、投稿が2つにならないようにする
   - `requestKey` は、画面が作る**小文字の16進32文字**。ない・`null` なら今までどおり（毎回新しく作る）。ほかの形（大文字・31文字や33文字・数・配列・空の文字など）は 400 `BAD_REQUEST`（本の 404・入力の 422 より先。401・409 `USER_CHANGED` はもっと先）
   - **本人の同じ番号の投稿があれば、ほかの確かめも画像の写しもせず、その投稿を 201 で返す**（中身が違っても同じ。比べない。間にグループを抜けていても同じ）。ほかの人の同じ番号は別の投稿。消したあとの同じ番号は、新しく作る
@@ -320,3 +320,4 @@ SNS アプリと同じ流れ。
 | 1.27 | 2026-12-31 | 記事の下書きの画面（#140）の反映：M-01 の「記事」で、外れたグループも引き継ぐ（4.1） |
 | 1.28 | 2027-01-01 | 投稿の前の確認の誤タップ防止（#145）：グループを外れたあとの確認の「投稿する」は、開いてから約0.4秒は押せない（5章） |
 | 1.29 | 2027-01-01 | 本番デプロイの結果（#155）：申告と違う大きさ・種類の動画を、本物の S3 が断ることを確かめた |
+| 1.30 | 2027-01-02 | 総点検の反映（#165）：4.2 の付けた本を色カード（表紙の画像は出さない。N-25）に修正（C-21）、6章の「テーブル（案）」を「テーブル」に更新（C-26）、7.2 の Post／PostDetail の返事の項目を `likeCount`・`liked`・`commentCount`・`repostCount`・`reposted`・`canRepost` を含めた完成形に更新（C-20） |
