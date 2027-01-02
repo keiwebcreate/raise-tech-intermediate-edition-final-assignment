@@ -258,13 +258,25 @@ const publication = computed(() =>
         </p>
         <ul v-else class="reviews">
           <li v-for="item in reviews" :key="item.user.id" class="review">
-            <UserAvatar :icon-url="item.user.iconUrl" :size="32" />
+            <RouterLink
+              :to="`/users/${item.user.username}`"
+              class="avatar"
+              tabindex="-1"
+              aria-hidden="true"
+            >
+              <UserAvatar :icon-url="item.user.iconUrl" :size="32" />
+            </RouterLink>
             <div class="body">
               <div class="by">
-                <RouterLink :to="`/users/${item.user.username}`">
+                <RouterLink :to="`/users/${item.user.username}`" class="name">
                   {{ item.user.displayName }}
                 </RouterLink>
-                <span class="text-medium-emphasis">@{{ item.user.username }}</span>
+                <RouterLink
+                  :to="`/users/${item.user.username}`"
+                  class="text-medium-emphasis username"
+                >
+                  @{{ item.user.username }}
+                </RouterLink>
                 <StarRating v-if="item.rating" :rating="item.rating" class="ml-auto" />
               </div>
               <p class="text">{{ item.review }}</p>
@@ -366,6 +378,11 @@ const publication = computed(() =>
   padding: 12px 16px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
+.avatar {
+  flex: none;
+  align-self: flex-start;
+  color: inherit;
+}
 .body {
   flex: 1;
   min-width: 0;
@@ -377,6 +394,13 @@ const publication = computed(() =>
   align-items: baseline;
   gap: 0 6px;
   font-size: 0.875rem;
+}
+.username {
+  color: inherit;
+  text-decoration: none;
+}
+.username:hover {
+  text-decoration: underline;
 }
 .text {
   margin: 2px 0 0;

@@ -323,7 +323,14 @@ async function remove() {
           <RouterLink :to="`/users/${post.author.username}`" class="name" data-test="author">
             {{ post.author.displayName }}
           </RouterLink>
-          <span class="muted">@{{ post.author.username }}</span>
+          <RouterLink
+            :to="`/users/${post.author.username}`"
+            class="muted username"
+            data-test="author-username"
+            @click.stop
+          >
+            @{{ post.author.username }}
+          </RouterLink>
           <template v-if="!detail">
             <RouterLink
               :to="`/posts/${post.id}`"
@@ -560,10 +567,12 @@ async function remove() {
 .muted {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
-.time {
+.time,
+.username {
   text-decoration: none;
 }
-.time:hover {
+.time:hover,
+.username:hover {
   text-decoration: underline;
 }
 .content {

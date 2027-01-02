@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import {
   mdiArrowLeft,
+  mdiClose,
   mdiFileDocumentEditOutline,
   mdiLogout,
   mdiPencilPlusOutline,
   mdiPlus,
 } from '@mdi/js'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth/authStore'
@@ -93,7 +94,13 @@ function composeFromFab() {
 }
 
 const drawer = ref(false) // M-08（スマホの引き出し）
+const drawerTrigger = useTemplateRef<HTMLButtonElement>('drawerTrigger')
 const loggingOut = ref(false)
+
+function closeDrawer() {
+  drawer.value = false
+  drawerTrigger.value?.focus({ preventScroll: true })
+}
 
 // 引き出しのフォロー数（screen-design.md 4章）。開くたびに読み、読めるまでと失敗のときは出さない
 const counts = shallowRef<UserProfile | null>(null)
@@ -248,6 +255,7 @@ async function logout() {
         </button>
         <button
           v-else-if="isMobile"
+          ref="drawerTrigger"
           type="button"
           class="open-drawer"
           aria-label="メニューを開く"
@@ -308,7 +316,17 @@ async function logout() {
 
     <v-navigation-drawer v-if="isMobile" v-model="drawer" temporary aria-label="アカウント">
       <div class="profile">
-        <UserAvatar :icon-url="drawerIconUrl" :size="48" />
+        <div class="drawer-head">
+          <UserAvatar :icon-url="drawerIconUrl" :size="48" />
+          <v-btn
+            :icon="mdiClose"
+            variant="text"
+            size="small"
+            aria-label="閉じる"
+            data-test="close-drawer"
+            @click="closeDrawer"
+          />
+        </div>
         <p class="display-name">{{ auth.user?.displayName }}</p>
         <p class="text-medium-emphasis">@{{ auth.user?.username }}</p>
         <p v-if="counts" class="counts">
@@ -536,6 +554,11 @@ html:has(.layout.mobile .bottom) {
 .profile {
   padding: 16px;
   overflow-wrap: anywhere;
+}
+.drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
 }
 .display-name {
   font-weight: 700;
