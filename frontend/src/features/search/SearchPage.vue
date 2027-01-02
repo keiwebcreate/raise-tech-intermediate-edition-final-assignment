@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import BookSearchTab from '@/features/books/BookSearchTab.vue'
 import HashtagSearchTab from '@/features/hashtags/HashtagSearchTab.vue'
 import UserSearchTab from '@/features/users/UserSearchTab.vue'
+import { trimContent } from '@/shared/text'
 
 // 検索の画面（S-08）。ここはタブと URL だけ
 const TABS = [
@@ -26,7 +27,7 @@ const tab = computed<Tab>((previous) =>
 // 探している言葉は URL に入れる（戻る・再読み込みでも同じ結果）。ほかの画面へ移る途中は null
 const query = computed(() => {
   if (route.name !== 'search') return null
-  return typeof route.query.q === 'string' ? route.query.q.trim() : ''
+  return typeof route.query.q === 'string' ? trimContent(route.query.q) : ''
 })
 
 // 言葉は、タブごとに別々に覚える（この画面を開いている間だけ）

@@ -145,7 +145,12 @@ async function logout() {
     await auth.logout()
     await router.push('/login')
   } catch (error) {
-    snackbar.show(toApiError(error).message)
+    const failure = toApiError(error)
+    snackbar.show(
+      (failure.status ?? 0) >= 500
+        ? 'ログアウトに失敗しました。時間をおいて再度お試しください'
+        : failure.message,
+    )
   } finally {
     loggingOut.value = false
   }

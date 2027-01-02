@@ -1,3 +1,4 @@
+import { hashtagNames } from '@/features/hashtags/hashtagText'
 import { countCharacters, hasVisibleCharacter, trimContent } from '@/shared/text'
 import type { SavedArticleDraft } from './articleDraftsApi'
 import type { ArticleBlock, ArticleBlockInput, ArticleDetail } from './articlesApi'
@@ -11,6 +12,7 @@ export const IMAGE_MAX = 10
 export const ITEM_MAX = 30
 export const HEADING_MAX = 100
 export const CAPTION_MAX = 100
+export const HASHTAG_MAX = 100
 
 export type BlockType = ArticleBlock['type']
 export const BLOCK_LABELS: Record<BlockType, string> = {
@@ -132,6 +134,13 @@ export function countBody(blocks: DraftBlock[]): number {
   return blocks.flatMap(blockTexts).reduce((total, text) => total + countCharacters(text), 0)
 }
 
+function articleHashtagText(blocks: DraftBlock[]): string {
+  return blocks
+    .filter((block) => block.type !== 'heading' && block.type !== 'image')
+    .flatMap(blockTexts)
+    .join('\n')
+}
+
 function blockError(block: DraftBlock): string | null {
   if (block.type === 'heading') {
     return countCharacters(trimContent(block.text)) > HEADING_MAX
@@ -175,8 +184,11 @@ export function validateArticle(
   })
 
   const blocksFailed = Object.keys(errors).some((key) => key.startsWith('blocks'))
-  if (!options?.draft && !blocksFailed && countBody(blocks) === 0) {
-    errors.blocks = '本文を入力してください'
+  if (!options?.draft && !blocksFailed) {
+    if (countBody(blocks) === 0) errors.blocks = '本文を入力してください'
+    else if (hashtagNames(articleHashtagText(blocks)).length > HASHTAG_MAX) {
+      errors.blocks = `ハッシュタグは1つの記事に${HASHTAG_MAX}個までです`
+    }
   }
   return errors
 }

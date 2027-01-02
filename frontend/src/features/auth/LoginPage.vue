@@ -12,7 +12,9 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const input = reactive({ email: '', password: '' })
-const { errors, message, submitting, submit } = useForm()
+const { errors, message, submitting, submit } = useForm({
+  serverErrorMessage: 'ログインに失敗しました。時間をおいて再度お試しください',
+})
 
 function onSubmit() {
   return submit(

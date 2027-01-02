@@ -155,15 +155,15 @@ function showNew() {
       </v-tab>
     </v-tabs>
 
-    <div v-if="isDesktop" class="composer">
-      <PostForm />
-    </div>
-
     <section id="timeline-tabpanel" role="tabpanel" :aria-labelledby="`timeline-tab-${tab}`">
       <div v-if="count > 0" class="new">
         <v-btn variant="tonal" color="primary" block data-test="new-posts" @click="showNew">
           新しい投稿 {{ count >= 100 ? '100件以上' : `${count}件` }}
         </v-btn>
+      </div>
+
+      <div v-if="isDesktop" class="composer">
+        <PostForm />
       </div>
 
       <v-skeleton-loader v-if="status === 'loading'" type="list-item-avatar-three-line@3" />

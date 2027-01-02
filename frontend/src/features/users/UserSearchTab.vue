@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useFollowStore } from '@/features/follows/followStore'
 import UserListItem from '@/features/follows/UserListItem.vue'
 import { useAutoSearch } from '@/features/search/useAutoSearch'
@@ -27,12 +29,14 @@ async function fetchPage(cursor: string | null): Promise<CursorPage<FoundUser>> 
 const { items, status, error, loadingMore, moreError, hasMore, load, loadMore, reset } =
   useCursorList<FoundUser>(fetchPage)
 
-// サーバーと同じ順で、前後の空白と先頭の @ を1つ取る
-const normalize = (text: string) => trimContent(trimContent(text).replace(/^[@＠]/, ''))
+// 空・上限の判定と0件表示では、サーバーと同じ順で空白と先頭の @ を1つ取る
+const stripOneAt = (text: string) => trimContent(trimContent(text).replace(/^[@＠]/, ''))
+const displayQuery = computed(() => stripOneAt(props.query ?? ''))
 
 const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
   query: () => props.query,
-  normalize,
+  normalize: trimContent,
+  measure: stripOneAt,
   maxLength: 50,
   onSearch: (text) => emit('search', text),
   load: () => void load(),
@@ -81,7 +85,7 @@ const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
         class="text-center text-medium-emphasis pa-8 none"
         role="status"
       >
-        「{{ query }}」に一致するユーザーは見つかりませんでした
+        「{{ displayQuery }}」に一致するユーザーは見つかりませんでした
       </p>
       <!-- 解除しても行は消さない（押し間違えても、その場でやり直せる） -->
       <ul v-else class="users">
