@@ -1,4 +1,4 @@
-# 監視（docs/infrastructure.md 8章）。大事な所だけ、CloudWatch アラーム → SNS → メール
+# 監視（docs/infrastructure.md 3.1）。大事な所だけ、CloudWatch アラーム → SNS → メール
 # Rails のログは JSON ではなく重要度の文字も出ないので、ログを数えるアラームは作らない
 
 resource "aws_sns_topic" "alerts" {

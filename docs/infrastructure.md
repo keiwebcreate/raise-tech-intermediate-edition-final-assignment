@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.12 |
+| 版 | 1.13 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.2 はサーバーの環境構築で分かったことの反映） |
 | リージョン | シドニー（ap-southeast-2）。**東京は使わない**（組織の設定で断られる） |
@@ -102,9 +102,21 @@ flowchart LR
 | S3（画像・動画用） | 投稿・記事の画像、動画、アイコン、本の表紙 | 非公開のバケット1つ。`tmp/` は1日で自動で消す（[database-design.md](database-design.md) の S3 のキー）。動画を画面から直接送るため、CloudFront の住所からの PUT を CORS で許す |
 | IAM | 権限の管理 | タスク実行ロールとタスクロールを分ける（6.2） |
 | Systems Manager Parameter Store | 秘密の情報の保管 | `SecureString`（暗号化して保存）。ECS が起動時にコンテナの環境変数へ入れる |
-| CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、RDS の空き容量・CPU、Fargate のメモリーを見張る。ECS のタスクの数そのものは有料の機能（Container Insights）が要るので、常時1タスクのこのアプリでは正常なターゲットの数で同じことを見る |
+| CloudWatch | ログ・監視 | `awslogs` で標準出力を送り14日保存。ALB の 5xx・正常なターゲットの数、RDS の空き容量・CPU、Fargate のメモリーを見張る（詳細は 3.1）。ECS のタスクの数そのものは有料の機能（Container Insights）が要るので、常時1タスクのこのアプリでは正常なターゲットの数で同じことを見る |
 | SNS | 知らせ | アラームの知らせの通り道。トピック1つ。**メールは `alert_email` を書いたときだけ送る**（初めは空。ユーザーの決定。2027-01-01）。メールアドレスは Terraform の変数で渡し、Git には書かない |
 | AWS Budgets | 料金の見張り | **初めは作らない**（Terraform の変数 `create_budget` の初期値は `false`。ユーザーの決定）。`true` にすると、月 20 USD の 50%・80% でメール（8章）。`true` にするときは `alert_email` も要る |
+
+### 3.1 監視アラーム（A1〜A5）
+
+CloudWatch アラームは `terraform/monitoring.tf` で次の5つを作り、発報時は SNS トピック（`hontomo-alerts`）へ送る（メールは `alert_email` を指定したときだけ購読を作る）。
+
+| ID | アラーム名 | 作成段階 | メトリクス | 集計 | 期間×継続回数 | しきい値 | 欠測時の扱い |
+|---|---|---|---|---|---|---|---|
+| A1 | `hontomo-A1-alb-5xx` | 段階1 | `AWS/ApplicationELB` の `HTTPCode_Target_5XX_Count`＋`HTTPCode_ELB_5XX_Count`（`FILL(..., 0)` で合計） | `Sum` | 5分×1回 | 5回以上（`>= 5`） | `notBreaching` |
+| A2 | `hontomo-A2-no-healthy-task` | 段階2 | `AWS/ApplicationELB` の `HealthyHostCount`（`FILL(raw, 0)` で欠測を0補完） | `Minimum` | 1分×5回連続 | 1未満（`< 1`） | `breaching` |
+| A3 | `hontomo-A3-rds-free-storage` | 段階1 | `AWS/RDS` の `FreeStorageSpace` | `Minimum` | 5分×1回 | 2 GiB 未満（`< 2,147,483,648` バイト） | `notBreaching` |
+| A4 | `hontomo-A4-rds-cpu` | 段階1 | `AWS/RDS` の `CPUUtilization` | `Average` | 5分×3回連続（15分） | 80%以上（`>= 80`） | `notBreaching` |
+| A5 | `hontomo-A5-task-memory` | 段階2 | `AWS/ECS` の `MemoryUtilization` | `Average` | 1分×5回連続（5分） | 85%以上（`>= 85`） | `notBreaching` |
 
 ---
 
@@ -199,7 +211,7 @@ flowchart LR
 - `db:prepare` は「なければ作る、あれば新しい migration だけ当てる」ので、毎回の起動で流してよい。手元で、本番の設定のまま3つの DB と表ができ、2回目は何もしないことを確かめた（12章 #1）
 - DB の名前・ユーザー名・パスワードの環境変数は、Rails のアプリの名前から決まる。`backend/` に `rails new` するとアプリの名前が `backend` になってしまうので、**`rails new backend --name hontomo ...`** で作る。こうすると `hontomo_production`（と `_cache`・`_queue`）・ユーザー名 `hontomo`・`HONTOMO_DATABASE_PASSWORD` になることを確かめた（12章 #9）
 - DB を作るので、Rails がつなぐユーザーには DB を作る権限が要る。RDS のマスターユーザー（名前は `hontomo`。上の `database.yml` の本番のユーザー名と同じ）を使う。アプリ専用の弱い権限のユーザーに分けるのは、上級編で考える
-- DB の形を変える更新（migration）の前に、RDS のスナップショット（その時点の写し）を手で取る。ECS のロールバックでは DB は戻らない
+- DB の形を変える更新（migration）の前に、RDS のスナップショット（その時点の写し）を手で取る。ECS のロールバックでは DB は戻らない（承認済み AWS 環境での取得・`available` 確認・失敗時停止・削除手順は [デプロイの手順 3.1](deployment.md#31-稼働中の環境で-db-の形を変える更新migrationを行うとき)）
 
 ### 7.2 文字コードと照合順序
 
@@ -234,7 +246,7 @@ flowchart LR
 | 大きさ | `db.t4g.micro`（2 vCPU・1 GB。CPU は Arm）・20 GB gp3・Single-AZ（ユーザーの決定） |
 | バックアップ | 自動バックアップ7日（N-41） |
 | 接続の数 | Puma のスレッド3本と Solid Queue の4つのプロセスが、3つの DB につなぐ。RDS のつなげる上限はメモリから決まる。版1.12：本番では、上限60のうち10（点検のタスクの接続も入った、その時点の数。12.1） |
-| 片付け | **`terraform destroy` のときは、スナップショットを残さない**（ユーザーの決定。最後の写しを取らない `skip_final_snapshot = true`、自動バックアップも一緒に消す）。destroy すると DB のデータはすべて消え、次に作るときは空の DB から始まる。残しておくとその分の保管料がかかり続けるので、残さない |
+| 片付け | **`terraform destroy` のときは、スナップショットを残さない**（ユーザーの決定。最後の写しを取らない `skip_final_snapshot = true`、自動バックアップも一緒に消す）。destroy すると DB のデータはすべて消え、次に作るときは空の DB から始まる。残しておくとその分の保管料がかかり続けるので、残さない。なお `terraform/rds.tf` の自動片付けでは手動スナップショットは消えないため、migration 前に手動スナップショットを取った場合は復旧不要と判断した時点または撤収時に手動で削除し、残存0件を確かめる（[デプロイの手順 6章](deployment.md#6-消す確かめたらその日のうちに)） |
 
 ---
 
@@ -263,13 +275,12 @@ flowchart LR
 
 詳しいコマンドは [デプロイの手順](deployment.md) にある（PC の PowerShell 7 から流すスクリプトは `deploy/`。10章）。AWS の部品は Terraform で作り、アプリのビルド・イメージの登録・S3 への配置は分けて流す。
 
-1. VPC・サブネット・経路・セキュリティグループ、RDS（パラメータグループ・DB サブネットグループ）、S3 の2バケット、ECR、IAM ロール、Parameter Store、ログの置き場を作る
-2. Rails のイメージを作って ECR に登録する。ffprobe・libvips がコンテナで動くことを確かめる
-3. 登録したイメージを指す ECS のタスク定義とサービスを作り、ALB の `ip` 型のターゲットグループへ 3000 番でつなぐ。ECR にイメージがないまま最初のタスクを起動しないよう、作る段階を分ける
-4. コンテナの起動時に `db:prepare` が DB を作り、表を作る（7.1）
-5. CloudFront に S3・ALB のオリジン、ビヘイビア、OAC、画面の URL の書き換え、ALB への秘密のヘッダーを設定する。画像・動画用の S3 の CORS に CloudFront の住所を入れる
-6. Vue を Node.js 26 でビルドし、`dist/` を画面用の S3 に置く。静的ファイルを先に、`index.html` を最後に置き（`Cache-Control: no-cache` を付ける。5章）、CloudFront のキャッシュを消す。前の画面が使うハッシュ付きのファイルは、すぐには消さない
-7. 確かめる：ログイン・トークンの更新・ログアウト・投稿・画像と動画の送信と表示・画面の URL を直接開く・再読み込み・API のエラーの返事・決まった時刻の仕事が動くこと・ALB や Fargate へ直接つなぐと断られること・監視とログ・Rails → RDS が暗号化されていること
+1. **段階1（`terraform apply`：`image_digest` 空）**：VPC・サブネット・経路・セキュリティグループ、RDS（パラメータグループ・DB サブネットグループ）、S3 の2バケット（画像・動画用の CORS を含む）、ECR、ALB、CloudFront（オリジン・ビヘイビア・OAC・CloudFront Functions・ALB への秘密のヘッダー）、IAM ロール、Parameter Store、ECS クラスター・ログの置き場、監視アラーム A1・A3・A4・SNS トピックなど、**ECS タスク定義・サービスとアラーム A2・A5 以外のすべて**を作る
+2. **イメージの登録（`deploy/deploy-backend.ps1`）**：Rails のイメージを作ってコンテナの中身（ffprobe・ffmpeg・libvips・RDS の証明書）を確かめ、ECR に登録して digest を `terraform/image.auto.tfvars` に書く
+3. **段階2（`terraform apply`：`image_digest` 指定）**：登録したイメージを指す ECS のタスク定義とサービス、および監視アラーム A2・A5 を作り、ALB の `ip` 型のターゲットグループへ 3000 番でつなぐ。ECR にイメージがないまま最初のタスクを起動しないよう、作る段階を分ける
+4. コンテナの起動時に `db:prepare` が DB を3つ作り、表を作る（7.1）
+5. **画面の配置（`deploy/deploy-frontend.ps1`）**：Vue を Node.js 26 でビルドし、`dist/` を画面用の S3 に置く。静的ファイルを先に、`index.html` を最後に置き（`Cache-Control: no-cache` を付ける。5章）、CloudFront のキャッシュを消す。前の画面が使うハッシュ付きのファイルは、すぐには消さない
+6. **確かめる**：ログイン・トークンの更新・ログアウト・投稿・画像と動画の送信と表示・画面の URL を直接開く・再読み込み・API のエラーの返事・決まった時刻の仕事が動くこと・ALB や Fargate へ直接つなぐと断られること・監視とログ・Rails → RDS が暗号化されていること（[デプロイの手順 4章](deployment.md#4-本番の確認pc)）
 
 更新に失敗したら、API は前の正常なイメージを指すタスク定義へ戻し、画面は直前の変更を取り消す PR をマージして、もう一度 `deploy/deploy-frontend.ps1` を流して戻す（[デプロイの手順](deployment.md) 8章）。DB の変更は ECS のロールバックでは戻らないので、前のアプリでも動く形にするか、スナップショットから戻すかを別に判断する。
 
@@ -309,11 +320,11 @@ flowchart LR
 13. 秘密の値は3つ（DB のパスワード・JWT の鍵・`SECRET_KEY_BASE`）を Parameter Store に入れ、Terraform がその場で作って書き込むだけにする（state に残さない）。Rails の credentials（`master.key`）は使わない
 14. Rails の `assume_ssl`・`force_ssl` は初期のまま有効（Cookie に Secure が自動で付く）
 15. ログは Rails の初期のまま標準出力。CloudWatch Logs に14日保存
-16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。動かしている間に migration で DB の形を変えるときは、その前に手でスナップショットを取る（destroy のときは残さない。7.4）
+16. RDS は 20 GB gp3・自動バックアップ7日・保存するデータの暗号化。動かしている間に migration で DB の形を変えるときは、その前に手でスナップショットを取り、不要になった時点または撤収時に手動で削除して残存0件を確かめる（7.4・[デプロイの手順 3.1](deployment.md#31-稼働中の環境で-db-の形を変える更新migrationを行うとき)）
 17. 画像・動画用の S3 は `tmp/` を1日で消す・CloudFront の住所からの PUT を CORS で許す（SNS アプリと同じ）
 18. CloudFront のビヘイビアは5章のとおり（`/api/*` はキャッシュしない・`/assets/*` は長く・`index.html` は短く・Vue Router の URL は CloudFront Functions で書き換え）→ 版1.7：`index.html` 専用のビヘイビアは作らず、`Cache-Control: no-cache` で行う（5章）
-19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ。細かい数字は運用設計で決める）→ 版1.7：予算は初めは作らない（8章）→ 版1.11：メールは `alert_email` を書いたときだけ
-20. ビルド・デプロイを流す場所は、デプロイのときに決める（10章。今の案は PC のスクリプト）
+19. 監視は CloudWatch のアラーム＋SNS のメール＋AWS Budgets（SNS アプリと同じ）→ 版1.7：予算は初めは作らない（8章）→ 版1.11：メールは `alert_email` を書いたときだけ → 版1.13：アラーム A1〜A5 のしきい値・期間・作成段階は `terraform/monitoring.tf` で確定済み（3.1）
+20. ~~ビルド・デプロイを流す場所は、デプロイのときに決める~~ → **確定**：自分の PC から PowerShell 7 のスクリプト（`deploy/`）で流す（10章。2027-01-01、ユーザーの決定）
 
 ---
 
@@ -428,3 +439,4 @@ ffprobe（動画の確認）は、そのあとの動画の実装（#116）で開
 | 1.10 | 2027-01-01 | デプロイの手順書とスクリプト（#149）：手順書 [deployment.md](deployment.md) と `deploy/` を足した（9章）。流す場所は自分の PC の PowerShell 7（10章。ユーザーの決定）。画面の戻し方は、変更を取り消す PR と再デプロイ（9章） |
 | 1.11 | 2027-01-01 | `terraform.tfvars` なしでデプロイできるようにした（#153。ユーザーの決定）：`alert_email` は初めは空で、空ならメールの登録を作らない（3章・8章・11章の19） |
 | 1.12 | 2027-01-01 | 本番デプロイの結果（#155）：12.1 に、確かめたこと・かかった時間・まだ確かめていないことを書いた。4章・5章・7章・8章・10章・12章の「未計測」「デプロイのときに」を実測に直した |
+| 1.13 | 2027-01-02 | 総点検の反映（#162）：3.1 に監視アラーム A1〜A5 の詳細一覧を追記し 11章 #19・#20 を確定済みに更新、9章を段階1・段階2の実物の2段階デプロイ手順に修正、7.1・7.4・11章 #16 に migration 前の手動スナップショット取得・削除手順（`deployment.md`）への相互参照を追記 |

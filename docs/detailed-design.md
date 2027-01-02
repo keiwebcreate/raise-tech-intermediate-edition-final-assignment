@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.41 |
+| 版 | 1.42 |
 | 状態 | 版1.0 は**確定**（2026-12-20、ユーザーの確認済み）。版1.1（機能ごとの API に合わせた直し・11章・12章）も**確定**（2026-12-21、ユーザーの確認済み）。版1.2 は画面の CI の反映、版1.3 は仕様書の確認と必須のチェックの反映、版1.4 は認証のサーバーの実装の反映、版1.8 は投稿・タイムラインのサーバーの実装の反映、版1.9 はフォローのサーバーの実装の反映、版1.10 は投稿へのいいねのサーバーの実装の反映、版1.11 は投稿の画像の実装の反映、版1.12 はコメントのサーバーの実装の反映、版1.13 はプロフィールの編集・アイコン・投稿の一覧のサーバーの実装の反映、版1.14 はユーザー検索のサーバーの実装の反映、版1.15 はハッシュタグのサーバーの実装の反映、版1.16 はイベントの申し込みのサーバーの実装の反映、版1.17 はグループのサーバーの実装の反映 |
 | もとにした文書 | [requirements.md](requirements.md) 1.6・[features.md](features.md) 1.3・[screen-design.md](screen-design.md) 1.2・[database-design.md](database-design.md) 1.1・[tech-stack.md](tech-stack.md) 1.1・[infrastructure.md](infrastructure.md) 1.0（この詳細設計に合わせて、それぞれ 1.7・1.4・1.3・1.2・1.2・1.1 に直した） |
 | イシュー | #17（版1.0）・#19（版1.1）・#23（版1.2）・#25（版1.3）・#27（版1.4） |
@@ -98,10 +98,10 @@
 | 503 | `BOOK_SEARCH_UNAVAILABLE` | NDL サーチが止まっている・遅い・断られた（7章）。文言は「今は本を探せません。時間をおいて再度お試しください」（[book.md](features/book.md) 6章） |
 | 500 | `INTERNAL_ERROR` | 思っていなかった失敗。画面は `message` を使わず、その操作の文言（「保存に失敗しました。時間をおいて再度お試しください」など。各機能定義書の「エラーのとき」）を出す。返事が届かないとき（通信の失敗）は「通信に失敗しました。時間をおいて再度お試しください」（[screen-design.md](screen-design.md)） |
 
-- いくつもの条件に当てはまるときは、**次の順番**で確かめ、最初に当てはまったものを返す。① 403（CSRF）・401（ログイン）→ ② 409 `USER_CHANGED`（4.3）→ ③ 400（URL・問い合わせの形）→ ④ 404（ない・見てはいけない・他人のもの）→ ⑤ 何回呼んでも同じ操作で「もうそうなっている」なら何もせず 200（もう申し込んでいる・もうメンバー など）→ ⑥ 残りの 409（今の状態のせいでできない）→ ⑦ 422（入力の誤り）。request spec はこの順で期待する状態コードを決める（例：もう申し込んでいる人が締め切りのあとに申し込んだら 200、締め切りのあとに開催者が申し込んだら 409）
+- いくつもの条件に当てはまるときは、**次の順番**で確かめ、最初に当てはまったものを返す。① 403（CSRF）・401（ログイン）→ ② 409 `USER_CHANGED`（4.3）→ ③ 400（URL・問い合わせの形）→ ④ 404（ない・見てはいけない・他人のもの）→ ⑤ 何回呼んでも同じ操作で「もうそうなっている」なら何もせず 200（もう申し込んでいる・もうメンバー など）→ ⑥ 残りの 409（今の状態のせいでできない）→ ⑦ 422（入力の誤り）。request spec はこの順で期待する状態コードを決める（例：もう申し込んでいる人が締め切りのあとに申し込んだら 200、締め切りのあとに開催者が申し込んだら 409）。ただし例外として、記事の下書きの作成（POST `/api/articles/drafts`）だけは、入力の誤り 422 のあとに件数上限 409（`DRAFT_LIMIT_REACHED`）を返す（[article.md](features/article.md) 7.1）
 - 版1.20：投稿・コメントを作る `requestKey`（[post.md](features/post.md) 7.2・[comment.md](features/comment.md) 7章）の形の誤りは ③ の 400。同じ番号のものがあるときの 201 は、投稿では ③ のすぐあと、コメントでは投稿がない 404（④）のあとに返す（返信先の 404・422 より先）
 - 版1.20：**検索の言葉はログに残さない**。`config.filter_parameters` で、名前がちょうど `q` の項目だけを隠す（URL の問い合わせにも効く。`:q` と書くと `sequence` など q を含む名前がすべて隠れるので、`/\Aq\z/`）。SQL の行は `debug` のときだけ出るので、対象にしない
-- 版1.21：**イベントの題名と会場はログに残さない**。`filter_parameters` に `/\Aevent\.(title|venue)\z/`（承認制のグループのイベントも通る。ログに書く時点ではどのグループか分からないので、外のイベントも隠す。本の題名など、`event` の中でない `title` は残る）
+- 版1.21（版1.42 で記事の項目を反映）：**イベントの題名と会場、記事の題名と本文はリクエストパラメータのログに残さない**。`config/initializers/filter_parameter_logging.rb` の `filter_parameters` で、`/\Aevent\.(title|venue)\z/` に加え、パラメータ名が `title`・`blocks` と完全一致する項目（`/\Atitle\z/`・`/\Ablocks\z/`。承認制のグループのイベントや記事・下書きがログに残らないようにするため。手入力の本作成の `title` も含まれるが、`subtitle` などの類似名や SQL ログは対象外）をリクエストパラメータのログから伏せる
 - **入力の誤りは 422**（Rails の決まり `:unprocessable_content` に合わせる）。SNS アプリ（Spring Boot）は 400 だったので、ここが前と違う
 - 409 と 422 の分け方：**同じ入力を送り直したら通ることがあるか**で分ける。文字数の誤りは何度送ってもだめなので 422、締め切りは状態のせいなので 409
 - Rails の例外は `ApplicationController` の `rescue_from` で、この形にそろえる（`ActiveRecord::RecordNotFound` → 404、`ActionController::ParameterMissing` → 400、自分で作るエラーのクラス → 409 など）
@@ -298,7 +298,7 @@
 | `myRole` | string? | `host`（開催者）・`participating`（参加予定）・`waiting`（キャンセル待ち）。申し込んでいなければ `null` |
 | `myWaitingNumber` | number? | キャンセル待ちの何番目か |
 
-**EventDetail**（投稿の詳細と、申し込み・取り消しの返事）＝ EventSummary に、`onlineUrl`（オンラインのイベントの開催者・参加者だけ）と `participantsPreview`（参加者のアイコン用。UserSummary を5人まで）を足す
+**EventDetail**（投稿の詳細と、申し込み・取り消し・中止〈POST `/api/posts/{id}/event_cancellation`〉の返事）＝ EventSummary に、`onlineUrl`（オンラインのイベントの開催者・参加者だけ）と `participantsPreview`（参加者のアイコン用。UserSummary を5人まで）を足す
 
 - `onlineUrl` があるのは **EventDetail だけ**。一覧と Post の中の EventSummary には、開催者が見ても入れない（POST・PATCH の返事も EventSummary）。見せない人への返事は、値を `null` にするのではなく、キーごと出さない
 - `participantsPreview` は**参加者だけ**を申し込んだ順に5人まで（開催者とキャンセル待ちの人は入れない）
@@ -460,7 +460,7 @@ end
 | axios の設定 | `xsrfCookieName: 'XSRF-TOKEN'`（axios の初期値のまま）・**`xsrfHeaderName: 'X-CSRF-Token'`**（axios の初期値は `X-XSRF-TOKEN` なので変える）。同じオリジンなので、axios が POST・PUT・PATCH・DELETE に自動で付ける |
 | 渡す時期 | すべての返事の `after_action` で新しい値にする。ただし **401 で止まった返事には付かない**（`before_action` で止まると `after_action` が動かない。9章 #2）。そこで、**ログインの要らない GET `/api/auth/csrf`（204）**を作り、画面は**起動したとき**に1回呼ぶ（新規登録・ログインの最初の POST のため） |
 | 断られたとき | 403 `CSRF_TOKEN_INVALID` の返事にも新しい `XSRF-TOKEN` が付く。axios は**1回だけ**そのまま送り直す。2回目も 403 なら、画面に `message` を出す |
-| 取り替える時期 | **ログイン・新規登録・ログアウト**のときに `reset_csrf_token(request)` で取り替える（ログインの前に盗まれたトークンを使えなくする）。前のトークンは 403 になる |
+| 取り替える時期 | **ログイン・新規登録・ログアウト・退会（POST `/api/auth/withdraw`）**のときに `reset_csrf_token(request)` で取り替える（ログインの前に盗まれたトークンや退会前のトークンを使えなくする）。前のトークンは 403 になる |
 | 送り元の確かめ | `Origin` ヘッダーがあれば、`https://{Host}` と同じでなければ 403。**本番は `assume_ssl` が要る**（HTTP として扱うと `http://` と比べて 403 になる。9章 #2）。**開発の Vite の proxy は `changeOrigin: false`** にする（`true` だと Host が Rails の住所に変わり、`http://localhost:5175` の Origin と合わずに 403。9章 #2）。本番は CloudFront が利用者の Host を ALB へ渡すこと（オリジンリクエストポリシー `Managed-AllViewerAndCloudFrontHeaders-2022-06`）が前提。版1.41：本番で、ブラウザからの投稿の POST が 201 で通った（[infrastructure.md](infrastructure.md) 12.1） |
 | GET・HEAD | 確かめない（GET でものを変える API を作らない） |
 | テスト | `config/environments/test.rb` は初期のまま `allow_forgery_protection = false`（ふつうの request spec ではトークンを付けない）。CSRF の spec だけ `ApplicationController.allow_forgery_protection = true` にして確かめる（9章 #2 の16の例） |
@@ -549,8 +549,8 @@ end
 | クラス | 置き場所 | 役目 | 呼ぶ所 | 必ず書くテスト |
 |---|---|---|---|---|
 | `EventParticipationService` | `app/services/` | 申し込み・取り消し・繰り上げ・中止（5.2）。版1.18：中止まで作った。定員と締め切りの変更は `EventChange`。版1.21：グループの投稿は、申し込む前にメンバーかを確かめ直す。退会でまとめて取り消す `withdraw_all(user:, events:)`（`Event.applied_by` が対象）。版1.22：承認制に変えるときの `withdraw_non_members(group:)`（版1.29：`locked_posts:` に、呼ぶ側がロックした投稿を渡せる）。版1.26：通知（#7〜#9・#12・#13）を作る。投稿の行を共有ロックしてから、イベントをロックする（5.2） | イベントの API・ほかのサービス | **同時の申し込み**（9章 #5 の形）・繰り上げが1回だけ・締め切りのあとは繰り上げない・定員を参加者の数より減らせない |
-| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。版1.26：終わっていないイベントの投稿なら、先にイベントをロックして中止の通知（#12。`post_id` なし）を作る。版1.31：S3 のキーは `PostFileKeys`（投稿の画像・動画と記事の画像。グループの削除・退会も同じ）。ほかは、それぞれの機能を作るときに足す | 投稿の削除の API・退会（グループの削除は、同じ順を `GroupDeletionService` の中で行う） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
-| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。版1.26：中の終わっていないイベントを id の順にロックして中止の通知（#12）を作り、メンバーに削除の通知（#16）を作る。版1.31：中の記事の画像も消す。版1.33：そのグループに出す予定の下書きは、DB の `SET NULL` で自分のタイムラインに戻る。下書きの中身と画像は変えない） | グループの削除の API・退会 | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。中のイベントの申し込み者に中止の通知・メンバーに削除の通知（版1.26）。下書きは自分のタイムラインに戻る（版1.33） |
+| `PostDeletionService` | `app/services/` | 投稿の削除（[database-design.md](database-design.md) 7.2 の「投稿」の①〜⑥）。版1.8：今は本人の投稿の行をロックして消すだけ。版1.10：いいねは DB の連鎖削除で消える。版1.11：画像のキーを集めて消し、確定のあとに S3 のファイルを消す（④〜⑥の画像の分）。版1.12：投稿の行をロックしたあと、`CommentTreeDeleter` でコメントを先に消す。版1.22：本人か、グループの管理者が消せる（id だけでロックしてから確かめる）。版1.25：READ COMMITTED にして、投稿の行のロックのあと、中止の通知以外を消す（`Notification.delete_for_posts`）。版1.26：終わっていないイベントの投稿なら、先にイベントをロックして中止の通知（#12。`post_id` なし）を作る。版1.31：S3 のキーは `PostFileKeys`（投稿の画像・動画と記事の画像。グループの削除・退会も同じ） | 投稿の削除の API（グループの削除は `GroupDeletionService`、退会は `AccountDeletionService` がそれぞれ自分で順番をまとめて消す） | イベントの中止の通知が残る・ほかの通知は消える・16段の返信も消せる・S3 のキーを集める |
+| `GroupDeletionService` | `app/services/` | グループの削除（7.2 の「グループ」。版1.22：投稿の行を id の順にロックし、コメントを消し、画像のキーを集めて、グループを消す。版1.25：中の投稿の通知のうち中止の通知以外を、コメントより先に1回で消す。版1.26：中の終わっていないイベントを id の順にロックして中止の通知（#12）を作り、メンバーに削除の通知（#16）を作る。版1.31：中の記事の画像も消す。版1.33：そのグループに出す予定の下書きは、DB の `SET NULL` で自分のタイムラインに戻る。下書きの中身と画像は変えない） | グループの削除の API（退会は `AccountDeletionService` が自分で順番をまとめて消す） | 管理者だけ・深い返信も消える・画像のキーが漏れない・途中の失敗で何も消えない。中のイベントの申し込み者に中止の通知・メンバーに削除の通知（版1.26）。下書きは自分のタイムラインに戻る（版1.33） |
 | `AccountDeletionService` | `app/services/` | 退会（7.2 の「退会」）。版1.28（#107）：READ COMMITTED の、いちばん外側のトランザクション。全体をクエリキャッシュなしにする。[database-design.md](database-design.md) 6.1 の10 の順でロックし、増えていたら・`Deadlocked` なら最初からやり直す（合わせて3回まで）。消すあとで `withdraw_all` を呼ぶ（5.2）。版1.29：ロックするグループと投稿に、自分がリポストしたものも入れる。版1.33：ロックするグループに下書きが指すグループを足し、`users` のあとで下書きを id の順にロックして画像のキーを集める | 退会の API | パスワード違いで何も消えない・途中の失敗で何も消えない・**本人のコメントに付いた他人の返信も消える**（要件 6.1 #22）・申し込んでいたイベントで繰り上げが起きる・`users` を指す表が増えたら落ちる・同時の操作（12通り） |
 | `AccountDeletionPreview` | `app/services/` | 退会の下見（消えるグループ・中止になるイベント・取り消しになる申し込みを読むだけ。版1.28。3.7） | 退会の下見の API | ほかの人のものが入らない・SQL の本数がグループやイベントの数によらない |
 | `WithdrawalPassword` | `app/services/` | 退会のパスワードの確かめ。失敗は `LoginAttemptLimiter` でログインと一緒に数える。bcrypt はトランザクションの外（版1.28） | 退会の API | 429 のときは bcrypt をしない・文字でない値・NUL 文字 |
@@ -685,9 +685,9 @@ class EventParticipationService
 
   # いくつものイベントは、id の小さい順にまとめてロックする（別の取り消しと待ち合わないように。database-design.md 6.1）。
   # 先に、そのイベントの投稿を id の小さい順に共有ロックする。JOIN したままロックしない（行の順番が決まらないため）
-  def self.lock_events(ids)
-    post_ids = Event.where(id: ids).pluck(:post_id)
-    posts = Post.where(id: post_ids).order(:id).lock("FOR SHARE").index_by(&:id)
+  # 投稿をもうロックしてあるときは posts に渡す
+  def self.lock_events(ids, posts: nil)
+    posts ||= Post.where(id: Event.where(id: ids).pluck(:post_id)).order(:id).lock("FOR SHARE").index_by(&:id)
     Event.where(id: ids).order(:id).lock.to_a.each { |event| event.association(:post).target = posts[event.post_id] }
   end
 
@@ -757,7 +757,7 @@ class Post < ApplicationRecord
 end
 ```
 
-- 版1.21（#86）：`LEFT JOIN` でなく `EXISTS` にした（`visible_to(…).lock` で `groups` の行まで排他ロックがかからないように。[database-design.md](database-design.md) 5.1）。投稿を読む所は必ずここを通す。通らないのは、本人の投稿だけを読む所（送り直し・編集・削除）と、行のロックだけの所（コメントの削除）
+- 版1.21（#86）：`LEFT JOIN` でなく `EXISTS` にした（`visible_to(…).lock` で `groups` の行まで排他ロックがかからないように。[database-design.md](database-design.md) 5.1）。投稿を読む所は必ずここを通す。通らないのは、本人の投稿だけを読む所（送り直し・編集）、グループの管理者による削除も含む投稿の削除（`PostDeletionService`：id ロック後に本人または管理者を確認）、イベントの複製（`EventCopy`：本人のイベントのみ SQL 条件で取得）、行のロックだけの所（コメントの削除）であり、いずれも権限確認を行うため公開範囲の漏れはない
 - 値は必ず `:me` のように**名前で渡す**（N-26。文字のはめ込みで SQL を作らない）
 - 詳細・コメント・いいね・申し込みなど、**1件を触る API はすべて `Post.visible_to(current_user).find_by(id:)` で探す**。見てはいけなければ `RecordNotFound` → 404（2.5）
 - 本棚は `BookshelfEntry.visible_to(user)`（`is_public = TRUE OR user_id = :uid`）。オンラインの URL は Alba のクラスの中で、開催者・参加者のときだけキーを足す（3.4）
@@ -795,20 +795,24 @@ end
 
 ## 6. 決まった時刻の仕事（[tech-stack.md](tech-stack.md) 5章・[notification.md](features/notification.md) 4.4 の持ち越し）
 
-| 仕事 | クラス | いつ | 消すもの |
+| 仕事 | クラス・コマンド | いつ | 消すもの |
 |---|---|---|---|
-| 古い通知を消す（NT-05） | `DeleteOldNotificationsJob` | **毎日 3:00（日本時間）** | `created_at` が90日より前の通知 |
-| 期限の切れたリフレッシュトークンを消す | `DeleteExpiredRefreshTokensJob` | **毎日 3:10（日本時間）** | `expires_at` が今より前の行（取り消した行も、期限までは残す。使い回しの検知に使うため。[authentication.md](features/authentication.md) 7.1） |
+| 古い通知を消す（NT-05） | `DeleteOldNotificationsJob`（アプリ独自） | **毎日 3:00（日本時間）** | `created_at` が90日より前の通知 |
+| 期限の切れたリフレッシュトークンを消す | `DeleteExpiredRefreshTokensJob`（アプリ独自） | **毎日 3:10（日本時間）** | `expires_at` が今より前の行（取り消した行も、期限までは残す。使い回しの検知に使うため。[authentication.md](features/authentication.md) 7.1） |
+| Solid Queue 自身の完了ジョブ記録を掃除する | `SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)`（Solid Queue 標準コマンド） | **毎時 12分**（`every hour at minute 12`） | 完了した Solid Queue のジョブ記録 |
 
 ```yaml
 # config/recurring.yml（本番だけ。開発・テストは Solid Queue を動かさない）
 production:
-  delete_old_notifications:
-    class: DeleteOldNotificationsJob
-    schedule: "0 3 * * * Asia/Tokyo"
+  clear_solid_queue_finished_jobs:
+    command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
+    schedule: every hour at minute 12
   delete_expired_refresh_tokens:
     class: DeleteExpiredRefreshTokensJob
     schedule: "10 3 * * * Asia/Tokyo"
+  delete_old_notifications:
+    class: DeleteOldNotificationsJob
+    schedule: "0 3 * * * Asia/Tokyo"
 ```
 
 - 一度に全部消さず、**1,000件ずつ**消す（`in_batches(of: 1000).delete_all`）。DB を長くロックしないため
@@ -857,7 +861,7 @@ production:
 | 取り込み（版1.1） | 検索の答えの1件ずつを、**NDL の ID ごとにも**キャッシュに1時間置く（`ndl:item:{ndlId}`）。取り込みの API（POST `/api/books/import { ndlId }`）は、**画面から本の情報を受け取らず**、このキャッシュから読んで保存する（画面がいじった題名で本を作らせない）。**検索の返事を返すたびに**（検索の答えをキャッシュから出したときも）、1件ずつのキャッシュを書き直して期限を1時間に延ばす（検索した直後に期限が切れないように）。キャッシュにないとき（検索から1時間たった）は 409 `BOOK_CANDIDATE_EXPIRED`「本の情報の期限が切れました。もう一度検索してください」（NDL をもう一度呼ばない）。ISBN が同じ本・NDL の ID が同じ本がもうあれば、新しく作らず 200 でその本（[book.md](features/book.md) 5.2） |
 | 失敗 | 待ち時間切れ・429・5xx・XML が読めない → 503 `BOOK_SEARCH_UNAVAILABLE`。取り込み済みの本・本棚・本のページは自分の DB から出すので使える（N-18） |
 | テスト | WebMock で本当には呼ばない。答えの XML は、確かめたときの形を短くしたものを `spec/fixtures/ndl/` に置く |
-| 出典の表示 | 「出典：国立国会図書館書誌データ（NDL サーチ）」（[book.md](features/book.md) 3.2）。「書影：openBD」は**なくす** |
+| 出典の表示 | 「出典：国立国会図書館書誌データ（国立国会図書館サーチの API を利用）」（[book.md](features/book.md) 3.2）。「書影：openBD」は**なくす** |
 
 - 継続して使うときは、NDL の利用申請フォームから連絡するよう求められている（申請は非営利なら不要）。公開（デプロイ）の前に連絡するかを決める（[book.md](features/book.md) 3.3。変わらず）
 
@@ -929,7 +933,7 @@ production:
 
 ### 8.3 CI と E2E（[tech-stack.md](tech-stack.md) 7章の持ち越し）
 
-- CI は環境構築の最初に作る（N-43。変わらず）：Rails（RuboCop・Brakeman・RSpec＋MySQL のサービス）・Vue（本番の部品の弱点の検査〈`npm audit --omit=dev`〉・lint〈oxlint・ESLint〉・整形〈Prettier〉・型チェック・Vitest・ビルド）・仕様書の差分（8.2）
+- CI は環境構築の最初に作る（N-43。変わらず）：Rails（RuboCop・Brakeman・bundler-audit・RSpec＋MySQL のサービス）・Vue（本番の部品の弱点の検査〈`npm audit --omit=dev`〉・lint〈oxlint・ESLint〉・整形〈Prettier〉・型チェック・Vitest・ビルド）・仕様書の差分（8.2）
   - Rails の CI（`ci-backend.yml`・ジョブ名 `backend`・#21）と Vue の CI（`ci-frontend.yml`・ジョブ名 `frontend`・#23）はできた。仕様書の差分の確認は `ci-backend.yml` に入れた（#25）
   - main の保護の必須のチェックは `backend`・`frontend`・`e2e`（`e2e` は #29 で足した。最新の main を取り込んでいることまでは求めない）
 - **E2E（Playwright）は、認証の画面ができた #29 から CI に入れた**（`ci-e2e.yml`・ジョブ名 `e2e`）。PR ごとに Chrome で流す。`backend/`・`frontend/`・`e2e/` が変わっていなければ、手順を飛ばして合格にする
@@ -985,7 +989,7 @@ production:
 
 **ログインと安全（4章）**
 12. CSRF は Rails の仕組みを使い、足りない2か所（`protect_against_forgery?` の上書き・`commit_csrf_token`）を `ApplicationController` で補う。セッションは入れない
-13. 画面が読む Cookie は `XSRF-TOKEN`、ヘッダーは `X-CSRF-Token`（axios の `xsrfHeaderName` を変える）。起動時に GET `/api/auth/csrf` を1回呼ぶ。403 のときも新しいトークンを渡し、画面は1回だけやり直す。ログイン・新規登録・ログアウトで取り替える
+13. 画面が読む Cookie は `XSRF-TOKEN`、ヘッダーは `X-CSRF-Token`（axios の `xsrfHeaderName` を変える）。起動時に GET `/api/auth/csrf` を1回呼ぶ。403 のときも新しいトークンを渡し、画面は1回だけやり直す。ログイン・新規登録・ログアウト・退会で取り替える
 14. 送り元（Origin）の確かめを有効にする。開発の Vite の proxy は `changeOrigin: false`。本番で Host が渡ることはデプロイのときに確かめる → 版1.41：確かめた（4.1）
 15. JWT の Cookie の名前は `access_token`（Path `/api`）・`refresh_token`（Path `/api/auth`）。401 のときの refresh は1本にまとめる
 16. 接続元の IP は自分の部品 `ClientIp` で `CloudFront-Viewer-Address` を読む。本番だけ環境変数 `TRUST_CLOUDFRONT=1` で有効にする
@@ -1038,7 +1042,7 @@ production:
 | 通知（3） | GET `/api/notifications`・GET `/api/notifications/unread_count`・POST `/api/notifications/read` | [notification.md](features/notification.md) 7章 |
 | 記事（7） | GET・POST `/api/articles/drafts`・GET・PATCH・DELETE `/api/articles/drafts/{id}`・POST `/api/articles`・PATCH `/api/articles/{投稿ID}` | [article.md](features/article.md) 7章 |
 
-- Rails の `config/routes.rb` は、この表の順に `namespace :api` の中へ書く。`/api/groups/postable`・`/api/books/search`・`/api/books/import` は、`/{id}` の行より前に書く（`postable` を id と読まないように）
+- Rails の `config/routes.rb` は、`namespace :api` の中へ書く（並びは機能ごとのまとまり順でよいが、`/api/groups/postable`・`/api/books/search`・`/api/books/import` など固定のパスは `/{id}` の行より前に書く。`postable` を id と読まないようにするため）
 
 ### 11.2 機能 ID と API
 
@@ -1067,7 +1071,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | P-05 | POST `/api/posts`・PATCH `/api/posts/{id}`（`bookId`）。本は BK-01・BK-02・BK-08 | GR-09 | DELETE `/api/groups/{id}` |
 | P-06 | POST `/api/posts`（`groupId`）・GET `/api/groups/postable` | US-01 | GET `/api/users` |
 | P-07 | POST `/api/media/videos` → POST `/api/posts`（`media`） | US-02 | 画面だけ（リンク） |
-| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups`（版1.9：今は `all`・`following`。`groups` は作るまで 400） | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
+| TL-01〜TL-03 | GET `/api/timeline?tab=all\|following\|groups`（3タブすべて実装済み） | HT-01 | 画面だけ（本文から同じ決まりで見つける） |
 | TL-04 | GET `/api/timeline`（`cursor`） | HT-02 | GET `/api/hashtags/{言葉}/posts` |
 | TL-05 | 形の中（Post・TimelineItem） | HT-03 | GET `/api/hashtags` |
 | TL-06 | GET `/api/timeline/new_count` | NT-01 | サーバーの中（`NotificationCreator`） |
@@ -1097,19 +1101,19 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | S-02 新規登録 | | POST `/api/auth/signup` |
 | S-03 タイムライン | GET `/api/timeline`・GET `/api/timeline/new_count`（60秒ごと） | POST `/api/posts`（上の入力欄）・いいね・リポスト・DELETE `/api/posts/{id}` |
 | S-04 投稿の詳細 | GET `/api/posts/{id}`・GET `/api/posts/{id}/comments`・GET `/api/comments/{id}/replies` | POST `/api/posts/{id}/comments`・DELETE `/api/comments/{id}`・いいね（投稿・コメント）・リポスト・PUT・DELETE `/api/posts/{id}/participation`・POST `/api/posts/{id}/event_cancellation`・DELETE `/api/posts/{id}`・フォロー |
-| S-05 プロフィール | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | フォロー・いいね・リポスト |
+| S-05 プロフィール | GET `/api/users/{username}`・`/posts`・`/articles`・`/bookshelf` | フォロー・いいね・リポスト・DELETE `/api/posts/{id}` |
 | S-06 プロフィールの編集 | GET `/api/users/me` | POST `/api/media/icons`・PATCH `/api/users/me` |
 | S-07 フォロー・フォロワー | GET `/api/users/{username}/following`・`/followers` | フォロー |
 | S-08 検索 | GET `/api/users`・GET `/api/books/search`・GET `/api/hashtags` | POST `/api/books/import`（結果から本棚へ・本のページへ）・POST `/api/books`（手で入れる）・フォロー |
-| S-09 本のページ | GET `/api/books/{id}`・`/reviews`・`/posts`・`/events` | （M-04 を開く） |
-| S-10 ハッシュタグの投稿一覧 | GET `/api/hashtags/{言葉}/posts` | いいね・リポスト |
+| S-09 本のページ | GET `/api/books/{id}`・`/reviews`・`/posts`・`/events` | （M-04 を開く）・いいね・リポスト・DELETE `/api/posts/{id}` |
+| S-10 ハッシュタグの投稿一覧 | GET `/api/hashtags/{言葉}/posts` | いいね・リポスト・DELETE `/api/posts/{id}` |
 | S-11 グループの一覧 | GET `/api/groups?tab=joined\|explore` | （M-06 を開く） |
 | S-12 グループのページ | GET `/api/groups/{id}`・`/posts`・`/events`・`/members` | PUT・DELETE `/api/groups/{id}/membership`・POST `/api/posts`（`groupId`）・DELETE `/api/posts/{id}`・フォロー |
 | S-13 グループの設定 | GET `/api/groups/{id}`・`/requests`・`/members` | PATCH `/api/groups/{id}`・PUT `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}/requests/{username}`・DELETE `/api/groups/{id}/members/{username}`・DELETE `/api/groups/{id}` |
 | S-14 通知 | GET `/api/notifications` | POST `/api/notifications/read` |
 | S-15 自分のイベント | GET `/api/events?tab=…` | DELETE `/api/posts/{id}/participation`・GET `/api/posts/{id}/event_copy`（複製） |
 | S-16 退会 | GET `/api/auth/withdrawal_preview` | POST `/api/auth/withdraw` |
-| S-17 記事を書く・編集 | GET `/api/articles/drafts/{id}`（下書きの続き）・GET `/api/posts/{id}`（公開した記事の編集）・GET `/api/groups/postable` | POST `/api/media/images`・POST・PATCH `/api/articles/drafts…`・POST `/api/articles`・PATCH `/api/articles/{投稿ID}` |
+| S-17 記事を書く・編集 | GET `/api/articles/drafts/{id}`（下書きの続き）・GET `/api/posts/{id}`（公開した記事の編集）・GET `/api/groups/postable`・GET `/api/groups/{id}`（`?group=` 指定で開いたとき） | POST `/api/media/images`・POST・PATCH `/api/articles/drafts…`・POST `/api/articles`・PATCH `/api/articles/{投稿ID}` |
 | S-18 下書きの一覧 | GET `/api/articles/drafts` | DELETE `/api/articles/drafts/{id}` |
 | S-19 見つからない | 画面だけ | |
 | M-01 投稿・編集 | GET `/api/groups/postable`・GET `/api/posts/{id}/event_copy`（複製から開いたとき） | POST `/api/media/images`・POST `/api/media/videos`・POST `/api/posts`・PATCH `/api/posts/{id}` |
@@ -1162,7 +1166,7 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 503 | `BOOK_SEARCH_UNAVAILABLE` | 「今は本を探せません。時間をおいて再度お試しください」 | book・7.2 |
 | 500 | `INTERNAL_ERROR` | 「エラーが起きました。時間をおいて再度お試しください」（画面はその操作の文言。2.5） | 2.5 |
 
-- Rails では、409・422 の名前ごとに例外のクラスを作らず、`ApiError.new(status:, code:, message:)` のような1つのクラスに名前と文言を渡して `rescue_from` で返す形を、実装の計画で決める
+- Rails では、409・422 の名前ごとに例外のクラスを作らず、`ApiError.new(status:, code:, message:)` の1つのクラスに名前と文言を渡して `rescue_from` で返す形を `app/lib/api_error.rb` で実装済み
 
 ---
 
@@ -1230,3 +1234,4 @@ API がないものは、理由を書いた（**画面だけ**＝画面の中で
 | 1.39 | 2026-12-31 | 公開前の細かい修正（#143）の反映：ログイン中の GET 全部に `X-User-Id` を付け、断られたら画面の上で知らせる（4.3） |
 | 1.40 | 2027-01-01 | 6つのブラウザの E2E（#145）：公開の前の流し方・飛ばす決まり・実機で確かめること（8.3） |
 | 1.41 | 2027-01-01 | 本番デプロイの結果（#155）：送り元の確かめと CSP の「デプロイのときに確かめる」を結果に直した（4.1・4.5・決めたことの 14・17） |
+| 1.42 | 2027-01-02 | 総点検の反映（#162）：`TL-01〜TL-03` の3タブ実装済み更新（11.2）、出典文言の統一（7.2）、S-17 の `GET /api/groups/{id}` 追記と S-05・S-09・S-10 の操作追記（11.3）、下書き作成の 422→409 例外と `filter_parameters` の記事項目追記（2.5）、`EventDetail` の中止返却追記（3.4）、退会時の CSRF トークン取り替え追記（4.2・10章）、`PostDeletionService`・`GroupDeletionService` の呼ぶ所と `lock_events`・`Post.visible_to` 例外の整理（5.1〜5.3）、`recurring.yml` の `clear_solid_queue_finished_jobs` 追記（6章）、Rails CI の `bundler-audit` 追記（8.3）、`routes.rb` 並び順と `ApiError` 実装済みの反映（11.1・11.4） |

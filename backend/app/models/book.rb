@@ -4,6 +4,9 @@ class Book < ApplicationRecord
   AUTHORS_MAX_LENGTH = 500
   PUBLISHER_MAX_LENGTH = 255
   PUBLISHED_YEAR_MIN = 1000
+  SOURCES = %w[ndl manual].freeze
+
+  enum :source, SOURCES.index_with(&:itself), scopes: false, instance_methods: false, validate: true
 
   # 出版年の上限は来年。日本の利用者の「今年」で数える（サーバーの時刻は UTC）
   def self.max_published_year

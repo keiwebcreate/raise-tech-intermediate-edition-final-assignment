@@ -11,6 +11,29 @@ RSpec.describe Book do
     record.errors.group_by_attribute.transform_values { |list| list.first.message }
   end
 
+  describe "本の入手元" do
+    it "NDL と手入力を source の文字列 enum に定義する" do
+      expect(described_class.defined_enums["source"]).to eq("ndl" => "ndl", "manual" => "manual")
+    end
+
+    it "NDL の本は ndl_id があれば有効" do
+      expect(book(source: "ndl", ndl_id: "033816429")).to be_valid
+    end
+
+    it "手入力の本は ndl_id がなくても有効" do
+      expect(book(source: "manual", ndl_id: nil)).to be_valid
+    end
+
+    [ nil, "", "other" ].each do |value|
+      it "source が #{value.inspect} ならバリデーションエラーになる" do
+        record = book(source: value)
+
+        expect(record).not_to be_valid
+        expect(record.errors[:source]).not_to be_empty
+      end
+    end
+  end
+
   describe "そろえ方" do
     it "題名・著者・出版社の前後の空白（全角も）を取る" do
       record = book(title: "　夜のピクニック ", authors: " 恩田 陸　", publisher: " 新潮社 ")
