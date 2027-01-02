@@ -25,6 +25,9 @@ class Event < ApplicationRecord
   validate :check_title
   validate :check_starts_at
   validate :check_ends_at
+  enum :location_type, LOCATION_TYPES.index_with(&:itself),
+       scopes: false, instance_methods: false,
+       validate: { message: "会場かオンラインを選んでください" }
   validate :check_location
   validate :check_capacity
   validate :check_deadline_at
@@ -112,7 +115,6 @@ class Event < ApplicationRecord
     case location_type
     when "venue" then check_venue
     when "online" then check_online_url
-    else errors.add(:location_type, "会場かオンラインを選んでください")
     end
   end
 
