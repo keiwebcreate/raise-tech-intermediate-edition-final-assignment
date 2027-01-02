@@ -94,6 +94,23 @@ describe('ログイン画面（S-01）', () => {
     expect(input('password').element.value).toBe(credentials.password)
   })
 
+  it('B-09：ログインの500では操作に合った文言を出し、パスワードを残す', async () => {
+    vi.mocked(authApi.login).mockRejectedValue(
+      new ApiError(500, 'INTERNAL_ERROR', 'サーバー内部の文言'),
+    )
+    const { wrapper, input, fill, submit } = await mountPage(LoginPage, '/login')
+
+    await fill(credentials)
+    await submit()
+
+    expect(authApi.login).toHaveBeenCalledTimes(1)
+    expect(input('password').element.value).toBe(credentials.password)
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      'ログインに失敗しました。時間をおいて再度お試しください',
+    )
+    expect(wrapper.text()).not.toContain('サーバー内部の文言')
+  })
+
   it('送っているあいだは、ボタンを押せず、2回送らない', async () => {
     let finish = () => {}
     vi.mocked(authApi.login).mockImplementation(

@@ -19,6 +19,7 @@ vi.mock('@/features/groups/groupsApi', async (importOriginal) => ({
 }))
 
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
+import { useAuthStore } from '@/features/auth/authStore'
 import type { AttachedBook } from '@/features/books/booksApi'
 import PostForm from '@/features/posts/PostForm.vue'
 import * as postsApi from '@/features/posts/postsApi'
@@ -26,6 +27,8 @@ import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { SAVE_FAILED_MESSAGE } from '@/shared/messages'
 import { useSnackbarStore } from '@/shared/snackbarStore'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
+import { me } from '../../../shared/__tests__/mountScreen'
+import { mdiAccountCircle } from '@mdi/js'
 import { book } from '../../books/__tests__/fixtures'
 import { post, postDetail } from './fixtures'
 import { collectPostEvents, mountPart } from './mountPosts'
@@ -1526,6 +1529,33 @@ describe('PostForm（投稿の入力欄）', () => {
       removeBook,
     }
   }
+
+  describe('A-02：投稿欄の自分のアイコン', () => {
+    const iconUrl = 'https://example.test/me.webp'
+
+    describe.each([
+      { mode: '通常', props: {}, label: '本文' },
+      { mode: 'イベント', props: { kind: 'event' }, label: '説明' },
+      { mode: '編集', props: { post: postDetail() }, label: '本文' },
+    ])('$mode', ({ props, label }) => {
+      it.each([
+        { icon: '画像あり', url: iconUrl, expectedSrc: [iconUrl], expectedPaths: [] },
+        { icon: '画像なし', url: null, expectedSrc: [], expectedPaths: [mdiAccountCircle] },
+      ])('$icon でも入力欄とアイコンを出す', async ({ url, expectedSrc, expectedPaths }) => {
+        const { wrapper, pinia } = await mountPart(PostForm, props)
+        useAuthStore(pinia).user = { ...me, iconUrl: url }
+        await flushPromises()
+
+        expect(wrapper.find(`textarea[name="content"][aria-label="${label}"]`).exists()).toBe(true)
+        const avatar = wrapper.find('[data-test="composer-avatar"]')
+        expect(avatar.exists()).toBe(true)
+        expect(avatar.findAll('img').map((image) => image.attributes('src'))).toEqual(expectedSrc)
+        expect(avatar.findAll('svg path').map((path) => path.attributes('d'))).toEqual(
+          expectedPaths,
+        )
+      })
+    })
+  })
 
   it('はじめは残り280で、押せない', async () => {
     const { button, remaining } = await setup()

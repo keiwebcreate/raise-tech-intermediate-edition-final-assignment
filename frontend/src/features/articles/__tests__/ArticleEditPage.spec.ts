@@ -155,6 +155,19 @@ describe('ArticleEditPage（公開した記事の編集）', () => {
       )
     }
   })
+  it('B-06：公開済み記事は異なるハッシュタグが101個なら保存前にエラーを出す', async () => {
+    await openEditor('/articles/1/edit')
+    const tags = Array.from({ length: 101 }, (_, index) => `#a${index + 1}`).join(' ')
+    await body().get('textarea[name="blocks.1"]').setValue(tags)
+
+    await click('[data-test="submit-article"]')
+
+    expect(articlesApi.updateArticle).not.toHaveBeenCalled()
+    expect(body().get('[data-test="blocks-error"]').text()).toBe(
+      'ハッシュタグは1つの記事に100個までです',
+    )
+  })
+
   it('何も変えず保存すると API と文を出さず S-04 へ戻る', async () => {
     const { router, snackbar, events } = await openEditor('/articles/1/edit')
     await click('[data-test="submit-article"]')

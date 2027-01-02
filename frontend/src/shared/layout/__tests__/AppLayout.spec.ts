@@ -477,6 +477,25 @@ describe('AppLayout', () => {
     expect(document.body.textContent).toContain('ログアウト')
   })
 
+  it('A-01：幅375の引き出しには自分のアイコンが1個あり、閉じるボタンで閉じる', async () => {
+    const { wrapper } = await mountAt(375)
+    await click('button[aria-label="メニューを開く"]')
+
+    const drawer = body().get('.v-navigation-drawer[aria-label="アカウント"]')
+    expect(drawer.classes()).toContain('v-navigation-drawer--active')
+    expect(
+      wrapper
+        .findAllComponents(UserAvatar)
+        .filter((avatar) => drawer.element.contains(avatar.element)),
+    ).toHaveLength(1)
+    const close = drawer.find('button[data-test="close-drawer"][aria-label="閉じる"]')
+    expect(close.exists()).toBe(true)
+    await close.trigger('click')
+    await flushPromises()
+
+    expect(drawer.classes()).not.toContain('v-navigation-drawer--active')
+  })
+
   it('スマホの幅：下はホーム・検索・グループ・通知、プロフィールと設定は引き出しの中', async () => {
     const { wrapper, router } = await mountAt(375)
 
@@ -695,6 +714,23 @@ describe('AppLayout', () => {
     )
     expect(auth.user).toEqual(me)
     expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+
+  it('B-09：ログアウトの500では操作に合った文言を出し、ログイン中のまま', async () => {
+    vi.mocked(authApi.logout).mockRejectedValue(
+      new ApiError(500, 'INTERNAL_ERROR', 'サーバー内部の文言'),
+    )
+    const { router, auth } = await mountAt(1280)
+
+    await click('button[aria-label*="アカウントのメニュー"]')
+    await click('[data-test="logout"]')
+
+    expect(authApi.logout).toHaveBeenCalledTimes(1)
+    expect(auth.user).toEqual(me)
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    const snackbar = body().get('.v-snackbar--active .v-snackbar__content')
+    expect(snackbar.text()).toBe('ログアウトに失敗しました。時間をおいて再度お試しください')
+    expect(body().text()).not.toContain('サーバー内部の文言')
   })
 
   // 前のお知らせに続けて出ても、5秒出る（#143）。時計は Vuetify の部品が持つので、部品ごと描いて確かめる

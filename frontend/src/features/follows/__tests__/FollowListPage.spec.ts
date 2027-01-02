@@ -2,6 +2,7 @@ import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { UserListItem } from '@/features/users/usersApi'
+import { fetchProfile } from '@/features/users/usersApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import { usePageTitleStore } from '@/shared/layout/pageTitleStore'
 import type { CursorPage } from '@/shared/useCursorList'
@@ -11,6 +12,7 @@ import * as followApi from '../followApi'
 import { user } from './fixtures'
 
 vi.mock('../followApi')
+vi.mock('@/features/users/usersApi')
 
 const fetchList = vi.mocked(followApi.fetchFollowList)
 
@@ -45,6 +47,22 @@ describe('FollowListPage（S-07）', () => {
       path: '/users/Taro/following',
       title: '@taro',
     })
+  })
+
+  it('C-14：@hanako を押すとプロフィールへ移り、フォローされていますはリンクの外', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new ApiError(404, 'USER_NOT_FOUND', ''))
+    const { wrapper, router } = await mountScreen('/users/taro/following')
+    const row = wrapper.get('[data-test="user"]')
+
+    const username = row
+      .findAll('a[href="/users/hanako"]')
+      .find((link) => link.text() === '@hanako')
+    expect(username?.text()).toBe('@hanako')
+    const badge = row.get('small.followed')
+    expect(badge.text()).toBe('フォローされています')
+    expect(badge.element.closest('a')).toBeNull()
+    await username!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/hanako'))
   })
 
   it('タブを替えると URL が変わり、そのタブの一覧を読む（履歴は増やさない）', async () => {

@@ -13,6 +13,8 @@ import { useComposerStore } from '@/features/posts/composerStore'
 import * as likeApi from '@/features/likes/likeApi'
 import { emitPostEvent } from '@/features/posts/postEvents'
 import * as postsApi from '@/features/posts/postsApi'
+import UserAvatar from '@/features/users/UserAvatar.vue'
+import { fetchProfile } from '@/features/users/usersApi'
 import { ApiError, NETWORK_ERROR_MESSAGE } from '@/shared/api/errors'
 import InfiniteScroll from '@/shared/InfiniteScroll.vue'
 import { stubBrowserForVuetify } from '../../../shared/__tests__/browserStubs'
@@ -30,6 +32,7 @@ vi.mock('@/features/books/booksApi')
 vi.mock('@/features/bookshelf/bookshelfApi')
 vi.mock('@/features/likes/likeApi')
 vi.mock('@/features/posts/postsApi')
+vi.mock('@/features/users/usersApi')
 
 const review = {
   user: { id: 2, username: 'hanako', displayName: '佐藤 花子', iconUrl: null },
@@ -107,8 +110,34 @@ describe('本のページ（S-09）', () => {
     ]) {
       expect(text).toContain(part)
     }
-    expect(wrapper.get('a[href="/users/hanako"]').text()).toContain('佐藤 花子')
+    expect(wrapper.get('a.name[href="/users/hanako"]').text()).toContain('佐藤 花子')
     expect(wrapper.find('[role="img"][aria-label="星5つ"]').exists()).toBe(true)
+  })
+
+  it('B-03：感想のアイコンはプロフィールへのリンクで、タブ移動と読み上げでは省く', async () => {
+    const { wrapper } = await mountScreen('/books/7')
+    const row = wrapper.get('.review')
+    expect(row.text()).toContain(review.review)
+
+    const avatarLink = row.find('a.avatar[href="/users/hanako"]')
+    expect(avatarLink.exists()).toBe(true)
+    expect(avatarLink.attributes('tabindex')).toBe('-1')
+    expect(avatarLink.attributes('aria-hidden')).toBe('true')
+    expect(avatarLink.element.contains(row.getComponent(UserAvatar).element)).toBe(true)
+  })
+
+  it('C-14：感想の @hanako を押すとプロフィールへ移る', async () => {
+    vi.mocked(fetchProfile).mockRejectedValue(new ApiError(404, 'USER_NOT_FOUND', ''))
+    const { wrapper, router } = await mountScreen('/books/7')
+    const row = wrapper.get('.review')
+    expect(row.text()).toContain(review.review)
+
+    const username = row
+      .findAll('a[href="/users/hanako"]')
+      .find((link) => link.text() === '@hanako')
+    expect(username?.text()).toBe('@hanako')
+    await username!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/hanako'))
   })
 
   it('自分で付けた表紙があっても、本のページは色カードのまま', async () => {
