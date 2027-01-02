@@ -74,6 +74,19 @@ describe('CommentSection（投稿の詳細のコメント欄）', () => {
       expect(empty()).toBe(false)
     })
 
+    it('C-14：コメントの @hanako を押すとプロフィールへ移る', async () => {
+      fetchComments.mockResolvedValue(pageOf([comment()]))
+      const { router } = await open()
+      expect(comments()).toHaveLength(1)
+
+      const username = comments()[0]!
+        .findAll('a[href="/users/hanako"]')
+        .find((link) => link.text() === '@hanako')
+      expect(username?.text()).toBe('@hanako')
+      await username!.trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/hanako'))
+    })
+
     it('1件もなければ「まだコメントはありません」', async () => {
       await open()
 

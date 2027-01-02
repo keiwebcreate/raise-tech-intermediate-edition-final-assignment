@@ -332,6 +332,60 @@ describe('TimelinePage（S-03）', () => {
     expect(wrapper.find('textarea[name="content"]').exists()).toBe(shown)
   })
 
+  describe('B-05：新しい投稿の件数ボタン', () => {
+    beforeEach(() => {
+      fetchCount.mockResolvedValue(3)
+    })
+
+    it.each([
+      [1280, Node.DOCUMENT_POSITION_FOLLOWING],
+      [375, null],
+    ])(
+      '幅%i：選択タブの直後のパネル先頭に件数ボタンを1つだけ出す',
+      async (width, expectedComposerPosition) => {
+        vi.stubGlobal('innerWidth', width)
+        const { wrapper } = await mountScreen('/')
+        await minute()
+
+        const panel = wrapper.get('#timeline-tabpanel')
+        const selectedTab = wrapper.get('[role="tab"][aria-selected="true"]')
+        expect(panel.attributes('aria-labelledby')).toBe(selectedTab.attributes('id'))
+        const buttons = wrapper.findAll('[data-test="new-posts"]')
+        expect(buttons).toHaveLength(1)
+        const button = panel.get('[data-test="new-posts"]')
+        expect(button.text()).toBe('新しい投稿 3件')
+
+        const composer = wrapper.element.querySelector('.composer')
+        expect(composer && button.element.compareDocumentPosition(composer)).toBe(
+          expectedComposerPosition,
+        )
+        expect(panel.element.querySelector('.composer')).toBe(composer)
+        expect(panel.element.previousElementSibling).toBe(wrapper.get('.v-tabs').element)
+        expect(panel.element.firstElementChild?.contains(button.element)).toBe(true)
+      },
+    )
+
+    it('幅1280：タブを替えると前の件数は消え、入力中の本文は残る', async () => {
+      vi.stubGlobal('innerWidth', 1280)
+      vi.mocked(usersApi.fetchProfile).mockResolvedValue(profile({ isMe: true, followingCount: 1 }))
+      const { wrapper } = await mountScreen('/')
+      await minute()
+      expect(wrapper.get('[data-test="new-posts"]').text()).toBe('新しい投稿 3件')
+      await wrapper.get<HTMLTextAreaElement>('textarea[name="content"]').setValue('書きかけの本文')
+
+      await click('#timeline-tab-following')
+
+      expect(wrapper.get('#timeline-tab-following').attributes('aria-selected')).toBe('true')
+      expect(wrapper.get('#timeline-tabpanel').attributes('aria-labelledby')).toBe(
+        'timeline-tab-following',
+      )
+      expect(wrapper.find('[data-test="new-posts"]').exists()).toBe(false)
+      expect(wrapper.get<HTMLTextAreaElement>('textarea[name="content"]').element.value).toBe(
+        '書きかけの本文',
+      )
+    })
+  })
+
   describe('いいね', () => {
     const hearts = (wrapper: Awaited<ReturnType<typeof mountScreen>>['wrapper']) =>
       wrapper.findAll('[data-test="like"]').map((found) => found.attributes('aria-pressed'))

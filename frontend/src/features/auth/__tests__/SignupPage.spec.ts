@@ -113,16 +113,34 @@ describe('新規登録画面（S-02）', () => {
     expect(document.activeElement).toBe(input('email').element)
   })
 
-  it('項目に結び付かない失敗は、カードの上に出す', async () => {
+  it('通信の失敗は、カードの上に出す', async () => {
     vi.mocked(authApi.signup).mockRejectedValue(
-      new ApiError(500, 'INTERNAL_ERROR', '通信に失敗しました。時間をおいて再度お試しください'),
+      new ApiError(null, 'NETWORK_ERROR', '通信に失敗しました。時間をおいて再度お試しください'),
     )
     const { wrapper, fill, submit } = await mountPage(SignupPage, '/signup')
 
     await fill(form)
     await submit()
 
-    expect(wrapper.get('[role="alert"]').text()).toContain('通信に失敗しました')
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      '通信に失敗しました。時間をおいて再度お試しください',
+    )
+  })
+
+  it('B-09：新規登録の500では操作に合った文言を出す', async () => {
+    vi.mocked(authApi.signup).mockRejectedValue(
+      new ApiError(500, 'INTERNAL_ERROR', 'サーバー内部の文言'),
+    )
+    const { wrapper, fill, submit } = await mountPage(SignupPage, '/signup')
+
+    await fill(form)
+    await submit()
+
+    expect(authApi.signup).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      '登録に失敗しました。時間をおいて再度お試しください',
+    )
+    expect(wrapper.text()).not.toContain('サーバー内部の文言')
   })
 
   it('送っているあいだは、2回送らない', async () => {

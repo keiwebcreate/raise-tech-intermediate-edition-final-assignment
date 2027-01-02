@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-rou
 
 import { nextMillisecond } from '../../../shared/__tests__/mountScreen'
 import { useAutoSearch } from '../useAutoSearch'
+import { normalizeHashtagQuery } from '@/features/hashtags/hashtagText'
 
 // 受け取る関数は、テストごとに空にする
 const onSearch = vi.fn<(text: string) => void>()
@@ -12,44 +13,65 @@ const load = vi.fn<() => void>()
 const reset = vi.fn<() => void>()
 
 // 画面の代わり。URL の q を言葉にして、素の input を1つ出す
-const Page = defineComponent(() => {
-  const route = useRoute()
-  const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
-    query: () =>
-      route.name === 'search' ? (typeof route.query.q === 'string' ? route.query.q : '') : null,
-    normalize: (text) => text.trim().replace(/^@/, ''),
-    maxLength: 5,
-    onSearch,
-    load,
-    reset,
-  })
-  return () =>
-    h(
-      'form',
-      {
-        onInput,
-        onCompositionend: onInput,
-        onKeydown,
-        onSubmit: (event: Event) => {
-          event.preventDefault()
-          onSubmit()
-        },
-      },
-      [
-        h('input', {
-          value: words.value,
-          onInput: (event: Event) => (words.value = (event.target as HTMLInputElement).value),
-        }),
-        tooLong.value ? h('p', '長すぎる') : null,
-      ],
-    )
-})
+type TextOptions = Pick<Parameters<typeof useAutoSearch>[0], 'normalize'> & {
+  measure?: (text: string) => string
+}
 
-async function open(path = '/search') {
+const userSearch: TextOptions = {
+  normalize: (text) => text.trim(),
+  measure: (text) =>
+    text
+      .trim()
+      .replace(/^[@＠]/, '')
+      .trim(),
+}
+
+const page = (textOptions: TextOptions) =>
+  defineComponent(() => {
+    const route = useRoute()
+    const { words, tooLong, onInput, onSubmit, onKeydown } = useAutoSearch({
+      query: () =>
+        route.name === 'search' && route.query.tab !== 'other'
+          ? typeof route.query.q === 'string'
+            ? route.query.q
+            : ''
+          : null,
+      ...textOptions,
+      maxLength: 5,
+      onSearch,
+      load,
+      reset,
+    })
+    return () =>
+      h(
+        'form',
+        {
+          onInput,
+          onCompositionend: onInput,
+          onKeydown,
+          onSubmit: (event: Event) => {
+            event.preventDefault()
+            onSubmit()
+          },
+        },
+        [
+          h('input', {
+            value: words.value,
+            onInput: (event: Event) => (words.value = (event.target as HTMLInputElement).value),
+          }),
+          tooLong.value ? h('p', '長すぎる') : null,
+        ],
+      )
+  })
+
+async function open(
+  path = '/search',
+  textOptions: TextOptions = { normalize: (text) => text.trim().replace(/^@/, '') },
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/search', name: 'search', component: Page },
+      { path: '/search', name: 'search', component: page(textOptions) },
       { path: '/other', name: 'other', component: { render: () => null } },
     ],
   })
@@ -81,6 +103,89 @@ describe('useAutoSearch（打つたびに探す）', () => {
   })
   afterEach(() => vi.useRealTimers())
   enableAutoUnmount(afterEach)
+
+  describe('B-07：送る語と長さ・空の判定に使う語を分ける', () => {
+    it('measure 未指定：URL の # は検索せず、そのまま欄に復元する', async () => {
+      const { input } = await open('/search?q=%23', { normalize: normalizeHashtagQuery })
+
+      expect(input().element.value).toBe('#')
+      expect(reset).toHaveBeenCalledTimes(1)
+      expect(load).not.toHaveBeenCalled()
+      expect(onSearch).not.toHaveBeenCalled()
+    })
+
+    it.each(['入力停止', 'Enter'])('空の URL で @ だけ入力しても%sで新たに探さない', async (by) => {
+      const { type, wrapper } = await open('/search', userSearch)
+      expect(reset).toHaveBeenCalledTimes(1)
+      await type('@')
+
+      if (by === 'Enter') await wrapper.get('form').trigger('submit')
+      await wait(300)
+
+      expect(onSearch).not.toHaveBeenCalled()
+      expect(load).not.toHaveBeenCalled()
+      expect(reset).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['入力停止', 'Enter'])(
+      '結果がある欄を @ にすると%sで URL を空にしてから結果を片づける',
+      async (by) => {
+        const { type, wrapper, router } = await open('/search?q=taro', userSearch)
+        expect(load).toHaveBeenCalledTimes(1)
+        expect(reset).not.toHaveBeenCalled()
+        await type('@')
+
+        if (by === 'Enter') await wrapper.get('form').trigger('submit')
+        await wait(300)
+        expect(onSearch).toHaveBeenCalledExactlyOnceWith('')
+        expect(reset).not.toHaveBeenCalled()
+
+        await router.replace('/search')
+        await flushPromises()
+
+        expect(router.currentRoute.value.fullPath).toBe('/search')
+        expect(reset).toHaveBeenCalledTimes(1)
+        expect(load).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('上限5文字でも先頭の @ だけを長さから外し、@@taro をそのまま送る', async () => {
+      const { type } = await open('/search', userSearch)
+
+      await type('@@taro')
+      await wait(300)
+
+      expect(onSearch).toHaveBeenCalledExactlyOnceWith('@@taro')
+    })
+
+    it('同じ URL の語では入力停止で再送せず、Enter で一覧だけを読み直す', async () => {
+      const { type, wrapper } = await open('/search?q=@taro', userSearch)
+      expect(load).toHaveBeenCalledTimes(1)
+      await type(' @taro ')
+      await wait(300)
+      expect(onSearch).not.toHaveBeenCalled()
+      expect(load).toHaveBeenCalledTimes(1)
+
+      await wrapper.get('form').trigger('submit')
+
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(onSearch).not.toHaveBeenCalled()
+    })
+
+    it('離脱中に query が null になると欄も結果も更新しない', async () => {
+      const { input, router } = await open('/search?q=taro', userSearch)
+      expect(load).toHaveBeenCalledTimes(1)
+
+      // 同じ部品を残して query の変化だけを観測する。
+      await router.push('/search?tab=other&q=hana')
+      await flushPromises()
+
+      expect(input().element.value).toBe('taro')
+      expect(load).toHaveBeenCalledTimes(1)
+      expect(reset).not.toHaveBeenCalled()
+      expect(onSearch).not.toHaveBeenCalled()
+    })
+  })
 
   it('入力が止まって0.3秒で、そろえた言葉で1回だけ探す', async () => {
     const { type } = await open()

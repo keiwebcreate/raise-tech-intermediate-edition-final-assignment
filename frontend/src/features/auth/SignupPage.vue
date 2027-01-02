@@ -16,7 +16,9 @@ const input = reactive({
   password: '',
   passwordConfirmation: '',
 })
-const { errors, message, submitting, submit } = useForm()
+const { errors, message, submitting, submit } = useForm({
+  serverErrorMessage: '登録に失敗しました。時間をおいて再度お試しください',
+})
 
 function onSubmit() {
   return submit(validateSignup(input), async () => {

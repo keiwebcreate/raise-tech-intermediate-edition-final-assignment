@@ -83,6 +83,27 @@ describe('ArticleNewPage（公開）', () => {
     expect(openConfirms()).toHaveLength(0)
     expect(articlesApi.createArticle).not.toHaveBeenCalled()
   })
+  it('B-06：異なるハッシュタグが101個なら、エラーを出して公開確認を開かない', async () => {
+    await openEditor()
+    const tags = Array.from({ length: 101 }, (_, index) => `#a${index + 1}`).join(' ')
+    await writeArticle('題名', tags)
+
+    await click('[data-test="submit-article"]')
+
+    const confirms = openConfirms()
+    try {
+      expect(articlesApi.createArticle).not.toHaveBeenCalled()
+      expect(confirms).toHaveLength(0)
+      expect(body().get('[data-test="blocks-error"]').text()).toBe(
+        'ハッシュタグは1つの記事に100個までです',
+      )
+    } finally {
+      // 現行の画面が確認を開いた場合も、Vuetify の DOM を片づけてからスタブを外す。
+      await confirms[0]?.get('[data-test="cancel"]').trigger('click')
+      await flushPromises()
+    }
+  })
+
   it('確認は自分のタイムラインと示し、キャンセルでは送らず公開するへフォーカスを戻す', async () => {
     await openEditor()
     await writeArticle()
@@ -295,6 +316,26 @@ describe('ArticleNewPage（公開）', () => {
     expect(router.currentRoute.value.path).toBe('/articles/new')
     await theConfirm().get('[data-test="cancel"]').trigger('click')
   })
+  it('B-04：離脱確認の「破棄する」ボタンは赤色で表示する', async () => {
+    const { router } = await openEditor()
+    await writeArticle('題名', '本文 #読書会')
+    await click('[data-test="toggle-preview"]')
+    await body().get('[data-test="article-body"] a').trigger('click')
+    await flushPromises()
+
+    const confirm = theConfirm()
+    try {
+      expect(confirm.text()).toContain('保存していない変更があります。破棄しますか？')
+      expect(router.currentRoute.value.path).toBe('/articles/new')
+      const discard = confirm.get('[data-test="confirm"]')
+      expect(discard.text()).toBe('破棄する')
+      expect(discard.classes()).toContain('bg-error')
+    } finally {
+      await confirm.get('[data-test="cancel"]').trigger('click')
+      await flushPromises()
+    }
+  })
+
   it.each(['member', 'owner', null, '404', '500'] as const)(
     '?group=5 の結果 %s を区別する',
     async (result) => {

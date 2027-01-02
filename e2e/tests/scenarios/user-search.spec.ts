@@ -46,3 +46,44 @@ test('名前の一部を打つだけで人を探し、フォローして、「�
   await expect(row).toBeVisible()
   expect(bookSearches).toBe(0)
 })
+
+test('@@ で検索すると、表示名に @ が付いた人だけが見つかる', async ({ page }) => {
+  const account = newUser()
+  const word = `検索目印${account.username}`
+  const withAt = await signUpAnother(page, { ...account, displayName: `@${word}` })
+  await withAt.page.context().close()
+  const withoutAt = await signUpAnother(page, { ...newUser(), displayName: word })
+  await withoutAt.page.context().close()
+  await signUp(page)
+  await mockSearch(page, [candidate()])
+
+  await page.getByRole('link', { name: '検索' }).click()
+  await page.getByRole('tab', { name: 'ユーザー' }).click()
+  const search = page.getByRole('textbox', { name: 'ユーザー名か名前で探す' })
+  const rowWithAt = page.getByRole('listitem').filter({ hasText: `@${account.username}` })
+  const rowWithoutAt = page.getByRole('listitem').filter({ hasText: `@${withoutAt.user.username}` })
+
+  // @ を両方取ると、@ が付いていない人まで表示される。
+  await search.fill(`@@${word}`)
+  await expect(rowWithAt).toContainText(`@${word}`)
+  await expect(rowWithoutAt).toHaveCount(0)
+  await search.fill(`@${word}`)
+  await expect(rowWithoutAt).toBeVisible()
+})
+
+test('ユーザー検索の結果にある @ユーザー名からプロフィールを開く', async ({ page }) => {
+  const account = newUser()
+  const name = `検索される${account.username}`
+  const other = await signUpAnother(page, { ...account, displayName: name })
+  await other.page.context().close()
+  await signUp(page)
+  await mockSearch(page, [candidate()])
+
+  await page.getByRole('link', { name: '検索' }).click()
+  await page.getByRole('tab', { name: 'ユーザー' }).click()
+  await page.getByRole('textbox', { name: 'ユーザー名か名前で探す' }).fill(account.username)
+  const row = page.getByRole('listitem').filter({ hasText: name })
+  await row.getByRole('link', { name: `@${account.username}`, exact: true }).click()
+  await expect(page).toHaveURL(`/users/${account.username}`)
+  await expect(page.getByRole('heading', { name, level: 2, exact: true })).toBeVisible()
+})

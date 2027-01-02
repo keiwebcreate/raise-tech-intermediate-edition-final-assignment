@@ -48,7 +48,9 @@ function reply(event: Event) {
       <div class="head">
         <div class="by">
           <RouterLink :to="profile" class="name">{{ comment.author.displayName }}</RouterLink>
-          <span class="muted">@{{ comment.author.username }}</span>
+          <RouterLink :to="profile" class="muted username">
+            @{{ comment.author.username }}
+          </RouterLink>
           <span class="muted" :title="formatExact(comment.createdAt)">
             <time :datetime="comment.createdAt">{{ formatRelative(comment.createdAt) }}</time>
           </span>
@@ -135,7 +137,11 @@ function reply(event: Event) {
   font-weight: 700;
   text-decoration: none;
 }
-.name:hover {
+.username {
+  text-decoration: none;
+}
+.name:hover,
+.username:hover {
   text-decoration: underline;
 }
 .muted {

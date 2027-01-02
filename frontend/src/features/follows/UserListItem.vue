@@ -21,7 +21,9 @@ defineProps<{ user: UserListItem }>()
             {{ user.displayName }}
           </RouterLink>
           <span class="muted">
-            @{{ user.username }}
+            <RouterLink :to="`/users/${user.username}`" class="username">
+              @{{ user.username }}
+            </RouterLink>
             <small v-if="user.followedBy" class="followed">フォローされています</small>
           </span>
         </div>
@@ -69,7 +71,12 @@ defineProps<{ user: UserListItem }>()
   font-weight: 700;
   text-decoration: none;
 }
-.name:hover {
+.username {
+  color: inherit;
+  text-decoration: none;
+}
+.name:hover,
+.username:hover {
   text-decoration: underline;
 }
 .muted {

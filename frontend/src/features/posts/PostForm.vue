@@ -2,6 +2,7 @@
 import { mdiBookPlusOutline, mdiClose, mdiImageOutline, mdiVideoOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, useId, useTemplateRef } from 'vue'
 
+import { useAuthStore } from '@/features/auth/authStore'
 import BookCover from '@/features/books/BookCover.vue'
 import BookPickerDialog from '@/features/books/BookPickerDialog.vue'
 import type { AttachedBook } from '@/features/books/booksApi'
@@ -16,6 +17,7 @@ import {
 import EventFields from '@/features/events/EventFields.vue'
 import { emitGroupRefused } from '@/features/groups/groupEvents'
 import type { GroupOption } from '@/features/groups/groupsApi'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 import { toApiError } from '@/shared/api/errors'
 import ConfirmDialog from '@/shared/ConfirmDialog.vue'
 import { ignoreComposingEnter, useForm } from '@/shared/form/useForm'
@@ -58,6 +60,7 @@ const emit = defineEmits<{ done: []; refused: [] }>()
 const inputId = useId()
 const hintId = useId()
 
+const auth = useAuthStore()
 const snackbar = useSnackbarStore()
 // 作成と編集で失敗の文言が違う。この部品は開くたびに作り直す（中で切り替えない）
 const { errors, message, submitting, submit } = useForm({
@@ -358,20 +361,28 @@ defineExpose({
       :disabled="submitting"
       :initial-dropped="initialDropped"
     />
-    <v-textarea
-      v-bind="describedBy"
-      :id="inputId"
-      v-model="content"
-      name="content"
-      :aria-label="isEvent ? '説明' : '本文'"
-      :placeholder="placeholder"
-      variant="plain"
-      rows="3"
-      auto-grow
-      :readonly="submitting"
-      :error-messages="errors.content"
-      hide-details="auto"
-    />
+    <div class="composer-row">
+      <UserAvatar
+        :icon-url="auth.user?.iconUrl ?? null"
+        :size="40"
+        class="composer-avatar"
+        data-test="composer-avatar"
+      />
+      <v-textarea
+        v-bind="describedBy"
+        :id="inputId"
+        v-model="content"
+        name="content"
+        :aria-label="isEvent ? '説明' : '本文'"
+        :placeholder="placeholder"
+        variant="plain"
+        rows="3"
+        auto-grow
+        :readonly="submitting"
+        :error-messages="errors.content"
+        hide-details="auto"
+      />
+    </div>
     <p v-if="fixedGroup" :id="hintId" class="fixed-hint" data-test="fixed-place-hint">
       {{ placeHint(fixedGroup.joinPolicy) }}
     </p>
@@ -520,6 +531,19 @@ defineExpose({
 </template>
 
 <style scoped>
+.composer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.composer-row > :deep(.v-input) {
+  flex: 1;
+  min-width: 0;
+}
+.composer-avatar {
+  flex: none;
+  margin-top: 4px;
+}
 .notice,
 .fixed-hint {
   margin: 0;

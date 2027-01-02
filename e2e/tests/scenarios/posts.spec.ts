@@ -12,9 +12,23 @@ import {
   postCard,
   writePost,
 } from '../../fixtures/posts.ts'
-import { expectHome, signUp } from '../../fixtures/user.ts'
+import { expectHome, newUser, signUp } from '../../fixtures/user.ts'
 
 // 投稿・タイムライン（P-01〜P-04・TL-01・TL-06。docs/features/post.md・timeline.md）
+
+test('タイムラインの投稿カードにある @ユーザー名からプロフィールを開く', async ({ page }) => {
+  const account = newUser()
+  const name = `投稿した${account.username}`
+  await signUp(page, { ...account, displayName: name })
+  const text = newText()
+  await writePost(page, text)
+
+  await postCard(page, text)
+    .getByRole('link', { name: `@${account.username}`, exact: true })
+    .click()
+  await expect(page).toHaveURL(`/users/${account.username}`)
+  await expect(page.getByRole('heading', { name, level: 2, exact: true })).toBeVisible()
+})
 
 test('投稿して詳細を開き、直して消すと、ひとつ前の画面へ戻る', async ({ page }) => {
   await signUp(page)

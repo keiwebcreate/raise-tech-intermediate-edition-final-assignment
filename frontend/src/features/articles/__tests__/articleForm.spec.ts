@@ -208,6 +208,55 @@ describe('記事の入力を計算する', () => {
     ])
     expect(validateArticle('題', blocks.slice(0, 14)).blocks).toBe('記事の中の画像は10枚までです')
   })
+  describe('B-06：公開時のハッシュタグ数', () => {
+    const tags = Array.from({ length: 101 }, (_, index) => `#tag${index + 1}`)
+    const mixed = (count: number): DraftBlock[] => [
+      paragraph(tags.slice(0, 40).join(' ')),
+      { id: 2, type: 'quote', text: tags.slice(40, 80).join(' ') },
+      { id: 3, type: 'list', text: tags.slice(80, count).join('\n') },
+    ]
+
+    it('段落・引用・箇条書きにまたがって異なるタグが100個なら通る', () => {
+      expect(validateArticle('題', mixed(100))).toEqual({})
+    })
+
+    it('段落・引用・箇条書きを合計して異なるタグが101個なら止める', () => {
+      expect(validateArticle('題', mixed(101))).toEqual({
+        blocks: 'ハッシュタグは1つの記事に100個までです',
+      })
+    })
+
+    it('大文字・全角・同一名は同じタグとして1個に数える', () => {
+      expect(validateArticle('題', [...mixed(100), paragraph('#Tag1 #ｔａｇ１ #tag1', 4)])).toEqual(
+        {},
+      )
+    })
+
+    it.each([
+      { id: 4, type: 'heading', text: '#見出しだけ' } satisfies DraftBlock,
+      image('#画像の説明だけ', 4),
+      paragraph('#123', 4),
+    ])('$type に数えないタグを足しても100個のまま通る', (block) => {
+      expect(validateArticle('題', [...mixed(100), block])).toEqual({})
+    })
+
+    it('下書きでは異なるタグが101個でも通る', () => {
+      expect(validateArticle('題', mixed(101), { draft: true })).toEqual({})
+    })
+
+    it('本文全体の上限エラーがあるときはタグ数のエラーを重ねない', () => {
+      expect(validateArticle('題', [...mixed(101), paragraph('あ'.repeat(10_001), 4)])).toEqual({
+        blocks: '本文は10,000文字以内で入力してください',
+      })
+    })
+
+    it('個別ブロックのエラーがあるときもタグ数のエラーを重ねない', () => {
+      expect(
+        validateArticle('題', [...mixed(101), { id: 4, type: 'heading', text: 'あ'.repeat(101) }]),
+      ).toEqual({ 'blocks.3': '見出しは100文字以内で入力してください' })
+    })
+  })
+
   it('全文を編集用に直して送ると、5種類とも元のキーと並びに戻る', () => {
     const article = articleDetail()
     const draft = fromArticle(article)

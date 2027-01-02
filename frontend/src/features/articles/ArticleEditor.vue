@@ -859,6 +859,7 @@ async function save() {
       v-model="leaving"
       message="保存していない変更があります。破棄しますか？"
       confirm-label="破棄する"
+      danger
       @confirm="discard"
     />
   </div>

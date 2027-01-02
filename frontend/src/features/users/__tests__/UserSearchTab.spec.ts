@@ -91,21 +91,44 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
     expect(wrapper.text()).not.toContain(PROMPT)
   })
 
-  it('先頭の @ を取って探し、欄は打ったまま', async () => {
-    const { router } = await mountScreen('/search?tab=users')
+  it.each([
+    ['@@taro', '@@taro'],
+    ['　＠ taro ', '＠ taro'],
+  ])(
+    'B-07：%j の前後の空白だけを取って API と URL に渡し、欄は打ったまま',
+    async (input, query) => {
+      const { router } = await mountScreen('/search?tab=users')
 
-    await search('　＠ taro ')
+      await search(input)
 
-    expect(router.currentRoute.value.query).toEqual({ tab: 'users', q: 'taro' })
-    expect(searchUsers).toHaveBeenCalledWith('taro', null)
-    expect(box().element.value).toBe('　＠ taro ')
-  })
+      expect(searchUsers).toHaveBeenCalledExactlyOnceWith(query, null)
+      expect(router.currentRoute.value.query).toEqual({ tab: 'users', q: query })
+      expect(box().element.value).toBe(input)
+    },
+  )
 
   it('@ だけの URL では呼ばない', async () => {
     const { wrapper } = await mountScreen('/search?tab=users&q=%40')
 
     expect(searchUsers).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain(PROMPT)
+  })
+
+  it('B-07：全角空白と全角＠だけの直接 URL でも探さず、入力前の文言を出す', async () => {
+    const { wrapper } = await mountScreen('/search?tab=users&q=%E3%80%80%EF%BC%A0%E3%80%80')
+
+    expect(searchUsers).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain(PROMPT)
+  })
+
+  it.each([
+    { whitespace: '全角空白', encoded: '%E3%80%80%40%40taro%E3%80%80' },
+    { whitespace: 'U+0085', encoded: '%C2%85%40%40taro%C2%85' },
+  ])('B-07：直接 URL の前後の $whitespace を除き、@@taro を送る', async ({ encoded }) => {
+    await mountScreen(`/search?tab=users&q=${encoded}`)
+
+    expect(searchUsers).toHaveBeenCalledExactlyOnceWith('@@taro', null)
+    expect(box().element.value).toBe('@@taro')
   })
 
   it('日本語の変換中は探さず、決めると探す', async () => {
@@ -168,6 +191,26 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
     expect(searchUsers).not.toHaveBeenCalled()
   })
 
+  it('B-07：先頭の @ に50文字が続いても、入力した語をそのまま送る', async () => {
+    const { wrapper } = await mountScreen('/search?tab=users')
+    const query = `@${'あ'.repeat(50)}`
+
+    await search(query)
+
+    expect(wrapper.text()).not.toContain(TOO_LONG)
+    expect(searchUsers).toHaveBeenCalledExactlyOnceWith(query, null)
+  })
+
+  it('B-07：先頭の @ を除いても51文字なら、長さの文言を出して送らない', async () => {
+    const { wrapper, router } = await mountScreen('/search?tab=users')
+
+    await search(`@${'あ'.repeat(51)}`)
+
+    expect(wrapper.text()).toContain(TOO_LONG)
+    expect(searchUsers).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'users' })
+  })
+
   it('読み込み中はスケルトン', async () => {
     searchUsers.mockReturnValue(new Promise(() => {}))
 
@@ -183,6 +226,20 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
 
     expect(wrapper.get('[role="status"]').text()).toBe(
       '「nobody」に一致するユーザーは見つかりませんでした',
+    )
+  })
+
+  it.each([
+    { query: '@nobody', shown: 'nobody' },
+    { query: '@@nobody', shown: '@nobody' },
+  ])('B-07：$query が見つからない文言では「$shown」と出す', async ({ query, shown }) => {
+    searchUsers.mockResolvedValue(found([]))
+
+    const { wrapper } = await mountScreen(`/search?tab=users&q=${encodeURIComponent(query)}`)
+
+    expect(searchUsers).toHaveBeenCalledExactlyOnceWith(query, null)
+    expect(wrapper.get('[role="status"]').text()).toBe(
+      `「${shown}」に一致するユーザーは見つかりませんでした`,
     )
   })
 
@@ -232,6 +289,48 @@ describe('UserSearchTab（検索の画面の「ユーザー」タブ）', () => 
 
     expect(searchUsers).toHaveBeenLastCalledWith('ro', 'next')
     expect(wrapper.findAll('[data-test="user"]')).toHaveLength(2)
+  })
+
+  it('B-07：@@taro の次ページとその再試行でも同じ語とカーソルを送る', async () => {
+    searchUsers
+      .mockResolvedValueOnce(found([user()], 'next'))
+      .mockRejectedValueOnce(new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE))
+      .mockResolvedValueOnce(
+        found([user(), user({ id: 3, username: 'jiro', displayName: '次郎' })]),
+      )
+    const { wrapper } = await mountScreen('/search?tab=users&q=%40%40taro')
+
+    reachBottom()
+    await flushPromises()
+    expect(wrapper.get('.sentinel [role="alert"]').text()).toBe('読み込みに失敗しました')
+    const retry = wrapper.get('.sentinel button')
+    expect(retry.text()).toBe('もう一度読み込む')
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(searchUsers.mock.calls).toEqual([
+      ['@@taro', null],
+      ['@@taro', 'next'],
+      ['@@taro', 'next'],
+    ])
+    expect(wrapper.findAll('[data-test="user"]').map((row) => row.get('a.name').text())).toEqual([
+      '花子',
+      '次郎',
+    ])
+  })
+
+  it('B-07：@@taro の初回取得に失敗して再試行しても同じ語を送る', async () => {
+    searchUsers.mockRejectedValueOnce(new ApiError(null, 'NETWORK_ERROR', NETWORK_ERROR_MESSAGE))
+    const { wrapper } = await mountScreen('/search?tab=users&q=%40%40taro')
+    expect(wrapper.get('[data-test="failed"]').text()).toBe(FAILED)
+
+    await click('[data-test="retry"]')
+
+    expect(searchUsers.mock.calls).toEqual([
+      ['@@taro', null],
+      ['@@taro', null],
+    ])
+    expect(wrapper.get('[data-test="user"]').text()).toContain('@hanako')
   })
 
   it('名前を押すとプロフィールへ', async () => {

@@ -977,6 +977,19 @@ describe('PostCard（投稿1件）', () => {
     expect(wrapper.find('img').exists()).toBe(false) // 表紙の画像は出さない（N-25）
   })
 
+  it.each([
+    { mode: '一覧', detail: false },
+    { mode: '詳細', detail: true },
+  ])('B-01：$mode の @taro はプロフィールへのリンク', async ({ detail }) => {
+    const { wrapper, router } = await mountPart(PostCard, { post: post(), detail })
+
+    const username = wrapper.find('a[data-test="author-username"][href="/users/taro"]')
+    expect(username.exists()).toBe(true)
+    expect(username.text()).toBe('@taro')
+    await username.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/users/taro'))
+  })
+
   it('直した投稿には「編集済み」', async () => {
     const { wrapper } = await mountPart(PostCard, {
       post: post({ editedAt: '2026-12-27T02:01:00.000000Z' }),
