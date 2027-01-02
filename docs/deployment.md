@@ -161,6 +161,31 @@ terraform -chdir=terraform output -raw cloudfront_url
 - こうなれば成功：`apply` は、サーバーが落ち着くまで待ってから終わる（2027-01-01 は約1分半。画面の配置も約1分半）。画面のプログラムは `できました。…`
 - 違ったら：`apply` が終わらないときは、別の画面でログを見る（8章）
 
+### 3.1 稼働中の環境で DB の形を変える更新（migration）を行うとき
+
+本番のコンテナは起動時に `db:prepare` が新しい migration を自動で当てるため、ECS のロールバックだけでは DB の形は戻りません（[インフラ構成 7.1](infrastructure.md#71-中に作る-db3つ)）。承認済みの AWS 環境で、稼働中の RDS に対して DB の形を変える更新を行う場合は、新しいタスクを適用する（段階2 の `terraform apply`）**前に**、ほんとも用の識別子と元 DB（`hontomo-db`）を指定して手動スナップショットを取り、`available` になるまで完了を確認してから進みます。
+
+```powershell
+$snapId = "hontomo-pre-migration-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+aws rds create-db-snapshot --db-instance-identifier hontomo-db --db-snapshot-identifier $snapId
+aws rds wait db-snapshot-available --db-instance-identifier hontomo-db --db-snapshot-identifier $snapId
+aws rds describe-db-snapshots --db-instance-identifier hontomo-db --db-snapshot-identifier $snapId `
+  --query "DBSnapshots[0].{Id:DBSnapshotIdentifier,Db:DBInstanceIdentifier,Status:Status}" --output table
+```
+
+- 何をしているか：ほんとも用の識別子（`hontomo-…`）を付けて `hontomo-db` の手動スナップショットを取り、完了（`available`）を待ってから識別子と元 DB を照合する
+- こうなれば成功：`Id` が控えたほんとも用の識別子、`Db` が `hontomo-db`、`Status` が `available` になる。控えた識別子は、あとで削除するまで手元に残す（他アプリの手動スナップショットと混同しない）
+- 違ったら：**作成や `available` の確認に失敗したときは、新タスクの適用（`terraform apply`）を止める**（スナップショットがない状態で migration を流さない）
+
+**手動スナップショットの削除と残存0件の確認**：`terraform/rds.tf` の自動片付け（`skip_final_snapshot = true`・`delete_automated_backups = true`）では、**手動スナップショットは消えません**（残ると保管料がかかり続けます）。更新が落ち着いて復旧不要と判断した時点、または撤収時（6章）に、控えたほんとも用の識別子だけを指定して削除し、`deploy/check-aws-leftovers.ps1`（名前・元 DB・`Project=hontomo` タグでほんとも分のみ抽出）または元 DB・識別子を絞った `describe-db-snapshots` で、ほんとも用スナップショットの残存0件を確かめます（他アプリの手動スナップショットを混同・誤削除しない。既存の撤収方針に収め、撤収後も保管する例外を設ける場合はオーナー確認のうえで判断する）。
+
+```powershell
+aws rds delete-db-snapshot --db-snapshot-identifier $snapId
+pwsh -File deploy\check-aws-leftovers.ps1
+aws rds describe-db-snapshots --db-instance-identifier hontomo-db --snapshot-type manual `
+  --query "DBSnapshots[].DBSnapshotIdentifier" --output text
+```
+
 ## 4. 本番の確認（PC）
 
 **時間のかかるものを先に仕込みます**：①画像を1枚投稿し、画面を再読み込みして、画像の URL をメモ帳に控える（人に見せない）②**控えた時刻**を書く（URL の期限は、そこから約60分）。
@@ -272,11 +297,12 @@ pwsh -File deploy\check-aws-leftovers.ps1
 
 - こうなれば成功：`state list` に何も出ず、見回りが全部「なし」。2027-01-01 は5分33秒。S3 と ECR は中身ごと消える設定なので、先に空にしなくてよい
 - 違ったら：8章
+- **手動スナップショットを取っていた場合（3.1）**：`terraform destroy` では手動スナップショットは消えないため、控えておいたほんとも用の識別子を指定して `aws rds delete-db-snapshot --db-snapshot-identifier <識別子>` で削除し、`pwsh -File deploy\check-aws-leftovers.ps1` または元 DB（`hontomo-db`）・識別子を絞った `aws rds describe-db-snapshots` でほんとも用スナップショットの残存0件を確かめる（他アプリの手動スナップショットを混同・誤削除しない。撤収後も保管する例外を設ける場合はオーナー確認）
 
 ### 消し忘れゼロの確認
 
 - [ ] `state list` が空
-- [ ] `check-aws-leftovers.ps1` が全部「なし」で、「調べられなかった」もない（RDS の自動の写しは、直後だけ見えることがある。2027-01-01 は約2分で消えた。数分後にもう一度）
+- [ ] `check-aws-leftovers.ps1` が全部「なし」で、「調べられなかった」もない（RDS の自動の写しは、直後だけ見えることがある。2027-01-01 は約2分で消えた。数分後にもう一度。3.1 で手動スナップショットを取っていた場合も、ここで「RDS の写し（手動と自動）」が「なし」であることを確認）
 - [ ] AWS の画面でも、シドニーの ECS・RDS・ロードバランサー・S3 と、CloudFront を目で見る
 - [ ] 消し終わった時刻を書き、動いていた時間 × 0.136 USD を計算する
 - [ ] **翌日と3日後**に請求の画面を見て、増え続けていない（反映は遅れる）
@@ -309,7 +335,7 @@ aws logs tail /hontomo/app --since 15m
 | 段階1 が途中で止まった | 原因を読み、もう一度 `plan` から。作れた分は state に残っている。分からなければ `destroy` |
 | 段階2 が終わらない・タスクが止まる | まずログ。`certificate verify failed` は証明書・住所、`Access denied` はパスワード、`S3_BUCKET`・`HONTOMO_JWT_SECRET` は環境変数。ログが空なら `aws ecs describe-services --cluster hontomo-cluster --services hontomo-api --query "services[0].events[:5].message"` |
 | `Access denied for user` | RDS と Parameter Store のパスワードがずれた。**はじめての公開なら、消して作り直すのがいちばん確実**。消せないデータがあるときは、`terraform/rds.tf` の `db_password_version` を1つ増やす PR → `apply` → `aws ecs update-service --cluster hontomo-cluster --service hontomo-api --force-new-deployment` |
-| 新しい版でおかしくなった | `image.auto.tfvars` を、控えておいた前の digest に戻して `plan` → `apply`。**DB の形は戻らない**。PR #88 より前の版には絶対に戻さない（承認制のグループの投稿が全員に見える） |
+| 新しい版でおかしくなった | `image.auto.tfvars` を、控えておいた前の digest に戻して `plan` → `apply`。**DB の形は戻らない**（migration を伴う更新前に取った手動スナップショット〈3.1〉から戻すか、前のアプリでも動く形にするかを別に判断する）。PR #88 より前の版には絶対に戻さない（承認制のグループの投稿が全員に見える） |
 | 画面がおかしくなった | 直前の変更を取り消す PR をマージして、もう一度 `deploy-frontend.ps1` |
 | 画面が真っ白 | F12 のコンソール。CSP の違反か、`.js` の種類か。キャッシュなら1〜2分待つ |
 | 動画が 504 | 60秒を超えた。投稿は**できていることがある**ので、先にタイムラインを見る |

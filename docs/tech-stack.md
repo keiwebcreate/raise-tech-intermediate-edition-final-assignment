@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 版 | 1.33 |
+| 版 | 1.34 |
 | 作成日 | 2026-12-20 |
 | 状態 | **確定**（2026-12-20、ユーザーの確認済み。版1.1 はインフラ構成の反映、版1.2 は詳細設計の反映、版1.3 はサーバーの環境構築、版1.4 は画面の環境構築で分かったことの反映） |
 
@@ -80,7 +80,7 @@
 
 | もの | バージョン | 説明 |
 |---|---|---|
-| Ruby | **4.0.10** | コンテナの土台は公式の `ruby:4.0.10-slim`（Debian 13 trixie）。4.1.0 は 2026-12-25 に出る予定だが、出たばかりの版は避ける |
+| Ruby | **4.0.10** | コンテナの土台は公式の `ruby:4.0.10-slim`（Debian 13 trixie）。開発開始時点の安定版 4.0 系を採用し、固定して運用する |
 | Rails | **8.1.4.1** | API だけの形で作る（`rails new --api -d trilogy`） |
 | Puma | **8.2.0** | Rails の Web サーバー（Rails が入れる） |
 | trilogy | **2.13.3** | MySQL につなぐ部品（Rails 8.1 の `-d trilogy`）。C 言語の MySQL の部品が要らず、コンテナが軽い。MySQL 8.4 の初期のパスワードの方式でつながることを確かめた（6章） |
@@ -137,7 +137,7 @@ Rails が最初に入れる Solid Cable（リアルタイムの通信）は使�
 | Docker | **29**（29.9.2）。開発中の Rails・MySQL・S3Mock と、本番のイメージ作り |
 | Adobe S3Mock | **5.2.3**（`adobe/s3mock:5.2.3`）。開発・テストで S3 の代わり（SNS アプリと同じ。MinIO は公式のイメージをやめ、LocalStack は起動にアカウントのトークンが要る） |
 | Git・GitHub | ソース管理。PR と main への push で GitHub Actions がテストを流す（CI。**環境構築の最初に作る**。N-43） |
-| GitHub Actions の部品 | `actions/checkout` v7・`actions/setup-node` v7・`ruby/setup-ruby` v1（1.349.0）・`actions/upload-artifact` v7。CI のサーバーのテストは、`ruby/setup-ruby` で Ruby を入れ、MySQL は CI の「サービスのコンテナ」（`mysql:8.4.13`）で動かす |
+| GitHub Actions の部品 | `actions/checkout` v7・`actions/setup-node` v7・`ruby/setup-ruby` v1（1.349.0、コミット固定）・`dorny/paths-filter` v4（v4.0.3、コミット固定）・`actions/upload-artifact` v7。CI のサーバーのテストは、`ruby/setup-ruby` で Ruby を入れ、MySQL は CI の「サービスのコンテナ」（`mysql:8.4.13`）で動かす |
 
 ---
 
@@ -365,8 +365,8 @@ RDS に TLS でつなぐことは、本番で確かめた（版1.33。[infrastru
    - `bin/ci`（RuboCop・bundler-audit・Brakeman・テスト）のテストは、minitest の `bin/rails test` から `bundle exec rspec` に替えた。開発では `docker compose exec backend bin/ci` でまとめて流せる
 5. **（済み・#23）** `frontend/` を create-vue で作り、Vuetify・axios を足す。Vite のポートを 5175 に、proxy を Rails の 3001 にする
    - **作り方の工夫（#23）**：スクラッチパッドで作ってから `frontend/` に写した（ひな形の `.gitattributes`・`README.md`・`favicon.ico`・見本の `stores/`・`__tests__/` は写さない）。TypeScript は `~6.0.3` に固定
-6. **（済み・#21・#23・#25）CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。**画面の CI も済み（#23。`.github/workflows/ci-frontend.yml`。ジョブの名前は `frontend`）**。**必須のチェック（`backend`・`frontend`）と、仕様書の作り直し忘れの確認は ③（#25）で足した**
-7. **（済み・#25）** `e2e/` に Playwright を入れる（E2E は作ったあとに書く。CI に入れるのは認証の画面〈A-01〜A-04〉ができたとき。[detailed-design.md](detailed-design.md) 8.3）
+6. **（済み・#21・#23・#25・#29）CI（GitHub Actions）を作り、main の保護に必須のチェックを足す**（最初の機能〈認証〉の前。N-43）。**サーバーの CI は済み（#21。`.github/workflows/ci-backend.yml`。ジョブの名前は `backend`）**。**画面の CI も済み（#23。`.github/workflows/ci-frontend.yml`。ジョブの名前は `frontend`）**。**必須のチェック（`backend`・`frontend`）と仕様書の作り直し忘れの確認は ③（#25）で足し、E2E の CI（`.github/workflows/ci-e2e.yml`。ジョブの名前は `e2e`）と必須のチェック `e2e` は #29 で追加済み**（必須チェックは `backend`・`frontend`・`e2e` の3つ）
+7. **（済み・#25・#29）** `e2e/` に Playwright を入れ（#25）、認証の画面〈A-01〜A-04〉の実装時に E2E の CI（`.github/workflows/ci-e2e.yml`）を追加済み（#29。[detailed-design.md](detailed-design.md) 8.3）
 
 ---
 
@@ -458,3 +458,4 @@ RDS に TLS でつなぐことは、本番で確かめた（版1.33。[infrastru
 | 1.31 | 2026-12-31 | 公開前の細かい修正（#143）：6章に #88（お知らせの時計） |
 | 1.32 | 2027-01-01 | 6つのブラウザの E2E（#145）：6章に #89〜#96（試験用 WebKit の動画・Safari と Firefox のフォーカス・Firefox のキャッシュ・スマホの引き出し・誤タップ防止・件数と時間） |
 | 1.33 | 2027-01-01 | 本番デプロイの結果（#155）：6章の #70〜#73・#81〜#85 などの「未確認・未計測」を結果に直し、#97・#98（ログのエラーの数え方・ないファイルの 403）を足した |
+| 1.34 | 2027-01-02 | 総点検の反映（#162）：Ruby 4.0.10 の古い予定日記述を整理（3.2）、GitHub Actions の部品に `dorny/paths-filter` v4（v4.0.3、コミット固定）を追記（3.4）、CI 必須チェック3つ（`backend`・`frontend`・`e2e`）と E2E の CI 追加済み（#29）を反映（7章 #6・#7） |

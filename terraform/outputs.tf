@@ -1,4 +1,4 @@
-# 出力。あとで作るデプロイのスクリプトが terraform output -raw で読む。秘密の値は出さない
+# 出力。deploy/ のデプロイスクリプトが terraform output -raw で読む。秘密の値は出さない
 
 output "cloudfront_url" {
   description = "アプリの住所（ブラウザで開く）"
@@ -46,7 +46,7 @@ output "log_group_name" {
 }
 
 output "alb_dns_name" {
-  description = "ALB の住所（直接開いても 403 になることの確認用）"
+  description = "ALB の住所（直接開くとセキュリティグループで時間切れになることの確認用。docs/deployment.md 4章 #6）"
   value       = aws_lb.main.dns_name
 }
 
