@@ -97,11 +97,23 @@ RSpec.describe Event do
   end
 
   describe "場所" do
+    it "会場とオンラインを location_type の文字列 enum に定義する" do
+      expect(described_class.defined_enums["location_type"]).to eq("venue" => "venue", "online" => "online")
+    end
+
     it "会場かオンラインのどちらか" do
       [ nil, "", "hybrid" ].each do |value|
         expect(errors_of(:location_type, location_type: value))
           .to eq([ "会場かオンラインを選んでください" ]), value.inspect
       end
+    end
+
+    it "題名と場所の種類が両方無効なら題名のエラーが先に来る" do
+      event = build_event(title: "", location_type: "hybrid")
+
+      event.validate
+
+      expect(event.errors.attribute_names & %i[title location_type]).to eq(%i[title location_type])
     end
 
     it "会場は1〜100文字" do
